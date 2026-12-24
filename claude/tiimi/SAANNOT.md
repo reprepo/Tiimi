@@ -14,6 +14,8 @@ Lue projektin `CLAUDE.md`:n osio "Tiimityö" ennen kuin teet mitään. Siinä ke
 nimeäminen, testikomennot, sovelluksen käynnistys, agenttien ja muistin rajat, pushsääntö, avointen
 asioiden lista, tarkoitukselliset valinnat ja sudenkuopat.
 
+Osio voi olla myös `AGENTS.md`- tai `GEMINI.md`-tiedostossa, jos projekti on alustettu Gemini-tiimille.
+
 Jos osiota ei ole, kerro se käyttäjälle ja ehdota komentoa `/tiimi-alusta`. Jos käyttäjä haluaa jatkaa
 ilman sitä, käytä alla olevia oletuksia ja kysy lupa ennen jokaista pushia.
 

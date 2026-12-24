@@ -2,51 +2,21 @@
 // Tiimin agenttien tila ja lokit luettavassa muodossa. Vain lukee istuntojen lokeja: ei häiritse agentteja eikä kuluta tokeneita.
 //   agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json]   kaikki istunnot ja niiden aliagentit
 //   agentit.mjs lue <istunnon tunniste> [<aliagentin tunniste>]    yhden agentin raportit ja työvaiheet (JSON)
-// Kutsutaan komennolla "tiimi agentit" ja agenttilistan lisäosasta (~/.claude/tiimi/lisaosat/tiimi-agentit).
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+// Kutsutaan komennolla "tiimi agentit" ja agenttilistan lisäosasta (~/.claude/tiimi/lisaosat/tiimi-agentit) ja näkymästä "tiimi katso".
+// Claude Coden lokit luetaan tässä tiedostossa, Geminin (Antigravity CLI) lokit tiedostossa gemini.mjs.
+import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import * as gemini from './gemini.mjs'
+import { elossa, listaa, loppurivit, lueJson, rivina, siisti, tiedot } from './perus.mjs'
 
 const KOTI = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 const PROJEKTIT = join(KOTI, 'projects')
 const VALMIS_NAKYY_MS = 2 * 3600e3 // valmis aliagentti on listassa näin kauan
 const VALMIITA_ENINTAAN = 4 // istuntoa kohti
 const PITKA_RAPORTTI = 300 // merkkiä: lyhyemmästä kuittauksesta ei ilmoiteta
-
-const lueJson = polku => { try { return JSON.parse(readFileSync(polku, 'utf8')) } catch { return null } }
-const listaa = polku => { try { return readdirSync(polku) } catch { return [] } }
-const tiedot = polku => { try { return statSync(polku) } catch { return null } }
-const rivina = (teksti, enintaan = 160) => {
-  const t = String(teksti ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim()
-  return t.length > enintaan ? `${[...t].slice(0, enintaan - 1).join('')}…` : t
-}
-// Näkymä ei hyväksy ohjausmerkkejä sarkainta ja rivinvaihtoa lukuun ottamatta.
-const siisti = (teksti, enintaan) => {
-  const t = String(teksti ?? '').replace(/\r\n?/g, '\n').replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
-  return t.length > enintaan ? `${[...t.slice(0, enintaan)].join('')}\n\n… (katkaistu)` : t
-}
-
-// --- Lokin lukeminen ----------------------------------------------------------------------------
-
-// Lukee tiedoston lopusta enintään <tavuja> ja palauttaa kokonaiset rivit. Lokit ovat jopa satoja megatavuja.
-function loppurivit(polku, tavuja) {
-  const fd = openSync(polku, 'r')
-  try {
-    const koko = fstatSync(fd).size
-    const alku = Math.max(0, koko - tavuja)
-    const puskuri = Buffer.alloc(koko - alku)
-    let luettu = 0
-    while (luettu < puskuri.length) {
-      const n = readSync(fd, puskuri, luettu, puskuri.length - luettu, alku + luettu)
-      if (n === 0) break
-      luettu += n
-    }
-    const rivit = puskuri.toString('utf8', 0, luettu).split('\n')
-    if (alku > 0) rivit.shift() // ensimmäinen rivi on luultavasti katkennut
-    return { rivit, kaikki: alku === 0 }
-  } finally { closeSync(fd) }
-}
 
 function tyokalu(nimi, s = {}) {
   const tiedosto = basename(String(s.file_path ?? s.notebook_path ?? ''))
@@ -114,23 +84,24 @@ function tulkitse(rivit, paattynyt) {
 }
 
 // Kasvattaa luettavaa osuutta, kunnes riittää: yhdellä rivillä voi olla megatavujen kuvakaappaus.
-function lueLoki(polku, paattynyt, riittaa, koot) {
+function lueLoki(tulkki, polku, paattynyt, riittaa, koot) {
   let tulos = { vaiheet: [], raportit: [] }
   for (const koko of koot) {
     const { rivit, kaikki } = loppurivit(polku, koko)
-    tulos = tulkitse(rivit, paattynyt)
+    tulos = tulkki(rivit, paattynyt)
     if (kaikki || riittaa(tulos)) break
   }
   return tulos
 }
 
-function tiivistelma(polku, paattynyt) {
-  const { vaiheet, raportit } = lueLoki(polku, paattynyt, t => t.vaiheet.length > 0 && t.raportit.some(r => r.laji === 'raportti'), [256e3, 2e6, 12e6])
+function tiivistelma(tulkki, polku, paattynyt) {
+  const { vaiheet, raportit, kysymys } = lueLoki(tulkki, polku, paattynyt, t => t.vaiheet.length > 0 && t.raportit.some(r => r.laji === 'raportti'), [256e3, 2e6, 12e6])
   const viimeinen = vaiheet.at(-1)
   const raportti = raportit.findLast(r => r.laji === 'raportti')
   return {
     toiminta: viimeinen ? rivina(viimeinen.laji === 'puhe' ? viimeinen.teksti.replace(/[#*`]/g, '') : viimeinen.teksti) : '',
     toimintaAika: viimeinen?.aika ?? 0,
+    ...(kysymys ? { kysymys } : {}),
     raportti: raportti ? { id: raportti.id, aika: raportti.aika, otsikko: rivina(raportti.teksti.replace(/[#*`_>]/g, ''), 100), pitka: raportti.teksti.length >= PITKA_RAPORTTI } : null,
   }
 }
@@ -144,21 +115,15 @@ function keskustelukansio(sid) {
 
 // Claude Code kirjaa jokaisen istunnon tilan tiedostoon sessions/<pid>.json. Tiedosto voi jäädä kaatuneen jälkeen.
 function elavatIstunnot() {
-  const elossa = []
+  const elavat = []
   for (const f of listaa(join(KOTI, 'sessions'))) {
     if (!/^\d+\.json$/.test(f)) continue
     const s = lueJson(join(KOTI, 'sessions', f))
     if (!s?.pid) continue
-    try {
-      process.kill(s.pid, 0)
-      if (s.procStart && existsSync('/proc/self/stat')) {
-        const stat = readFileSync(`/proc/${s.pid}/stat`, 'utf8')
-        if (stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] !== String(s.procStart)) continue // pid on jo toisen ohjelman
-      }
-    } catch { continue }
-    elossa.push(s)
+    if (!elossa(s.pid, s.procStart)) continue
+    elavat.push(s)
   }
-  return elossa
+  return elavat
 }
 
 const odotuksenSyy = s => /permission|approv/i.test(s) ? 'lupapyyntö' : /input|question/i.test(s) ? 'kysymys' : 'avoin valintaikkuna'
@@ -186,16 +151,36 @@ function aliagentit(kansio, sid, istunto, muisti, nyt) {
   return kaikki.filter(a => a.tila === 'toissa' || ++valmiita <= VALMIITA_ENINTAAN)
 }
 
-function tila(tilakansio, repo, tmuxIstunto) {
+// Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
+function claudeLahde(repo, muisti, nyt) {
+  const elavat = elavatIstunnot()
+  return (nimi, tunniste) => {
+    // /clear vaihtaa istunnon tunnisteen, mutta nimi pysyy.
+    const istunto = elavat.find(s => s.sessionId === tunniste) ?? elavat.find(s => s.name === `${repo}: ${nimi}`)
+    const sid = istunto?.sessionId ?? tunniste
+    const kansio = keskustelukansio(sid)
+    const alit = kansio ? aliagentit(kansio, sid, istunto, muisti, nyt) : []
+    let tila = ['odottaa', '']
+    if (istunto?.status === 'waiting') tila = ['tarvitsee', odotuksenSyy(String(istunto.waitingFor ?? ''))]
+    else if (istunto?.status === 'busy' || alit.some(x => x.tila === 'toissa')) tila = ['toissa', '']
+    else if (istunto?.status === 'shell') tila = ['tausta', '']
+    return { sid, elossa: Boolean(istunto), alkoi: istunto?.statusUpdatedAt ?? 0, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
+  }
+}
+
+export const tiiminOhjelma = tilakansio => { try { return readFileSync(join(tilakansio, 'ohjelma'), 'utf8').trim() } catch { return 'claude' } }
+
+export function tila(tilakansio, repo, tmuxIstunto) {
   const nyt = Date.now()
   const muistiPolku = join(tilakansio, 'agentit.json')
   const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {} }
   // Lokia ei lueta uudestaan, jos se ei ole muuttunut: joutilas istunto ei maksa mitään.
+  const onGemini = tiiminOhjelma(tilakansio) === 'gemini'
   const muisti = (loki, st, paattynyt) => {
     const avain = `${st.size}:${Math.round(st.mtimeMs)}:${paattynyt ? 1 : 0}`
     const ennen = vanha.lokit?.[loki]
     let yhteenveto = ennen?.avain === avain ? ennen.yhteenveto : null
-    if (!yhteenveto) try { yhteenveto = tiivistelma(loki, paattynyt) } catch { yhteenveto = { toiminta: '', toimintaAika: 0, raportti: null } }
+    if (!yhteenveto) try { yhteenveto = tiivistelma(onGemini ? gemini.tulkitse : tulkitse, loki, paattynyt) } catch { yhteenveto = { toiminta: '', toimintaAika: 0, raportti: null } }
     if (!yhteenveto.raportti && ennen?.yhteenveto.raportti) yhteenveto.raportti = ennen.yhteenveto.raportti
     uusi.lokit[loki] = { avain, yhteenveto }
     return yhteenveto
@@ -204,7 +189,7 @@ function tila(tilakansio, repo, tmuxIstunto) {
   try {
     ikkunat = execFileSync('tmux', ['list-windows', '-t', `=${tmuxIstunto}`, '-F', '#{window_name}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n')
   } catch { /* tiimi ei ole käynnissä */ }
-  const elossa = elavatIstunnot()
+  const lahde = onGemini ? gemini.lahde(tilakansio, muisti, nyt) : claudeLahde(repo, muisti, nyt)
   const lopetettu = existsSync(join(tilakansio, 'lopetettu'))
   const agentit = []
   let kokoonpano = ''
@@ -212,19 +197,16 @@ function tila(tilakansio, repo, tmuxIstunto) {
   for (const rivi of kokoonpano.split('\n')) {
     const [nimi, tunniste] = rivi.split('\t')
     if (!nimi || !tunniste) continue
-    // /clear vaihtaa istunnon tunnisteen, mutta nimi pysyy.
-    const istunto = elossa.find(s => s.sessionId === tunniste) ?? elossa.find(s => s.name === `${repo}: ${nimi}`)
-    const sid = istunto?.sessionId ?? tunniste
-    const kansio = keskustelukansio(sid)
+    const { sid, elossa: kaynnissa, alkoi, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy } = lahde(nimi, tunniste)
     const ikkuna = ikkunat.includes(nimi)
-    if (istunto || (vanha.nahty?.[nimi] === tunniste && ikkuna)) uusi.nahty[nimi] = tunniste
-    const loki = kansio && join(kansio, `${sid}.jsonl`), st = loki && tiedot(loki)
-    const alit = kansio ? aliagentit(kansio, sid, istunto, muisti, nyt) : []
-    const a = { nimi, sid, ikkuna, tila: 'odottaa', syy: '', alkoi: istunto?.statusUpdatedAt ?? 0, ...(st ? muisti(loki, st, false) : { toiminta: '', toimintaAika: 0, raportti: null }), alit }
-    if (!istunto) a.tila = lopetettu ? 'suljettu' : ikkuna && vanha.nahty?.[nimi] !== tunniste ? 'kaynnistyy' : 'kaatunut'
-    else if (istunto.status === 'waiting') { a.tila = 'tarvitsee'; a.syy = odotuksenSyy(String(istunto.waitingFor ?? '')) }
-    else if (istunto.status === 'busy' || alit.some(x => x.tila === 'toissa')) a.tila = 'toissa'
-    else if (istunto.status === 'shell') a.tila = 'tausta'
+    if (kaynnissa || (vanha.nahty?.[nimi] === tunniste && ikkuna)) uusi.nahty[nimi] = tunniste
+    const st = loki && tiedot(loki)
+    const a = { nimi, sid, ikkuna, tila: nykyinen, syy, alkoi, ...(st ? muisti(loki, st, false) : { toiminta: '', toimintaAika: 0, raportti: null }), alit }
+    if (!kaynnissa) {
+      a.syy = ''
+      a.tila = lopetettu ? 'suljettu' : ikkuna && (kaynnistyy || vanha.nahty?.[nimi] !== tunniste) ? 'kaynnistyy' : 'kaatunut'
+      if (a.tila === 'kaynnistyy' && jumissa) { a.tila = 'tarvitsee'; a.syy = 'käynnistys ei etene' }
+    }
     agentit.push(a)
   }
   let paatokset = []
@@ -235,14 +217,15 @@ function tila(tilakansio, repo, tmuxIstunto) {
 
 // --- Yhden agentin lukunäkymä -------------------------------------------------------------------
 
-function lue(sid, aliagentti) {
+export function lue(sid, aliagentti) {
   if (![sid, aliagentti ?? 'a'].every(t => /^[\w-]+$/.test(t))) throw new Error('virheellinen tunniste')
+  const geminiLoki = gemini.loki(aliagentti || sid)
   const kansio = keskustelukansio(sid)
-  if (!kansio) return { raportit: [], vaiheet: [] }
-  const loki = aliagentti ? join(kansio, sid, 'subagents', `agent-${aliagentti}.jsonl`) : join(kansio, `${sid}.jsonl`)
+  if (!kansio && !existsSync(geminiLoki)) return { raportit: [], vaiheet: [] }
+  const loki = !kansio ? geminiLoki : aliagentti ? join(kansio, sid, 'subagents', `agent-${aliagentti}.jsonl`) : join(kansio, `${sid}.jsonl`)
   if (!existsSync(loki)) return { raportit: [], vaiheet: [] }
   const paattynyt = Boolean(aliagentti && lueJson(loki.replace(/\.jsonl$/, '.meta.json'))?.finished)
-  const t = lueLoki(loki, paattynyt, x => x.raportit.length >= 20 && x.vaiheet.length >= 150, [2e6, 12e6, 40e6])
+  const t = lueLoki(kansio ? tulkitse : gemini.tulkitse, loki, paattynyt, x => x.raportit.length >= 20 && x.vaiheet.length >= 150, [2e6, 12e6, 40e6])
   let tilaa = 200e3
   const raportit = []
   for (const r of t.raportit.slice(-30).reverse()) { // uusin ensin
@@ -256,16 +239,19 @@ function lue(sid, aliagentti) {
 // --- Tuloste ------------------------------------------------------------------------------------
 
 const NIMET = { toissa: 'töissä', tausta: 'taustatyö käynnissä', odottaa: 'odottaa', tarvitsee: 'TARVITSEE SINUA', kaatunut: 'KAATUNUT', kaynnistyy: 'käynnistyy', suljettu: 'suljettu', valmis: 'valmis', keskeytynyt: 'keskeytynyt' }
-const [komento, ...arvot] = process.argv.slice(2)
-if (komento === 'tila') {
-  const t = tila(arvot[0], arvot[1], arvot[2])
-  if (arvot.includes('--json')) process.stdout.write(JSON.stringify(t))
-  else {
-    for (const a of t.agentit) {
-      console.log(`${a.nimi.padEnd(18)} ${`${NIMET[a.tila]}${a.syy ? ` (${a.syy})` : ''}`.padEnd(22)} ${rivina(a.toiminta, 90)}`)
-      for (const x of a.alit) console.log(`${'  '.repeat(x.syvyys)}└ ${x.kuvaus} — ${NIMET[x.tila]}${x.tila === 'toissa' ? `: ${rivina(x.toiminta, 60)}` : ''}`)
+function main([komento, ...arvot]) {
+  if (komento === 'tila') {
+    const t = tila(arvot[0], arvot[1], arvot[2])
+    if (arvot.includes('--json')) process.stdout.write(JSON.stringify(t))
+    else {
+      for (const a of t.agentit) {
+        console.log(`${a.nimi.padEnd(18)} ${`${NIMET[a.tila]}${a.syy ? ` (${a.syy})` : ''}`.padEnd(22)} ${rivina(a.toiminta, 90)}`)
+        for (const x of a.alit) console.log(`${'  '.repeat(x.syvyys)}└ ${x.kuvaus} — ${NIMET[x.tila]}${x.tila === 'toissa' ? `: ${rivina(x.toiminta, 60)}` : ''}`)
+      }
+      if (!t.agentit.length) console.log('Tiimiä ei ole käynnistetty.')
     }
-    if (!t.agentit.length) console.log('Tiimiä ei ole käynnistetty.')
-  }
-} else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
-else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | lue <istunto> [<aliagentti>]'); process.exit(1) }
+  } else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
+  else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | lue <istunto> [<aliagentti>]'); process.exit(1) }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2))

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-const SKRIPTI = process.env.AGENTIT ?? new URL('../claude/tiimi/agentit.mjs', import.meta.url).pathname
+const SKRIPTI = process.env.AGENTIT ?? new URL('../yhteinen/agentit.mjs', import.meta.url).pathname
 const rivi = o => `${JSON.stringify(o)}\n`
 const T0 = Date.parse('2026-01-01T10:00:00Z')
 const puhe = (id, teksti) => rivi({ type: 'assistant', uuid: `u-${id}`, timestamp: new Date(T0).toISOString(), message: { id, content: [{ type: 'text', text: teksti }] } })

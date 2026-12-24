@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// Antigravity CLI:n tilarivi. Tiimin istunnossa kirjaa istunnon tilan agenttilistaa varten, johtajan istunnossa näyttää
+// tiimin yhteenvedon. Muissa istunnoissa näyttää vain käyttäjän oman tilarivin, joka ajetaan aina ensin.
+//   tilarivi.mjs                         agy kutsuu: istunnon tiedot JSONina syötteessä
+//   tilarivi.mjs --asetukset [<lupa>]    tiimin istunnon asetukset (agy --settings)
+//   tilarivi.mjs --luvat                 käyttäjän lupa-asetus (toolPermission)
+//   tilarivi.mjs --asenna | --poista     lisää tilarivin asetuksiin tai palauttaa alkuperäisen
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { kaynnistyshetki, listaa, lueJson, rivina } from './perus.mjs'
+
+const OSAT = dirname(fileURLToPath(import.meta.url))
+const ASETUKSET = join(process.env.TIIMI_GEMINI_KOTI || join(homedir(), '.gemini', 'antigravity-cli'), 'settings.json')
+const ALKUPERAINEN = join(OSAT, 'alkuperainen-tilarivi.json')
+const KOMENTO = `node "${fileURLToPath(import.meta.url)}"`
+
+function kirjoita(nimi, sisalto) { // vaihto nimeämällä; linkki ja tiedoston oikeudet säilyvät
+  const polku = existsSync(nimi) ? realpathSync(nimi) : nimi, mode = existsSync(polku) ? statSync(polku).mode & 0o777 : 0o600
+  mkdirSync(dirname(polku), { recursive: true }); writeFileSync(`${polku}.${process.pid}`, sisalto, { mode }); renameSync(`${polku}.${process.pid}`, polku)
+}
+const omaKomento = rivi => String(rivi?.command ?? '').includes('tilarivi.mjs')
+const kayttajanRivi = () => {
+  const nykyinen = lueJson(ASETUKSET)?.statusLine
+  return nykyinen && !omaKomento(nykyinen) ? nykyinen : lueJson(ALKUPERAINEN)?.statusLine ?? null
+}
+// Ilman käyttäjän omaa komentoa ohjelman tavallinen tilarivi pysyy näkyvissä meidän rivimme kanssa.
+const tiiminRivi = oma => ({ ...(oma ?? { stack_with_default: true }), type: 'command', command: KOMENTO })
+
+// --- Asetukset ----------------------------------------------------------------------------------
+
+function asenna() {
+  let asetukset = {}
+  if (existsSync(ASETUKSET)) {
+    try { asetukset = JSON.parse(readFileSync(ASETUKSET, 'utf8')) } catch { console.error(`asetustiedostoa ei voitu lukea: ${ASETUKSET}`); process.exit(1) }
+  }
+  if (omaKomento(asetukset.statusLine) && asetukset.statusLine.command === KOMENTO) return
+  if (!omaKomento(asetukset.statusLine)) kirjoita(ALKUPERAINEN, JSON.stringify({ statusLine: asetukset.statusLine ?? null }, null, 2))
+  kirjoita(ASETUKSET, `${JSON.stringify({ ...asetukset, statusLine: tiiminRivi(kayttajanRivi()) }, null, 2)}\n`)
+}
+function poista() {
+  const asetukset = lueJson(ASETUKSET)
+  if (asetukset && omaKomento(asetukset.statusLine)) {
+    const oma = lueJson(ALKUPERAINEN)?.statusLine
+    if (oma) asetukset.statusLine = oma; else delete asetukset.statusLine
+    kirjoita(ASETUKSET, `${JSON.stringify(asetukset, null, 2)}\n`)
+  }
+  rmSync(ALKUPERAINEN, { force: true })
+}
+
+// --- Tilarivi -----------------------------------------------------------------------------------
+
+function agynTunnus() { // agy käynnistää tilarivin yleensä komentotulkin kautta
+  let pid = process.ppid
+  for (let i = 0; i < 4 && pid > 1; i++) {
+    try {
+      if (/^agy/.test(readFileSync(`/proc/${pid}/comm`, 'utf8'))) return pid
+      pid = Number(/^PPid:\s*(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0)
+    } catch { break }
+  }
+  return process.ppid
+}
+
+// Syötteessä on myös tilin tietoja (sähköposti, käyttöraja): niistä ei tallenneta mitään.
+function kirjaaTila(t, tilakansio, nimi) {
+  const polku = join(tilakansio, 'gemini', `${nimi}.json`), ennen = lueJson(polku) ?? {}
+  const pid = agynTunnus(), nyt = { sid: t.conversation_id ?? '', tila: t.agent_state ?? '', lupa: t.tool_confirmation_pending === true }
+  const sama = ennen.sid === nyt.sid && ennen.tila === nyt.tila && ennen.lupa === nyt.lupa
+  kirjoita(polku, JSON.stringify({ kaynnistetty: ennen.kaynnistetty ?? Date.now(), ...nyt, pid, hetki: kaynnistyshetki(pid), vaihtui: sama ? ennen.vaihtui : Date.now() }))
+  // Viesti, jota ei voitu toimittaa kesken kysymyksen tai kirjoittamisen, toimitetaan, kun tila vaihtuu.
+  if (listaa(join(tilakansio, 'viestit', nimi)).some(f => f.endsWith('.txt'))) {
+    spawn(process.env.TIIMI_KOMENTO || join(homedir(), '.local/bin/tiimi'), ['toimita', nimi], { cwd: dirname(dirname(tilakansio)), detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+  }
+}
+
+async function tiiminYhteenveto(johtaja) {
+  const [{ tila }, { vari, yhteenveto }] = await Promise.all([import('./agentit.mjs'), import('./esitys.mjs')])
+  const t = tila(johtaja.tilakansio, johtaja.repo, johtaja.istunto)
+  if (!t.agentit.length || t.lopetettu) return ''
+  const syyt = t.agentit.filter(a => a.tila === 'tarvitsee').map(a => `${a.nimi}: ${a.syy} (tiimi avaa ${a.nimi})`)
+  return [`Tiimi  ${yhteenveto(t).map(([x, huomio]) => vari(huomio ? 33 : 0, x)).join(' · ')} · avaa lista: tiimi katso`, ...syyt.slice(0, 2).map(s => vari(33, `  ! ${s}`))].join('\n')
+}
+
+const ajaOma = (rivi, syote) => new Promise(valmis => {
+  if (!rivi?.command || rivi.enabled === false) return valmis('')
+  const p = spawn('sh', ['-c', String(rivi.command).replace(/^~(?=\/)/, homedir())], { stdio: ['pipe', 'pipe', 'ignore'], timeout: 3500 })
+  let ulos = ''
+  p.stdout.setEncoding('utf8').on('data', d => { ulos += d })
+  p.on('error', () => valmis('')).on('close', () => valmis(ulos.replace(/\n+$/, '')))
+  p.stdin.on('error', () => {}).end(syote)
+})
+
+async function tilarivi() {
+  let syote = ''
+  for await (const pala of process.stdin.setEncoding('utf8')) syote += pala
+  let t = {}; try { t = JSON.parse(syote) } catch { /* näytetään silti käyttäjän oma rivi */ }
+  const { TIIMI_NIMI: nimi, TIIMI_TILAKANSIO: tilakansio } = process.env
+  if (nimi && tilakansio && /^[\w-]+$/.test(nimi)) try { kirjaaTila(t, tilakansio, nimi) } catch { /* lista näyttää vanhan tilan */ }
+  const sid = /^[\w-]+$/.test(t.conversation_id ?? '') ? t.conversation_id : ''
+  const johtaja = sid && lueJson(join(OSAT, 'johtajat', `${sid}.json`))
+  const [oma, tiimi] = await Promise.all([ajaOma(kayttajanRivi(), syote), johtaja ? tiiminYhteenveto(johtaja).catch(() => '') : ''])
+  process.stdout.write([oma, tiimi].filter(Boolean).join('\n'))
+}
+
+const [valinta, arvo] = process.argv.slice(2)
+if (valinta === '--asenna') asenna()
+else if (valinta === '--poista') poista()
+else if (valinta === '--luvat') console.log(rivina(lueJson(ASETUKSET)?.toolPermission ?? 'request-review'))
+else if (valinta === '--asetukset') console.log(JSON.stringify({ statusLine: tiiminRivi(kayttajanRivi()), ...(arvo ? { toolPermission: arvo } : {}) }))
+else await tilarivi()

@@ -1,0 +1,102 @@
+// Gemini-tiimin tilan lukeminen, tilarivi ja johtajan seuranta. Aja: node --test testit/
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const REPO = fileURLToPath(new URL('..', import.meta.url))
+const aika = '2026-01-01T10:00:00Z'
+let askel = 0
+const rivi = o => `${JSON.stringify({ step_index: askel++, created_at: aika, status: 'DONE', ...o })}\n`
+const vastaus = (content, ...kutsut) => rivi({ source: 'MODEL', type: 'PLANNER_RESPONSE', ...(content ? { content } : {}), ...(kutsut.length ? { tool_calls: kutsut.map(([name, a]) => ({ name, args: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, JSON.stringify(v)])) })) } : {}) })
+const ohje = t => rivi({ source: 'USER_EXPLICIT', type: 'USER_INPUT', content: `<USER_REQUEST>\n${t}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>` })
+
+function ymparisto(t, ikkunat = ['a']) {
+  const juuri = mkdtempSync(join(tmpdir(), 'tiimi-gemini-'))
+  t.after(() => rmSync(juuri, { recursive: true, force: true }))
+  for (const d of ['tila/gemini', 'bin', 'agy', 'osat', 'claude']) mkdirSync(join(juuri, d), { recursive: true })
+  cpSync(join(REPO, 'yhteinen'), join(juuri, 'osat'), { recursive: true })
+  writeFileSync(join(juuri, 'bin/tmux'), `#!/bin/sh\nprintf '%s\\n' ${ikkunat.join(' ')}\n`); chmodSync(join(juuri, 'bin/tmux'), 0o755)
+  writeFileSync(join(juuri, 'tila/ohjelma'), 'gemini\n')
+  writeFileSync(join(juuri, 'tila/kokoonpano.tsv'), ikkunat.map(n => `${n}\tuuid-${n}\toletus\t/${n}\n`).join(''))
+  const env = { ...process.env, HOME: juuri, CLAUDE_CONFIG_DIR: join(juuri, 'claude'), TIIMI_GEMINI_KOTI: join(juuri, 'agy'), TIIMI_SEURANTAVALI_MS: '50', NO_COLOR: '1', PATH: `${join(juuri, 'bin')}:${process.env.PATH}` }
+  const aja = (skripti, args, muut = {}) => execFileSync(process.execPath, [join(juuri, 'osat', skripti), ...args], { env: { ...env, ...muut.env }, input: muut.syote, encoding: 'utf8', timeout: 10e3 })
+  const tiimi = [join(juuri, 'tila'), 'Repo', 'tiimi-Repo']
+  return {
+    juuri, aja, tiimi,
+    loki: (sid, sisalto) => { const d = join(juuri, 'agy/brain', sid, '.system_generated/logs'); mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'transcript.jsonl'), sisalto) },
+    kirjaa: (nimi, o) => writeFileSync(join(juuri, 'tila/gemini', `${nimi}.json`), JSON.stringify({ kaynnistetty: Date.now(), sid: `sid-${nimi}`, pid: process.pid, tila: 'idle', lupa: false, vaihtui: 7, ...o })),
+    tila: () => JSON.parse(aja('agentit.mjs', ['tila', ...tiimi, '--json'])),
+    lue: (...a) => JSON.parse(aja('agentit.mjs', ['lue', ...a])),
+  }
+}
+
+test('tilat: töissä, odottaa, lupapyyntö, avoin kysymys ja kaatunut', t => {
+  const y = ymparisto(t), nyt = () => { const [a] = y.tila().agentit; return [a.tila, a.syy] }
+  assert.deepEqual(nyt(), ['kaynnistyy', ''])
+  y.loki('sid-a', ohje('/lisays') + vastaus('', ['run_command', { CommandLine: 'cd /x && npm test' }]))
+  y.kirjaa('a', { tila: 'working' }); assert.deepEqual(nyt(), ['toissa', ''])
+  y.kirjaa('a', { tila: 'tool_use', lupa: true }); assert.deepEqual(nyt(), ['tarvitsee', 'lupapyyntö'])
+  y.loki('sid-a', vastaus('', ['ask_question', { questions: [{ question: 'A vai B?', options: ['A', 'B'] }] }]))
+  y.kirjaa('a', { tila: 'tool_use' }); assert.deepEqual(nyt(), ['tarvitsee', 'kysymys'])
+  y.loki('sid-a', vastaus('', ['ask_question', { questions: [{ question: 'A vai B?' }] }]) + rivi({ type: 'GENERIC', content: 'A' }) + vastaus('Valitsit A:n.'))
+  y.kirjaa('a', {}); assert.deepEqual(nyt(), ['odottaa', ''])
+  y.kirjaa('a', { pid: 2 ** 22 + 1 }); assert.deepEqual(nyt(), ['kaatunut', ''])
+  y.kirjaa('a', { pid: -1 }); assert.deepEqual(nyt(), ['kaynnistyy', '']) // tiimi jatka käynnistää uudestaan
+})
+
+test('käynnistys, joka ei etene, pyytää käyttäjää', t => {
+  const y = ymparisto(t); writeFileSync(join(y.juuri, 'tila/gemini/a.json'), JSON.stringify({ kaynnistetty: Date.now() - 200e3 }))
+  assert.deepEqual([y.tila().agentit[0].tila, y.tila().agentit[0].syy], ['tarvitsee', 'käynnistys ei etene'])
+})
+
+test('raportit: vuoron viimeinen viesti ja viestit muille, ei välivaiheita', t => {
+  const y = ymparisto(t)
+  y.loki('sid-a', ohje('/katselmus') + vastaus('Katson ensin.', ['read_file', { Path: '/x/y.ts' }]) + vastaus('Löytyi yksi vika.')
+    + ohje('[Viesti istunnolta "johtaja", ei käyttäjältä]\nTilanne?') + vastaus('', ['run_command', { CommandLine: 'tiimi viesti johtaja "Haara valmis: feat/a"' }]))
+  const l = y.lue('sid-a')
+  assert.deepEqual(l.raportit.map(r => [r.laji, r.kenelle, r.teksti]), [['viesti', 'johtaja', 'Haara valmis: feat/a'], ['raportti', '', 'Löytyi yksi vika.']])
+  assert.deepEqual(l.vaiheet.map(v => v.teksti), ['ohje: /katselmus', 'Katson ensin.', 'luki tiedoston y.ts', 'Löytyi yksi vika.', 'sai viestin: johtaja', 'viesti → johtaja: Haara valmis: feat/a'])
+})
+
+test('aliagentti näkyy vanhempansa alla ja valmistuu luovutukseen', t => {
+  const y = ymparisto(t); y.kirjaa('a', {})
+  y.loki('sid-a', vastaus('', ['invoke_subagent', { Role: 'Verkkopelin metsästys', Prompt: 'Etsi', TypeName: 'metsastaja' }]) + rivi({ type: 'GENERIC', content: 'Created At: x\nCreated the following subagent:\n{\n  "conversationId":  "ali-1"\n}' }) + vastaus('Odotan.'))
+  y.loki('ali-1', vastaus('', ['run_command', { CommandLine: 'npm test' }]))
+  let [a] = y.tila().agentit
+  assert.equal(a.tila, 'toissa'); assert.deepEqual(a.alit.map(x => [x.kuvaus, x.tila, x.toiminta]), [['Verkkopelin metsästys', 'toissa', 'npm test']])
+  y.loki('ali-1', vastaus('', ['send_message', { Recipient: 'sid-a', Message: 'Löytyi kaksi vikaa.' }]) + vastaus('Raportti lähetetty.'))
+  ;[a] = y.tila().agentit
+  assert.deepEqual([a.tila, a.alit[0].tila], ['odottaa', 'valmis'])
+})
+
+test('tilarivi kirjaa tilan ilman tilin tietoja ja näyttää johtajalle yhteenvedon', t => {
+  const y = ymparisto(t), syote = JSON.stringify({ conversation_id: 'sid-a', agent_state: 'working', tool_confirmation_pending: true, email: 'joku@example.com' })
+  mkdirSync(join(y.juuri, 'agy'), { recursive: true }); writeFileSync(join(y.juuri, 'agy/settings.json'), JSON.stringify({ statusLine: { type: 'command', command: 'echo oma rivi' } }))
+  assert.equal(y.aja('tilarivi.mjs', [], { syote, env: { TIIMI_NIMI: 'a', TIIMI_TILAKANSIO: join(y.juuri, 'tila') } }), 'oma rivi')
+  const kirjattu = readFileSync(join(y.juuri, 'tila/gemini/a.json'), 'utf8')
+  assert.ok(!kirjattu.includes('example')); assert.equal(JSON.parse(kirjattu).lupa, true)
+  y.loki('sid-a', ohje('x')); y.kirjaa('a', { tila: 'tool_use', lupa: true })
+  mkdirSync(join(y.juuri, 'osat/johtajat')); writeFileSync(join(y.juuri, 'osat/johtajat/sid-j.json'), JSON.stringify({ tilakansio: y.tiimi[0], repo: y.tiimi[1], istunto: y.tiimi[2] }))
+  const ulos = y.aja('tilarivi.mjs', [], { syote: JSON.stringify({ conversation_id: 'sid-j' }) }).split('\n')
+  assert.equal(ulos[0], 'oma rivi'); assert.match(ulos[1], /^Tiimi {2}a odottaa sinua · 0 töissä/); assert.match(ulos[2], /a: lupapyyntö \(tiimi avaa a\)/)
+  assert.equal(y.aja('tilarivi.mjs', [], { syote: JSON.stringify({ conversation_id: 'joku-muu' }) }), 'oma rivi')
+})
+
+test('seuranta palauttaa viestin ja tapahtuman, kunkin kerran', t => {
+  const y = ymparisto(t), d = join(y.juuri, 'tila/viestit/johtaja'); mkdirSync(d, { recursive: true })
+  y.kirjaa('a', {}); y.loki('sid-a', vastaus('Valmis.'))
+  writeFileSync(join(d, '1.txt'), '[Viesti istunnolta "a", ei käyttäjältä]\nHaara valmis\n')
+  assert.match(y.aja('seuraa.mjs', y.tiimi), /Haara valmis\n\nKäsittele nämä ja käynnistä seuranta uudestaan/)
+  y.kirjaa('a', { lupa: true }); assert.match(y.aja('seuraa.mjs', y.tiimi), /\[Tiimin tapahtuma\] a odottaa käyttäjää: lupapyyntö/)
+  assert.match(y.aja('seuraa.mjs', [...y.tiimi, '--heti']), /Ei uusia/)
+  assert.deepEqual(readdirSync(join(d, 'luetut')), ['1.txt'])
+})
+
+test('Gemini-roolit on tuotettu Claude-rooleista', () => {
+  const r = spawnSync(process.execPath, [join(REPO, 'tyokalut/gemini-roolit.mjs'), '--tarkista'], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr); assert.ok(existsSync(join(REPO, 'gemini/config/skills/tiimi/SKILL.md')))
+})

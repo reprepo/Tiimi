@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# tiimi — Claude Code -agenttitiimin käynnistys ja yhteiset apuvälineet.
+# tiimi — agenttitiimin käynnistys ja yhteiset apuvälineet. Tiimin istunnot ovat Claude Code- tai Gemini-istuntoja
+# (Antigravity CLI, komento agy). Yhdessä repossa on kerrallaan yksi tiimi ja sillä yksi ohjelma (tiedosto ohjelma).
 #
-# Roolit ovat skillejä hakemistossa ~/.claude/skills/ (tai projektin .claude/skills/), yhteiset säännöt
-# tiedostossa ~/.claude/tiimi/SAANNOT.md ja projektin omat asetukset sen CLAUDE.md:n osiossa "Tiimityö".
+# Roolit ovat skillejä: ~/.claude/skills/ tai ~/.gemini/config/skills/ (tai projektin .claude/skills/, .agents/skills/).
+# Yhteiset säännöt ovat tiedostossa SAANNOT.md (~/.claude/tiimi/, ~/.gemini/tiimi/) ja projektin omat asetukset sen
+# ohjetiedoston (CLAUDE.md, AGENTS.md tai GEMINI.md) osiossa "Tiimityö". Lokien lukijat ovat kansiossa ~/.local/share/tiimi.
 # Tiimin tila (kokoonpano, merge-vuoro, päätösjono) on repon yhteisessä git-hakemistossa kansiossa tiimi/,
 # joten kaikki työpuut näkevät saman tilan eikä mikään siitä päädy versionhallintaan.
 
@@ -16,11 +18,13 @@ Käynnistys:
   tiimi liity                   liity käynnissä olevaan tiimiin
   tiimi tila                    näytä ikkunat, merge-vuoro ja päätösjonon pituus
   tiimi agentit [--json]        listaa istunnot ja niiden aliagentit: tila ja viimeisin työvaihe
+  tiimi katso                   agenttilista tässä terminaalissa: raportit, työvaiheet ja istuntojen avaaminen
   tiimi avaa <ikkuna>           avaa yhden agentin istunto tähän terminaaliin; Ctrl-b d palauttaa takaisin
-  tiimi johtaja                 merkitse tämä Claude-istunto johtajaksi: agenttilista näkyy sen alareunassa
-  tiimi lopeta [--kylla]        sulje tiimin tmux-istunto ja sen Claude-istunnot
+  tiimi johtaja [--gemini]      merkitse tämä istunto johtajaksi: tiimin tila näkyy sen alareunassa
+  tiimi lopeta [--kylla]        sulje tiimin tmux-istunto ja sen agentti-istunnot
 
 Käynnistyksen valinnat:
+  --claude | --gemini           millä ohjelmalla istunnot käynnistetään (oletus: Claude Code, jos se on asennettu)
   --ei-katselmusta              älä käynnistä katselmusta
   --ei-jahtia                   älä käynnistä bugijahtia
   --katselmus <ohje>            valmis toimeksianto katselmukselle (istunto ei kysy alussa)
@@ -28,7 +32,8 @@ Käynnistyksen valinnat:
   --lisays <tehtävä>            valmis tehtävä yhdelle lisäysistunnolle; toista jokaiselle tehtävälle
   --rooli <nimi>[=<ohje>]       lisärooli: testaaja, siistija, dokumentoija, suorituskykyvahti, designer
                                 tai mikä tahansa muu rooliskilli; toista jokaiselle roolille
-  --tila <lupatila>             Claude Coden lupatila (oletus: auto)
+  --tila <lupatila>             Claude Code: lupatila (oletus: auto). Gemini: auto, accept-edits, always-proceed,
+                                proceed-in-sandbox, request-review tai strict (oletus: omat asetuksesi)
   --ei-liity                    käynnistä taustalle, älä avaa tmuxia
   --kuiva                       näytä, mitä käynnistettäisiin, mutta älä käynnistä
 
@@ -43,6 +48,10 @@ Päätösjono (käyttäjälle jätetyt valinnat):
   tiimi paatos lista
   tiimi paatos poista <numero>...          poista käsitellyt
   tiimi paatos tyhjenna
+
+Viestit (Gemini-tiimi; Claude-istunnoilla on omat viestityökalunsa):
+  tiimi viesti <ikkuna|johtaja> <teksti>   lähetä viesti toiselle istunnolle; teksti - luetaan syötteestä
+  tiimi seuraa [--heti]                    johtajalle: odota viestiä tai tapahtumaa, tulosta se ja päätä
 
 Raskaat ajot:
   tiimi selain ota <nimi> [--webgl] [--muisti <Mt>] [--odota <min>]
@@ -86,6 +95,8 @@ case "${1:-}" in
 esac
 
 CLAUDE="${TIIMI_CLAUDE:-claude}"
+AGY="${TIIMI_AGY:-agy}"
+OSAT="${TIIMI_OSAT:-$HOME/.local/share/tiimi}" # lokien lukijat, tilarivi ja näkymä
 VUORO_VANHENEE_MIN="${TIIMI_VUORO_VANHENEE_MIN:-180}"
 
 # --- Repo ja tilakansio -------------------------------------------------------------------------
@@ -103,6 +114,10 @@ istunto="tiimi-$(printf '%s' "$repo" | tr '.:' '--')"
 kokoonpano="$tilakansio/kokoonpano.tsv"
 paatokset="$tilakansio/paatokset.tsv"
 vuorolukko="$tilakansio/vuoro"
+viestit="$tilakansio/viestit"
+
+# Tiimin ohjelma: claude tai gemini. Vanhoissa tiimeissä tiedostoa ei ole.
+ohjelma() { cat "$tilakansio/ohjelma" 2>/dev/null || echo claude; }
 
 paahaara() {
   local h
@@ -139,33 +154,115 @@ avaa_ikkuna() {
 }
 
 # avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.
-# Katselu sulkeutuu irrotettaessa, ja agentin istunto jatkuu.
+# Katselu suljetaan vasta irrotuksen jälkeen, ja agentin istunto jatkuu. Asetusta destroy-unattached ei saa käyttää:
+# tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
 avaa() {
-  local nimi="${1:-}" katselu="$istunto-katselu-$$"
+  local nimi="${1:-}" tulos=0
+  katselu="$istunto-katselu-$$"
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen (tiimi tila)"
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
   ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi"
+  sulje_katselut 0 # suljetun terminaalin jälkeen jääneet
+  trap 'tmux kill-session -t "=$katselu" 2>/dev/null || true' EXIT
+  trap 'exit 129' HUP; trap 'exit 143' TERM
   # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
   local -a palvelin=(); [ -n "${TMUX:-}" ] && palvelin=(-S "${TMUX%%,*}")
   env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
-    set-option destroy-unattached on \; set-option status-right-length 60 \; \
-    set-option status-right " Ctrl-b d: takaisin johtajan luo " \; select-window -t "=$katselu:=$nimi"
+    set-option status-right-length 60 \; \
+    set-option status-right " Ctrl-b d: takaisin johtajan luo " \; select-window -t "=$katselu:=$nimi" || tulos=$?
+  return "$tulos"
+}
+
+# sulje_katselut [<katsojia>]: kaikki katseluistunnot, tai vain ne, joilla on näin monta katsojaa.
+sulje_katselut() {
+  local nimi katsojia
+  { tmux list-sessions -F '#{session_name} #{session_attached}' 2>/dev/null | grep "^$istunto-katselu-" || true; } | while read -r nimi katsojia; do
+    if [ -z "${1:-}" ] || [ "$katsojia" = "$1" ]; then tmux kill-session -t "=$nimi" 2>/dev/null || true; fi
+  done
 }
 
 # --- Agenttilista -------------------------------------------------------------------------------
 
-agentit() { node "$HOME/.claude/tiimi/agentit.mjs" tila "$tilakansio" "$repo" "$istunto" "$@"; }
+agentit() { node "$OSAT/agentit.mjs" tila "$tilakansio" "$repo" "$istunto" "$@"; }
 
-# johtaja [<tunniste>] | --onko <tunniste>: johtajat ovat tiedostossa johtajat, uusin viimeisenä.
+# johtaja [--gemini] [<tunniste>] | --onko <tunniste>: johtajat ovat tiedostossa johtajat, uusin viimeisenä.
 johtaja() {
-  local johtajat="$tilakansio/johtajat"
+  local johtajat="$tilakansio/johtajat" gemini=0
   if [ "${1:-}" = "--onko" ]; then grep -Fxq -- "${2:-}" "$johtajat" 2>/dev/null || return 1; echo "$juuri"; return 0; fi
-  local tunniste="${1:-${CLAUDE_CODE_SESSION_ID:-}}"
-  case "$tunniste" in ''|*[!A-Za-z0-9-]*) virhe "johtaja: istunnon tunniste puuttuu (aja Claude-istunnossa)" ;; esac
+  if [ "${1:-}" = "--gemini" ]; then gemini=1; shift; fi
+  local tunniste="${1:-}"
+  if [ -z "$tunniste" ]; then if [ "$gemini" = 1 ]; then tunniste="${ANTIGRAVITY_CONVERSATION_ID:-}"; else tunniste="${CLAUDE_CODE_SESSION_ID:-}"; fi; fi
+  case "$tunniste" in ''|*[!A-Za-z0-9-]*) virhe "johtaja: istunnon tunniste puuttuu (aja agentin istunnossa)" ;; esac
   { grep -Fxv -- "$tunniste" "$johtajat" 2>/dev/null | tail -n 9 || true; echo "$tunniste"; } > "$johtajat.uusi"
   mv "$johtajat.uusi" "$johtajat"
-  echo "Tämä istunto on tiimin johtaja: agenttilista näkyy syöttörivin yläpuolella. Komento /agentit avaa sen."
+  if [ "$gemini" = 1 ]; then
+    # Tilarivi ajetaan joka istunnossa: johtajan se tunnistaa tästä tiedostosta.
+    mkdir -p "$OSAT/johtajat"; find "$OSAT/johtajat" -name '*.json' -mtime +30 -delete
+    node -e 'const [polku, tilakansio, repo, istunto] = process.argv.slice(1); require("fs").writeFileSync(polku, JSON.stringify({ tilakansio, repo, istunto }))' \
+      "$OSAT/johtajat/$tunniste.json" "$tilakansio" "$repo" "$istunto"
+    echo "Tämä istunto on tiimin johtaja: tiimin tila näkyy alareunan tilarivillä. Käynnistä seuranta taustalle: tiimi seuraa"
+  else
+    echo "Tämä istunto on tiimin johtaja: agenttilista näkyy syöttörivin yläpuolella. Komento /agentit avaa sen."
+  fi
 }
+
+# --- Viestit (Gemini) ---------------------------------------------------------------------------
+#
+# Antigravity CLI:n oma viesti toiseen keskusteluun ajaa vastaanottajaa lähettäjän prosessissa, eikä vastaanottajan oma
+# istunto tiedä siitä. Siksi viesti kirjoitetaan vastaanottajan ikkunaan. Johtajan viestit jäävät kansioon, josta
+# "tiimi seuraa" lukee ne: johtajan ei tarvitse olla tmuxissa.
+
+viesti() {
+  [ "$(ohjelma)" = gemini ] || virhe "tiimi viesti on Gemini-tiimille. Claude-istunnot lähettävät viestit SendMessage-työkalulla."
+  local kenelle="${1:-}" teksti="${2:-}" kenelta="${TIIMI_NIMI:-}"
+  kenelle="${kenelle#"$repo: "}"
+  [ $# -ge 2 ] || virhe "viesti <ikkuna|johtaja> <teksti>"
+  if [ "$teksti" = "-" ]; then teksti="$(cat)"; fi
+  [ -n "$teksti" ] || virhe "viesti on tyhjä"
+  if [ -z "$kenelta" ]; then if johtaja --onko "${ANTIGRAVITY_CONVERSATION_ID:-}" >/dev/null; then kenelta=johtaja; else kenelta=komentorivi; fi; fi
+  if [ "$kenelle" != johtaja ]; then
+    grep -q "^$kenelle"$'\t' "$kokoonpano" 2>/dev/null || virhe "istuntoa ei ole: $kenelle. Istunnot: $(cut -f1 "$kokoonpano" 2>/dev/null | tr '\n' ' ')"
+  fi
+  mkdir -p "$viestit/$kenelle"
+  local tiedosto; tiedosto="$viestit/$kenelle/$(date +%s%N)-$$"
+  # Ohjausmerkit pois: ne tulkittaisiin näppäiminä.
+  { printf '[Viesti istunnolta "%s", ei käyttäjältä]\n' "$kenelta"; printf '%s\n' "$teksti" | tr -d '\000-\010\013-\037\177'; } > "$tiedosto.kesken"
+  mv "$tiedosto.kesken" "$tiedosto.txt"
+  if [ "$kenelle" = johtaja ]; then echo "Viesti jätetty johtajalle."; return 0; fi
+  toimita "$kenelle"
+}
+
+# Viestin voi kirjoittaa vain tyhjälle syöttöriville: kysymys olisi kesken vastattu, ja käyttäjän teksti lähtisi mukana.
+syottorivi_vapaa() {
+  local x y kursori tila
+  read -r x y kursori tila < <(tmux display-message -p -t "=$istunto:=$1" '#{cursor_x} #{cursor_y} #{cursor_flag} #{pane_in_mode}' 2>/dev/null) || return 1
+  [ "$x $kursori $tila" = "2 1 0" ] || return 1
+  case "$(tmux capture-pane -p -t "=$istunto:=$1" -S "$y" -E "$y")" in ">"*) return 0 ;; *) return 1 ;; esac
+}
+
+# Kirjoittaa ikkunan odottavat viestit. Tilarivi kutsuu tätä, kun istunnon tila vaihtuu.
+toimita() ( # oma alikuori: lukko vapautuu aina
+  nimi="${1:-}"; lukko="$viestit/$nimi/lukko"
+  case "$nimi" in ''|*[!A-Za-z0-9-]*) virhe "toimita vaatii ikkunan nimen" ;; esac
+  compgen -G "$viestit/$nimi/*.txt" >/dev/null || return 0
+  if ! { on_kaynnissa && ikkuna_on "$nimi"; }; then echo "Viesti jonossa: istunto $nimi ei ole käynnissä."; return 0; fi
+  if ! mkdir "$lukko" 2>/dev/null; then
+    [ $(( $(nyt) - $(stat -c %Y "$lukko" 2>/dev/null || nyt) )) -ge 60 ] || { echo "Viesti jonossa: edellistä kirjoitetaan."; return 0; }
+  fi
+  trap 'rmdir "$lukko" 2>/dev/null || true' EXIT
+  for f in "$viestit/$nimi"/*.txt; do
+    [ -f "$f" ] || continue
+    if ! syottorivi_vapaa "$nimi"; then
+      sleep 1.5
+      syottorivi_vapaa "$nimi" || { echo "Viesti jonossa: $nimi ei voi vastaanottaa juuri nyt. Se toimitetaan, kun istunto vapautuu."; return 0; }
+    fi
+    tmux load-buffer -b "tiimi-$$" - < <(printf '%s' "$(cat "$f")")
+    tmux paste-buffer -p -d -b "tiimi-$$" -t "=$istunto:=$nimi"
+    sleep 0.5; tmux send-keys -t "=$istunto:=$nimi" Enter; sleep 0.5
+    rm -f "$f"
+  done
+  echo "Viesti toimitettu: $nimi."
+)
 
 # --- Merge-vuoro --------------------------------------------------------------------------------
 
@@ -528,7 +625,8 @@ siivoa_yksi() {
 
 # --- Käynnistys ja jatko ------------------------------------------------------------------------
 
-skilli_on() { [ -f "$HOME/.claude/skills/$1/SKILL.md" ] || [ -f "$juuri/.claude/skills/$1/SKILL.md" ]; }
+skillikansiot() { if [ "$1" = gemini ]; then printf '%s\n' "$HOME/.gemini/config/skills" "$juuri/.agents/skills"; else printf '%s\n' "$HOME/.claude/skills" "$juuri/.claude/skills"; fi; }
+skilli_on() { local k; while IFS= read -r k; do [ -f "$k/$2/SKILL.md" ] && return 0; done < <(skillikansiot "$1"); return 1; } # skilli_on <ohjelma> <rooli>
 
 uusi_tunniste() {
   if command -v uuidgen >/dev/null; then uuidgen | tr 'A-Z' 'a-z'; else cat /proc/sys/kernel/random/uuid; fi
@@ -537,11 +635,16 @@ uusi_tunniste() {
 # Onko istunnon keskustelu tallessa (jolloin sitä voi jatkaa)?
 keskustelu_on() { compgen -G "$HOME/.claude/projects/*/$1.jsonl" >/dev/null; }
 
+# Gemini antaa tunnisteen itse. Istunnon tilarivi kirjaa sen tiedostoon gemini/<ikkuna>.json.
+gemini_tunniste() { node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).sid ?? ""' "$tilakansio/gemini/$1.json" 2>/dev/null || true; }
+gemini_keskustelu_on() { [ -n "$1" ] && [ -f "$HOME/.gemini/antigravity-cli/brain/$1/.system_generated/logs/transcript.jsonl" ]; }
+
 JATKOKEHOTE="Istunto katkesi ja käynnistettiin uudelleen. Jatka siitä, mihin jäit: tarkista ensin työpuidesi ja haarojesi tila, luo ajastukset uudelleen (ne katosivat istunnon mukana), vapauta mahdollisesti sinulle jäänyt merge-vuoro, jos et ole mergeämässä, ja jatka sitten toimeksiantoasi."
 
 # komentorivi <ikkuna> <tunniste> <kehote> <lupatila> <jatko 0/1>
 komentorivi() {
   local nimi="$1" tunniste="$2" kehote="$3" lupatila="$4" jatko="$5" rivi
+  if [ "$(ohjelma)" = gemini ]; then gemini_komentorivi "$nimi" "$kehote" "$lupatila" "$jatko"; return; fi
   if [ "$jatko" = 1 ] && keskustelu_on "$tunniste"; then
     rivi="$(printf '%q ' "$CLAUDE" --resume "$tunniste" -n "$repo: $nimi" --permission-mode "$lupatila" "$JATKOKEHOTE")"
   elif [ "$jatko" = 1 ]; then
@@ -556,8 +659,42 @@ komentorivi() {
   printf '%s; exec bash' "$rivi"
 }
 
+# gemini_komentorivi <ikkuna> <kehote> <lupatila> <jatko 0/1>
+gemini_komentorivi() {
+  local nimi="$1" kehote="$2" lupatila="$3" jatko="$4" lupa="" sid=""
+  local -a valinnat=()
+  case "$lupatila" in
+    oletus) ;;
+    auto|accept-edits|plan) valinnat+=(--mode "$lupatila") ;;
+    *) lupa="$lupatila" ;;
+  esac
+  if [ "$jatko" = 1 ]; then
+    sid="$(gemini_tunniste "$nimi")"
+    if gemini_keskustelu_on "$sid"; then valinnat+=(--conversation "$sid"); kehote="$JATKOKEHOTE"
+    elif [ "${kehote%% *}" = "$kehote" ]; then kehote="$kehote Jatko."
+    else kehote="${kehote%% *} Jatko. ${kehote#* }"; fi
+  fi
+  # Johtajan istunnon omat ANTIGRAVITY-muuttujat eivät saa periytyä tmuxin kautta.
+  printf '%q ' env -u ANTIGRAVITY_CONVERSATION_ID -u ANTIGRAVITY_ROOT_CONVERSATION_ID -u ANTIGRAVITY_TRAJECTORY_ID -u ANTIGRAVITY_LS_ADDRESS \
+    -u ANTIGRAVITY_CSRF_TOKEN -u ANTIGRAVITY_AGENT "TIIMI_NIMI=$nimi" "TIIMI_TILAKANSIO=$tilakansio" "TIIMI_KOMENTO=$(realpath "$0")" \
+    "$AGY" ${valinnat[@]+"${valinnat[@]}"} --settings "$(node "$OSAT/tilarivi.mjs" --asetukset ${lupa:+"$lupa"})" -i "$kehote"
+  printf '; exec bash'
+}
+
+# Uuden Gemini-istunnon tilatiedosto: vanhan istunnon tunniste ei saa jäädä samalle nimelle.
+gemini_alusta() { mkdir -p "$tilakansio/gemini"; rm -rf "${viestit:?}/$1"; printf '{"kaynnistetty":%s000}' "$(nyt)" > "$tilakansio/gemini/$1.json"; }
+
+gemini_uudestaan() { # tunniste säilyy, mutta istunto näkyy käynnistyvänä eikä kaatuneena
+  local f="$tilakansio/gemini/$1.json"
+  [ -f "$f" ] || { gemini_alusta "$1"; return 0; }
+  node -e 'const fs = require("fs"), f = process.argv[1]; let s = {}; try { s = JSON.parse(fs.readFileSync(f, "utf8")) } catch {}; fs.writeFileSync(f, JSON.stringify({ ...s, pid: -1, kaynnistetty: Date.now() }))' "$f"
+}
+
+# Oletusluvilla komennot ajetaan hiekkalaatikossa, josta ei pääse työpuihin, tmuxiin eikä verkkoon.
+gemini_luvat_riittavat() { [ "${1:-oletus}" = always-proceed ] || [ "$(node "$OSAT/tilarivi.mjs" --luvat)" = always-proceed ]; }
+
 kaynnista() {
-  local lisayksia=2 maara_annettu=0 katselmus=1 jahti=1 lupatila="auto" liity=1 kuiva=0
+  local lisayksia=2 maara_annettu=0 katselmus=1 jahti=1 lupatila="" liity=1 kuiva=0 valittu=""
   local katselmus_ohje="" jahti_ohje=""
   local -a lisays_tehtavat=() lisaroolit=()
   while [ $# -gt 0 ]; do
@@ -571,12 +708,28 @@ kaynnista() {
       --tila) shift; [ $# -gt 0 ] || virhe "--tila vaatii arvon"; lupatila="$1" ;;
       --ei-liity) liity=0 ;;
       --kuiva) kuiva=1 ;;
+      --claude|--gemini) valittu="${1#--}" ;;
       ''|*[!0-9]*) virhe "tuntematon valinta: $1 (tiimi --apua)" ;;
       *) lisayksia="$1"; maara_annettu=1 ;;
     esac
     shift
   done
   tarvitsee_tmuxin
+
+  # Käynnissä olevan tiimin ohjelma ei vaihdu: samaan tiimiin ei sekoiteta kahta ohjelmaa.
+  if on_kaynnissa; then
+    [ -z "$valittu" ] || [ "$valittu" = "$(ohjelma)" ] || virhe "tässä repossa on jo käynnissä $(ohjelma)-tiimi. Sulje se ensin: tiimi lopeta"
+    valittu="$(ohjelma)"
+  elif [ -z "$valittu" ]; then
+    if ! command -v "$CLAUDE" >/dev/null && command -v "$AGY" >/dev/null; then valittu=gemini; else valittu=claude; fi
+  fi
+  ohjelma() { echo "$valittu"; } # --kuiva ei kirjoita tiedostoa
+  if [ "$valittu" = gemini ]; then
+    command -v "$AGY" >/dev/null || virhe "Antigravity CLI (agy) puuttuu"
+    lupatila="${lupatila:-oletus}"
+    case "$lupatila" in oletus|auto|accept-edits|plan|always-proceed|proceed-in-sandbox|request-review|strict) ;; *) virhe "tuntematon lupatila: $lupatila" ;; esac
+    gemini_luvat_riittavat "$lupatila" || echo "Huom: näillä luvilla istunnot eivät pääse työpuihin, tmuxiin eivätkä verkkoon ilman lupakysymyksiä. Ilman kysymyksiä: --tila always-proceed"
+  else lupatila="${lupatila:-auto}"; fi
 
   # Valmiit tehtävät määräävät lisäysistuntojen määrän, ellei suurempaa määrää annettu erikseen.
   local tehtavia="${#lisays_tehtavat[@]}"
@@ -606,7 +759,7 @@ kaynnista() {
     rooli="${maarite%%=*}"; ohje=""
     [ "$maarite" != "$rooli" ] && ohje="${maarite#*=}"
     case "$rooli" in ''|*[!a-z0-9-]*) virhe "roolin nimi saa sisältää vain merkkejä a–z, 0–9 ja -: $rooli" ;; esac
-    skilli_on "$rooli" || virhe "roolia ei ole: $rooli (ei skilliä ~/.claude/skills/$rooli)"
+    skilli_on "$valittu" "$rooli" || virhe "roolia ei ole: $rooli (ei skilliä $(skillikansiot "$valittu" | head -n1)/$rooli)"
     roolit+=("$rooli"$'\t'"/$rooli${ohje:+ $(yksi_rivi "$ohje")}")
   done
   if [ "${#roolit[@]}" = 0 ]; then
@@ -615,12 +768,12 @@ kaynnista() {
     return 0
   fi
 
-  if [ ! -f "$juuri/CLAUDE.md" ] || ! grep -q '^## Tiimityö' "$juuri/CLAUDE.md"; then
-    echo "Huom: projektin CLAUDE.md:ssä ei ole osiota \"Tiimityö\". Aja ensin /tiimi-alusta, niin roolit tuntevat projektin."
+  if ! grep -qs '^## Tiimityö' "$juuri/CLAUDE.md" "$juuri/AGENTS.md" "$juuri/GEMINI.md"; then
+    echo "Huom: projektin ohjetiedostossa ei ole osiota \"Tiimityö\". Aja ensin /tiimi-alusta, niin roolit tuntevat projektin."
   fi
 
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
-    : > "$kokoonpano"
+    : > "$kokoonpano"; echo "$valittu" > "$tilakansio/ohjelma"
     { git rev-parse "$(paahaara)" 2>/dev/null || echo "-"; nyt; } > "$tilakansio/alku"
   fi
 
@@ -645,6 +798,7 @@ kaynnista() {
     grep -v "^$nimi"$'\t' "$kokoonpano" > "$kokoonpano.uusi" 2>/dev/null || true
     printf '%s\t%s\t%s\t%s\n' "$nimi" "$tunniste" "$lupatila" "$kehote" >> "$kokoonpano.uusi"
     mv "$kokoonpano.uusi" "$kokoonpano"
+    [ "$valittu" = claude ] || gemini_alusta "$nimi"
     avaa_ikkuna "$nimi" "$ajo"
     avattu=$((avattu + 1))
   done
@@ -654,7 +808,7 @@ kaynnista() {
   if [ "$liity" = 1 ]; then liity_istuntoon; else echo "Liity: tiimi liity"; fi
 }
 
-# Claude on sulkeutunut, ja ikkunassa on jäljellä pelkkä komentorivi, jossa ei ole mitään käynnissä.
+# Agentin ohjelma on sulkeutunut, ja ikkunassa on jäljellä pelkkä komentorivi, jossa ei ole mitään käynnissä.
 sulkeutunut() {
   [ "$(tmux display-message -p -t "=$istunto:=$1" '#{pane_current_command}' 2>/dev/null)" = "bash" ] || return 1
   local pid; pid="$(tmux display-message -p -t "=$istunto:=$1" '#{pane_pid}')"
@@ -673,10 +827,11 @@ jatka() {
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
     if on_kaynnissa && ikkuna_on "$nimi" && ! sulkeutunut "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
-    if keskustelu_on "$tunniste"; then tapa="jatkaa keskustelua"; else tapa="aloittaa roolin alusta (keskustelua ei tallessa)"; fi
+    if { [ "$(ohjelma)" = claude ] && keskustelu_on "$tunniste"; } || { [ "$(ohjelma)" = gemini ] && gemini_keskustelu_on "$(gemini_tunniste "$nimi")"; }; then tapa="jatkaa keskustelua"; else tapa="aloittaa roolin alusta (keskustelua ei tallessa)"; fi
     ajo="$(komentorivi "$nimi" "$tunniste" "$kehote" "$lupatila" 1)"
     if [ "$kuiva" = 1 ]; then echo "[$nimi] $tapa: (cd $juuri && $ajo)"; continue; fi
     echo "  $nimi $tapa."
+    [ "$(ohjelma)" = claude ] || gemini_uudestaan "$nimi"
     if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$juuri" "$ajo"
     else avaa_ikkuna "$nimi" "$ajo"; fi
     avattu=$((avattu + 1))
@@ -698,7 +853,11 @@ case "${1:-}" in
   siivoa) shift; siivoa "$@" ;;
   polku) echo "$tilakansio" ;;
   agentit) shift; agentit "$@" ;;
-  lue) shift; node "$HOME/.claude/tiimi/agentit.mjs" lue "$@" ;; # agenttilistan lukunäkymälle
+  katso) node "$OSAT/katso.mjs" "$tilakansio" "$repo" "$istunto" "$0" ;;
+  viesti) shift; viesti "$@" ;;
+  toimita) shift; toimita "$@" ;; # tilarivi kutsuu
+  seuraa) shift; exec node "$OSAT/seuraa.mjs" "$tilakansio" "$repo" "$istunto" "$@" ;;
+  lue) shift; node "$OSAT/agentit.mjs" lue "$@" ;; # agenttilistan lukunäkymälle
   avaa) shift; avaa "$@" ;;
   johtaja) shift; johtaja "$@" ;;
   jatka) shift; jatka "$@" ;;
@@ -728,7 +887,7 @@ case "${1:-}" in
     fi
     : > "$tilakansio/lopetettu" # agenttilista ei ilmoita näitä kaatuneiksi
     # Katseluistunnot pitäisivät ikkunat hengissä, joten ne suljetaan ensin.
-    { tmux list-sessions -F '#{session_name}' | grep "^$istunto-katselu-" || true; } | while IFS= read -r k; do tmux kill-session -t "=$k"; done
+    sulje_katselut
     tmux kill-session -t "=$istunto"; echo "Suljettu." ;;
   *) kaynnista "$@" ;;
 esac

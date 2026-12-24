@@ -1,2 +1,5 @@
 node_modules/
 .claude-plugin/types/
+# Syntyvät, kun kloonia ajetaan suoraan (TIIMI_OSAT)
+yhteinen/johtajat/
+yhteinen/alkuperainen-tilarivi.json

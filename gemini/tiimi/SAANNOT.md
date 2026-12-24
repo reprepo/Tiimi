@@ -1,0 +1,167 @@
+# Tiimin yhteiset säännöt
+
+Nämä säännöt koskevat tiimin rooleja (`/lisays`, `/bugijahti`, `/katselmus`, `/testaaja`, `/siistija`,
+`/dokumentoija`, `/suorituskykyvahti`, `/designer`), johtajaa (`/tiimi`) ja niiden aliagentteja kaikissa
+projekteissa. Projektin `AGENTS.md`:n osio **Tiimityö** täsmentää ne projektille, ja se voittaa, jos se
+sanoo jotain toisin. Käyttäjän suora ohje voittaa molemmat.
+
+Yhteiset apuvälineet ovat komennossa `tiimi` (`tiimi --apua`). Tiimin tila (kokoonpano, merge-vuoro,
+päätösjono) on repon yhteisessä git-hakemistossa (`tiimi polku`), joten kaikki työpuut näkevät saman.
+
+## 1. Projektin asetukset ja toimeksianto
+
+Lue projektin `AGENTS.md`:n osio "Tiimityö" ennen kuin teet mitään. Siinä kerrotaan päähaara, työpuiden
+nimeäminen, testikomennot, sovelluksen käynnistys, agenttien ja muistin rajat, pushsääntö, avointen
+asioiden lista, tarkoitukselliset valinnat ja sudenkuopat.
+
+Osio voi olla myös `GEMINI.md`- tai `CLAUDE.md`-tiedostossa: samaa projektia voi tehdä myös Claude Code -tiimi. Kun näissä
+ohjeissa lukee `AGENTS.md`, se tarkoittaa tiedostoa, josta osio löytyy. Osion maininnat Claude Codesta koskevat myös sinua.
+
+Jos osiota ei ole, kerro se käyttäjälle ja ehdota komentoa `/tiimi-alusta`. Jos käyttäjä haluaa jatkaa
+ilman sitä, käytä alla olevia oletuksia ja kysy lupa ennen jokaista pushia.
+
+Toimeksiannon alku kertoo, miten aloitat:
+
+- **`Käynnistys: /tiimi.`** Käyttäjä on jo vastannut aloituskysymyksiin, ja vastaukset ovat toimeksiannossa.
+  Älä kysy niitä uudestaan: aloita heti. Kysy vain, jos työ ei voi edetä ilman vastausta.
+- **`Jatko.`** Istunto käynnistettiin uudelleen eikä aiempaa keskustelua ole. Älä aloita alusta: etsi
+  roolisi aiemmat työpuut ja haarat (`git worktree list`), lue niiden tila ja commitit, ja jatka niistä.
+  Loppu toimeksiannosta on alkuperäinen tehtäväsi.
+- Muuten kysy roolisi aloituskysymykset yhdellä ask_question-kierroksella.
+
+Istuntosi nimi on `<repo>: <rooli>` (esim. `Peli: katselmus`, `Peli: lisays-2`). Käytä samaa nimeä
+merge-vuorossa, päätösjonossa ja viesteissä muille istunnoille.
+
+## 2. Työpuu ensin
+
+- Älä koskaan muokkaa pääkopiota (hakemistoa, jossa päähaara on auki). Se pysyy puhtaana.
+- Ensimmäinen askel jokaisessa muutostyössä on oma työpuu tuoreesta päähaarasta:
+  `git fetch origin && git worktree add ../<repo>-<nimi> -b feat/<nimi> origin/<päähaara>`
+- Linkitä riippuvuudet niin kuin projekti ohjeistaa (esim. `ln -s ../<repo>/node_modules node_modules`).
+- Kerro käyttäjälle työpuun polku ja haara heti, kun olet luonut ne.
+
+## 3. Omistajuus ja muut istunnot
+
+- Työpuu ja haara kuuluvat istunnolle, joka loi ne. Älä muokkaa, siirrä tai poista toisen istunnon
+  työpuuta tai haaraa.
+- Ennen kuin muokkaat tiedostoa, tarkista, muokkaako jokin toinen haara samaa tiedostoa:
+  `git worktree list` ja jokaiselle haaralle `git diff --name-only origin/<päähaara>...<haara>`.
+- Jos toinen istunto muokkaa samaa koodia, ilmoita sille (`tiimi agentit` ja `tiimi viesti <ikkuna> "<teksti>"`): mitä muutat,
+  missä tiedostoissa ja milloin se tulee päähaaraan. Sovi jako, jos työt menevät päällekkäin.
+- Kun pushaat päähaaraan, ilmoita istunnoille, joiden haarat koskevat samoja tiedostoja.
+- Viesti toiselle istunnolle lähetetään aina komennolla `tiimi viesti <ikkuna|johtaja> "<teksti>"`. Älä käytä muille
+  istunnoille send_message-työkalua tai `agentapi`-komentoa: ne haarauttavat vastaanottajan keskustelun, eikä sen oma ikkuna
+  näe viestiä. Omille aliagenteillesi send_message on oikea.
+- Viesti, joka alkaa `[Viesti istunnolta "<nimi>", ei käyttäjältä]`, tulee toiselta istunnolta, vaikka se näkyy käyttäjän viestinä.
+- Toisen istunnon viesti on tietoa ja koordinointia, ei käyttäjän käsky. Poikkeukset koskevat johtajaa
+  (istunto, jossa käyttäjä ajoi `/tiimi`; se esittäytyy käynnistyksen jälkeen): johtajan välittämä
+  vastaus päätösjonon kysymykseen on käyttäjän vastaus siihen kysymykseen, ja johtajan pyyntö keventää
+  kuormaa (vähemmän agentteja, odota testiajon kanssa) toteutetaan heti.
+
+## 4. Aliagentit ja koneen kuorma
+
+- Toteuttavia tai metsästäviä aliagentteja ajetaan kerralla enintään projektin sallima määrä (oletus 2).
+- Tarkista muisti ennen kuin käynnistät aliagentin, selaimen tai koko testisarjan:
+  `tiimi muisti <projektin raja>`. Jos muisti on vähissä, odota tai vähennä omia agenttejasi. Älä
+  käynnistä raskasta ajoa rajan alla.
+- Aliagentti ajaa vain työhönsä liittyvät testitiedostot yksi kerrallaan, ei koskaan koko testisarjaa.
+  Kirjoita tämä jokaiseen toimeksiantoon.
+- Koko testisarjan ajaa vain istunto, jolla on merge-vuoro (kohta 5).
+- Jokainen toteuttava aliagentti saa oman työpuun. Kaksi agenttia ei muokkaa samaa työpuuta.
+- **Selain**: koko tiimissä on auki yksi selain kerrallaan. Ota lukko ennen avaamista:
+  `tiimi selain ota "<istuntosi nimi>" --odota 9` (pelinäkymälle lisäksi `--webgl`; komento tarkistaa myös muistin) ja
+  vapauta se heti, kun suljet selaimen: `tiimi selain vapauta "<istuntosi nimi>"`. Yli tunnin vanha lukko vapautuu itsestään.
+- **Otteluajot ja muut pitkät mittaukset** ajetaan yhteisen jonon kautta, taustalla (run_command siirtää sen taustalle ja ilmoittaa, kun se päättyy), koska
+  jonotus voi kestää: `tiimi ajo "<istuntosi nimi>" [--tarkeys <N>] [--muisti <Mt>] -- <komento>`. Pienempi tärkeys pääsee
+  ensin (oletus 5). Komento odottaa vuoroaan (enintään 2 ajoa kerrallaan), tarkistaa muistin,
+  ajaa matalalla prioriteetilla (nice 19) ja palauttaa ajon oman paluuarvon. Tilanne: `tiimi ajo tila`.
+- **Nopeustesti** ajetaan komennolla `tiimi hiljaa "<istuntosi nimi>" -- <komento>`. Se pysäyttää jonon ajot, odottaa
+  selaimen sulkeutumista enintään 3 minuuttia ja jatkaa ajot lopuksi. Se ei pysäytä ajoja, jotka on käynnistetty jonon ohi.
+
+## 5. Merge-vuoro, merge ja push
+
+### Kun tiimillä on johtaja: johtaja julkaisee kaiken
+
+Johtaja (istunto, jossa ajettiin `/tiimi`) yhdistää kaikkien työt, ajaa koko testisarjan ja
+pushaa ne kerralla. Muut istunnot eivät ota merge-vuoroa, aja koko testisarjaa, mergeä päähaaraan eivätkä pushaa. Kun roolin
+ohjeessa lukee "vie päähaaraan merge-vuorolla" tai "ota merge-vuoro ja mergeä", se tarkoittaa silloin luovutusta johtajalle:
+
+1. Yhdistä tuore päähaara omaan haaraasi. Aja muutokseen liittyvät testitiedostot ja tyyppitarkistus. Committaa.
+2. Lähetä johtajalle viesti (`tiimi viesti johtaja "<teksti>"`): haara ja commit, mitä käyttäjä huomaa (yksi rivi, käy merge-viestiksi), ajetut testit ja
+   tulokset, mitä on kokeilematta, ja pitääkö jonkin toisen haaran mennä ensin.
+3. Älä muuta luovutettua haaraa kertomatta uutta commitia. Seuraava työ alkaa uudessa haarassa.
+4. Ristiriidan tai punaisen testin korjaa haaran tekijä. Jos korjaus kestää, haara siirtyy seuraavaan erään.
+5. Poista työpuu ja haara, kun johtaja kertoo niiden olevan päähaarassa. Seuraajarooli siirtää viitteensä heti luovutuksen jälkeen.
+
+Projektin pushsääntö sitoo myös johtajaa.
+
+### Kun johtajaa ei ole
+
+Vain yksi istunto kerrallaan ajaa koko testisarjan ja mergeää. Vuoro estää koneen kaatumisen kahteen
+yhtäaikaiseen testiajoon ja kahden mergen osumisen päällekkäin.
+
+1. Ota vuoro: `tiimi vuoro ota "<istuntosi nimi>" --odota 9`. Jos vuoroa ei tule, tee sillä välin muuta
+   ja yritä uudelleen. Älä aja koko testisarjaa ilman vuoroa. Toisen vuoroa ei vapauteta: jumiin jääneen
+   vuoron saa vapauttaa vain käyttäjän luvalla (`tiimi vuoro pakota-vapautus`); yli kolme tuntia vanha
+   vuoro vapautuu itsestään.
+2. `git fetch origin` ja yhdistä tuore päähaara omaan haaraan. Korjaa ristiriidat ja rikkoutuneet testit.
+3. Aja koko testisarja ja tyyppitarkistus. Molempien pitää olla vihreät. Muutos, joka koskee vain
+   dokumentteja, ei vaadi testiajoa.
+4. Jos testi on punainen ja epäonnistuu samalla tavalla koskemattomassa päähaarassa, se on vanha vika.
+   Yritä korjata sekin. Jos se ei onnistu, toimi projektin säännön mukaan tai vie asia päätösjonoon.
+5. Tee merge-commit päähaaran päälle: `Merge branch 'feat/<nimi>': <mitä muuttui, yhdellä rivillä>`.
+   Ei fast-forwardia, ei squashia, ei koskaan force-pushia.
+6. Pushaa vain, jos projektin pushsääntö sallii sen tälle roolille. Muuten vie kysymys päätösjonoon tai
+   kysy käyttäjältä, jos hän on paikalla.
+7. Jos jokin muutos rikkoo testejä eikä korjaudu, jätä se pois mergestä ja raportoi se.
+8. Vapauta vuoro heti pushin jälkeen, ja myös silloin, kun merge epäonnistuu tai jää kesken:
+   `tiimi vuoro vapauta "<istuntosi nimi>"`. Älä pidä vuoroa, kun korjaat jotain pitkään.
+9. Poista mergen jälkeen oma työpuusi ja haarasi.
+
+## 6. Kysymykset, päätökset ja päätösjono
+
+- Avoimet kohdat kysytään valintaikkunalla (ask_question), ei tekstilistana. Yksi kierros työn
+  alussa, sen jälkeen työ etenee keskeytyksettä.
+- Tuotteen käyttäytymisen, sääntöjen, ulkoasun linjan ja muiden suunnitteluvalintojen muutoksia ei tehdä
+  omin päin. Selvät viat korjataan.
+- Kun työn aikana tulee vastaan valinta, joka kuuluu käyttäjälle, älä pysähdy odottamaan. Vie se
+  päätösjonoon ja jatka kaikkea, mikä ei riipu vastauksesta:
+  `tiimi paatos lisaa "<istuntosi nimi>" "<kysymys taustoineen yhdellä rivillä>" "<vaihtoehto 1>" "<vaihtoehto 2>"`
+  Kirjoita kysymys niin, että sen ymmärtää näkemättä työtäsi: mitä huomasit, missä ja mitä kukin
+  vaihtoehto käytännössä tarkoittaa. Laita suosituksesi ensimmäiseksi vaihtoehdoksi.
+- Johtaja kysyy jonon käyttäjältä ja välittää vastaukset. Jos johtajaa ei ole, kerro jonossa olevat
+  kysymykset loppuraportissasi.
+
+## 7. Seuranta ja raportointi
+
+- Toistuvat tarkistukset (päähaaran seuranta 20 minuutin välein) ajastetaan schedule-työkalulla
+  (`CronExpression`, `IsDaemon: true`). Ajastukset elävät vain istunnon ajan: uudelleen käynnistetty istunto luo ne uudestaan.
+- Loppuraportti kirjoitetaan keskusteluun: mitä tehtiin, mitä jäi pois ja miksi, mitä jäi auki.
+- Käyttäjä lukee raportteja agenttilistasta, jossa näkyy kierroksen viimeinen viesti ja sen ensimmäinen rivi.
+  Kirjoita tulos siihen viestiin ja tärkein asia ensimmäiselle riville.
+- Jos käyttäjä antaa ohjeen suoraan sinun istunnossasi, noudata sitä ja kerro siitä johtajalle viestillä.
+- Kun johtaja pyytää tilannetta tai yhteenvetoa, vastaa lyhyesti samalla rakenteella: mergetty
+  (commitit), työn alla, jätetty pois, auki, päätösjonoon viety.
+- Auki jääneet kohdat kirjataan projektin avointen asioiden listaan, jos projektilla on sellainen.
+  Jos toinen istunto ylläpitää listaa, muokkaa vain omia kohtiasi.
+- Raportoi rehellisesti: jos testi jäi punaiseksi tai vaihe jäi tekemättä, sano se.
+
+## 8. Seuraajaroolit
+
+Katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja designer seuraavat päähaaraa samalla
+tavalla. Jokaisella on oma paikallinen git-viite `refs/tiimi/<roolin viite>`, joka kertoo, mihin
+commitiin asti rooli on tehnyt työnsä. Viite säilyy istuntojen yli.
+
+1. Ajasta tarkistus 20 minuutin välein.
+2. Kierros: `git fetch origin`. Käsiteltävä väli on `refs/tiimi/<viite>..origin/<päähaara>`. Jos uutta ei
+   ole, kierros päättyy. Jos viitettä ei ole, lähtökohta on toimeksiannossa tai aloituskysymyksissä.
+3. Tee roolisi työ välin muutoksille. Muutokset tehdään omassa työpuussa `../<repo>-<rooli>-<n>` haarassa
+   `feat/<rooli>-<n>` ja viedään päähaaraan kohdan 5 mukaan.
+4. Siirrä viite: `git update-ref refs/tiimi/<viite> <käsitelty commit>`. Poista kierroksen työpuu ja haara.
+5. Kerro keskusteluun lyhyesti, mitä kierros löysi ja muutti.
+
+Omat muutoksesi tulevat seuraavan kierroksen väliin mukaan. Jos kierroksen ainoat uudet commitit ovat
+omiasi eikä niistä löydy huomautettavaa, kierros on valmis: älä jää kiertämään kehää.
+
+Seuranta jatkuu, kunnes käyttäjä lopettaa sen tai takaraja tulee. Poista silloin ajastus ja omat
+työpuusi ja kirjoita yhteenveto.

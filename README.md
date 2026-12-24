@@ -1,8 +1,8 @@
 # Tiimi
 
-`/tiimi` käynnistää Claude Codessa kokonaisen agenttitiimin yhdellä komennolla. Jokainen rooli on oma Claude-istuntonsa,
-joka työskentelee omassa git-työpuussaan. Istunto, jossa annoit komennon, on tiimin johtaja: se kysyy aloituskysymykset,
-yhdistää työt, julkaisee ne sääntöjesi mukaan ja kokoaa raportit.
+`/tiimi` käynnistää Claude Codessa tai Geminissä (Antigravity CLI) kokonaisen agenttitiimin yhdellä komennolla. Jokainen
+rooli on oma istuntonsa, joka työskentelee omassa git-työpuussaan. Istunto, jossa annoit komennon, on tiimin johtaja: se
+kysyy aloituskysymykset, yhdistää työt, julkaisee ne sääntöjesi mukaan ja kokoaa raportit.
 
 Komennot, kysymykset ja raportit ovat suomeksi.
 
@@ -14,8 +14,8 @@ Aja tämä Linuxin terminaalissa (myös Windowsin WSL:ssä):
 curl -fsSL https://raw.githubusercontent.com/reprepo/Tiimi/main/installer.sh | bash
 ```
 
-Komento lataa uusimman version ja asentaa sen. Jos jokin tarvittava ohjelma puuttuu, asennin näyttää asennuskomennon ja
-kysyy luvan. Haluatko lukea asentimen ensin?
+Komento lataa uusimman version ja asentaa sen jokaiseen ohjelmaan, joka koneelta löytyy: Claude Codeen, Geminiin tai
+molempiin. Jos jokin tarvittava ohjelma puuttuu, asennin näyttää asennuskomennon ja kysyy luvan. Haluatko lukea asentimen ensin?
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/reprepo/Tiimi/main/installer.sh -o installer.sh
@@ -26,19 +26,23 @@ bash installer.sh
 ### Mitä tarvitaan
 
 - Linux tai WSL
-- [Claude Code](https://code.claude.com/docs) ja siihen kirjautuminen (agenttilista vaatii version 2.1.287 tai uudemman)
+- vähintään toinen näistä, ja siihen kirjautuminen:
+  - [Claude Code](https://code.claude.com/docs) (agenttilista vaatii version 2.1.287 tai uudemman)
+  - [Antigravity CLI](https://antigravity.google) eli komento `agy` (testattu versiolla 1.6.4)
 - git, tmux, curl ja Node.js 18 tai uudempi
 - muistia noin 700 Mt jokaista yhtä aikaa käynnissä olevaa istuntoa kohti
 
 ### Mitä asennin tekee
 
-- kopioi komennon tiedostoon `~/.local/bin/tiimi` ja roolit, säännöt ja agenttilistan kansioon `~/.claude`
-- lisää agenttilistan Claude Coden lisäosaksi (`tiimi-agentit`)
-- tallentaa muokkaamasi tiedostot kansioon `~/.claude/tiimi/varmuuskopiot`, ennen kuin korvaa ne
+- kopioi komennon tiedostoon `~/.local/bin/tiimi` ja sen osat kansioon `~/.local/share/tiimi`
+- Claude Code: kopioi roolit ja säännöt kansioon `~/.claude` ja lisää agenttilistan lisäosaksi (`tiimi-agentit`)
+- Gemini: kopioi roolit ja säännöt kansioon `~/.gemini` ja lisää tiimin rivin tilariville (`statusLine` tiedostossa
+  `~/.gemini/antigravity-cli/settings.json`). Oma tilarivisi näkyy edelleen, ja poisto palauttaa sen ennalleen
+- tallentaa muokkaamasi tiedostot kansioon `~/.local/share/tiimi/varmuuskopiot`, ennen kuin korvaa ne
 
 ## Käyttö
 
-Avaa projektisi kansio (sen pitää olla git-repo), käynnistä `claude` ja kirjoita:
+Avaa projektisi kansio (sen pitää olla git-repo), käynnistä `claude` tai `agy` ja kirjoita:
 
 | Komento | Mitä se tekee |
 | --- | --- |
@@ -48,11 +52,11 @@ Avaa projektisi kansio (sen pitää olla git-repo), käynnistä `claude` ja kirj
 | `/tiimi päätökset` | kysyy sinulta valinnat, jotka agentit jättivät odottamaan |
 | `/tiimi siivoa` | poistaa valmiit työpuut luvallasi |
 | `/tiimi lopeta` | sulkee tiimin; keskeneräinen työ jää talteen |
-| `/agentit` | avaa ja tiivistää agenttilistan |
+| `/agentit` | avaa ja tiivistää agenttilistan (vain Claude Code) |
 | `/tiimi-tila` | näyttää työpuut, haarat ja istunnot |
 
-Ensimmäisellä kerralla `/tiimi-alusta` tutkii projektin ja kirjaa sen `CLAUDE.md`-tiedostoon testikomennot, pushsäännön ja
-koneen rajat. `/tiimi` ajaa sen itse, jos osio puuttuu.
+Ensimmäisellä kerralla `/tiimi-alusta` tutkii projektin ja kirjaa sen ohjetiedostoon (`CLAUDE.md` tai `AGENTS.md`)
+testikomennot, pushsäännön ja koneen rajat. `/tiimi` ajaa sen itse, jos osio puuttuu. Sama osio kelpaa molemmille ohjelmille.
 
 Yhden roolin voi käynnistää myös yksin kirjoittamalla sen komennon.
 
@@ -68,7 +72,7 @@ Yhden roolin voi käynnistää myös yksin kirjoittamalla sen komennon.
 | `/suorituskykyvahti` | mittaa nopeuden jokaisen pushin jälkeen |
 | `/muistivahti` | estää muistin loppumisen |
 
-## Agenttilista
+## Agenttilista Claude Codessa
 
 Johtajan istunnossa syöttörivin yläpuolella on rivi, josta näet tiimin tilan. Avattuna se näyttää kaikki istunnot ja niiden
 aliagentit:
@@ -96,12 +100,29 @@ vain lukee istuntojen lokeja omalta koneeltasi: se ei häiritse agentteja, kulut
 
 Jos syöttörivillä on tekstiä, lukunäkymä avautuu ilman näppäimistöä: siirry siihen näppäimillä `ctrl+x tab`.
 
+## Agenttilista terminaalissa: `tiimi katso`
+
+`tiimi katso` avaa saman listan omaan terminaaliin. Se toimii sekä Claude- että Gemini-tiimille ja päivittyy itsestään. Nuolet
+valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten yllä, `Esc` palaa ja `q` lopettaa.
+
+## Gemini-tiimi
+
+- Tiimin tila on johtajan istunnon tilarivillä. Antigravity CLI päivittää rivin vain, kun istunto tekee jotain, joten joutilaan
+  johtajan rivi voi olla vanha. Ajantasainen tilanne näkyy aina komennolla `tiimi katso`.
+- Johtaja kertoo sinulle, kun agentti odottaa vastaustasi, istunto kaatuu tai päätösjonoon tulee kysymys.
+- **Luvat:** Antigravity CLI:n oletusluvilla komennot ajetaan hiekkalaatikossa, josta ei pääse työpuihin, tmuxiin eikä verkkoon.
+  Silloin `/tiimi` kysyy, saavatko tiimin istunnot ajaa komentoja kysymättä (`always-proceed`). Lupa koskee vain tiimin
+  istuntoja, eikä omia asetuksiasi muuteta. Jos kieltäydyt, istunnot pysähtyvät kysymään lupia.
+- Istunnot lähettävät viestit toisilleen komennolla `tiimi viesti`, joka kirjoittaa ne vastaanottajan ikkunaan. Kesken olevan
+  kysymyksen tai kirjoittamasi tekstin aikana viesti odottaa vuoroaan.
+- Yhdessä repossa on kerrallaan yksi tiimi, ja kaikki sen istunnot käyttävät samaa ohjelmaa.
+
 ## Hyvä tietää
 
-- Jokainen istunto kuluttaa Claude-tilauksesi käyttörajaa. Iso tiimi kuluttaa sen nopeasti: aloita kahdella tai kolmella roolilla.
-- Istunnot käynnistyvät Claude Coden `auto`-lupatilassa, eli ne ajavat komentoja kysymättä joka kerta. Käytä tiimiä
+- Jokainen istunto kuluttaa Claude- tai Google-tilauksesi käyttörajaa. Iso tiimi kuluttaa sen nopeasti: aloita kahdella tai kolmella roolilla.
+- Claude-istunnot käynnistyvät `auto`-lupatilassa, eli ne ajavat komentoja kysymättä joka kerta. Käytä tiimiä
   projekteissa, joissa se sopii sinulle.
-- Agentit pushaavat vain projektin `CLAUDE.md`-tiedostoon kirjatun pushsäännön mukaan.
+- Agentit pushaavat vain projektin ohjetiedostoon kirjatun pushsäännön mukaan.
 
 ## Päivitys ja poisto
 
@@ -113,9 +134,17 @@ tiimi paivita --poista   # poistaa komennon ja roolit
 ## Kehitys
 
 ```bash
-node --test testit/                                      # agenttien tilan lukeminen
+node --test testit/                                      # agenttien tila, tilarivi ja seuranta
 bash testit/installer.test.sh                            # asennin tyhjissä kotihakemistoissa
 claude plugin test claude/tiimi/lisaosat/tiimi-agentit   # agenttilista
 ```
 
-Kansio `claude/` vastaa kansiota `~/.claude`. Kloonatusta reposta ajettu `./installer.sh` asentaa kloonin omat tiedostot.
+Kansio `claude/` vastaa kansiota `~/.claude`, `gemini/` kansiota `~/.gemini` ja `yhteinen/` kansiota `~/.local/share/tiimi`.
+Kloonatusta reposta ajettu `./installer.sh` asentaa kloonin omat tiedostot.
+
+Gemini-roolit tuotetaan Claude-rooleista. Muokkaa kansiota `claude/` ja aja sitten `node tyokalut/gemini-roolit.mjs`.
+
+## Lisenssi
+
+[MIT](LICENSE). Saat käyttää, muokata ja jakaa tätä vapaasti, myös muokattuna, kunhan alkuperäisen tekijän (reprepo)
+tekijänoikeusmerkintä ja lisenssiteksti pysyvät mukana.
