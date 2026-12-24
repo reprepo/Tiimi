@@ -1,0 +1,6 @@
+{
+  "name": "tiimi-agentit",
+  "version": "0.1.0",
+  "description": "Näyttää /tiimi-komennon käynnistämät agentit syöttörivin yläpuolella: tila, raportit, työvaiheet ja istunnon avaaminen.",
+  "types": "./types/index.d.ts"
+}

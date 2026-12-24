@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Asentaa Claude Coden /tiimi-komennon Linuxiin (myös WSL).
+#
+#   curl -fsSL https://raw.githubusercontent.com/reprepo/Tiimi/main/installer.sh | bash
+#
+# Valinnat (putkesta ajettaessa: ... | bash -s -- --kylla):
+#   --kylla    vastaa kyllä kaikkiin kysymyksiin
+#   --poista   poista asennetut tiedostot ja lisäosa
+#   --apua     tämä ohje
+#
+# Tiedostot menevät kansioihin ~/.claude ja ~/.local/bin. Jos olet muokannut jotain niistä, vanha versio
+# tallennetaan ensin kansioon ~/.claude/tiimi/varmuuskopiot. Pääkäyttäjän oikeuksia käytetään vain puuttuvien
+# ohjelmien asentamiseen, ja siihen kysytään lupa.
+
+set -euo pipefail
+
+REPO="reprepo/Tiimi"
+PAKETTI="${TIIMI_PAKETTI:-https://codeload.github.com/$REPO/tar.gz/refs/heads/main}"
+NODE_VAHINTAAN=18
+CLAUDE_VAHINTAAN="2.1.287" # agenttilistan lisäosa vaatii tämän
+
+KANSIO="$HOME/.claude"
+TIIMI="$KANSIO/tiimi"
+LUETTELO="$TIIMI/asennetut.sha256" # mitä asennettiin: tästä näkee, onko käyttäjä muokannut tiedostoa
+KYLLA=0
+TMP=""
+
+sano() { printf '%s\n' "$*"; }
+virhe() { printf 'installer.sh: %s\n' "$*" >&2; exit 1; }
+on() { command -v "$1" >/dev/null 2>&1; }
+summa() { sha256sum "$1" | cut -d' ' -f1; }
+
+# Asennin tulee usein putkesta, joten vastaus luetaan suoraan päätteeltä.
+kysy() {
+  [ "$KYLLA" = 1 ] && return 0
+  local v=""
+  { exec 3<>/dev/tty; } 2>/dev/null || return 1
+  printf '%s [k/E] ' "$1" >&3; read -r v <&3 || true; exec 3>&-
+  case "$v" in k|K|kyllä|y|Y) return 0 ;; *) return 1 ;; esac
+}
+
+versio_riittaa() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; } # versio_riittaa <on> <vähintään>
+
+# --- Tarvittavat ohjelmat -----------------------------------------------------------------------
+
+paketinhallinta() { local p; for p in apt-get dnf pacman zypper apk; do if on "$p"; then echo "$p"; return; fi; done; }
+
+asennuskomento() { # asennuskomento <paketinhallinta> <paketti>...
+  local p="$1" sudo=""; shift
+  [ "$(id -u)" = 0 ] || sudo="sudo "
+  case "$p" in
+    apt-get) echo "${sudo}apt-get update && ${sudo}apt-get install -y $*" ;;
+    dnf) echo "${sudo}dnf install -y $*" ;;
+    pacman) echo "${sudo}pacman -S --needed --noconfirm $*" ;;
+    zypper) echo "${sudo}zypper --non-interactive install $*" ;;
+    apk) echo "${sudo}apk add $*" ;;
+  esac
+}
+
+ohjelmat() {
+  local -a puuttuu=()
+  local o
+  for o in git tmux node curl tar; do on "$o" || puuttuu+=("$([ "$o" = node ] && echo nodejs || echo "$o")"); done
+  { on ps && on free; } || puuttuu+=("$(case "$(paketinhallinta)" in apt-get|zypper) echo procps ;; *) echo procps-ng ;; esac)")
+  if [ "${#puuttuu[@]}" -gt 0 ]; then
+    local p k; p="$(paketinhallinta)"
+    sano "Puuttuvat ohjelmat: ${puuttuu[*]}"
+    [ -n "$p" ] || virhe "tunnettua paketinhallintaa ei löytynyt. Asenna ohjelmat itse ja aja asennin uudestaan."
+    k="$(asennuskomento "$p" "${puuttuu[@]}")"
+    sano "  $k"
+    kysy "Asennetaanko ne nyt?" || virhe "asenna puuttuvat ohjelmat yllä olevalla komennolla ja aja asennin uudestaan."
+    bash -c "$k" </dev/null || virhe "ohjelmien asennus epäonnistui. Aja komento itse ja sitten asennin uudestaan."
+  fi
+  local node_on; node_on="$(node --version 2>/dev/null || true)"; node_on="${node_on#v}"
+  versio_riittaa "${node_on:-0}" "$NODE_VAHINTAAN" || virhe "Node.js $NODE_VAHINTAAN tai uudempi tarvitaan, koneella on ${node_on:-ei mitään}. Ohje: https://nodejs.org/en/download"
+}
+
+claude_code() {
+  export PATH="$HOME/.local/bin:$PATH"
+  if ! on claude; then
+    sano "Claude Code puuttuu."
+    kysy "Asennetaanko se Anthropicin omalla asentimella (https://claude.ai/install.sh)?" || virhe "asenna Claude Code ja aja asennin uudestaan: curl -fsSL https://claude.ai/install.sh | bash"
+    curl -fsSL https://claude.ai/install.sh -o "$TMP/claude.sh" && bash "$TMP/claude.sh" </dev/null || virhe "Claude Coden asennus epäonnistui."
+    hash -r; on claude || virhe "Claude Code asennettiin, mutta komentoa claude ei löydy. Avaa uusi terminaali ja aja asennin uudestaan."
+  fi
+  local v; v="$(claude --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+  if ! versio_riittaa "${v:-0}" "$CLAUDE_VAHINTAAN"; then
+    sano "Huom: Claude Code on versio ${v:-tuntematon}. Agenttilista vaatii version $CLAUDE_VAHINTAAN. Päivitä: claude update"
+  fi
+}
+
+# --- Tiedostot ----------------------------------------------------------------------------------
+
+# Tulostaa rivit "<lähde>\t<kohde>".
+tiedostolista() {
+  local f
+  printf '%s\t%s\n' "$1/bin/tiimi" "$HOME/.local/bin/tiimi"
+  while IFS= read -r f; do printf '%s\t%s\n' "$1/claude/$f" "$KANSIO/$f"; done < <(cd "$1/claude" && find . -type f -not -path '*/.claude-plugin/types/*' | sed 's|^\./||' | sort)
+}
+
+asennettu_summa() { [ -f "$LUETTELO" ] && awk -v p="$1" 'substr($0, 67) == p { print substr($0, 1, 64) }' "$LUETTELO" || true; }
+
+VARMUUS=""
+varmuuskopioi() {
+  [ -n "$VARMUUS" ] || VARMUUS="$TIIMI/varmuuskopiot/$(date +%Y%m%d-%H%M%S)"
+  local kohde="$VARMUUS/${1#"$HOME"/}"
+  mkdir -p "$(dirname "$kohde")"; cp -p "$1" "$kohde"
+}
+
+asenna_tiedostot() {
+  local lahde kohde vanha uusi maara=0 uusi_luettelo="$TMP/luettelo"
+  : > "$uusi_luettelo"
+  while IFS=$'\t' read -r lahde kohde; do
+    uusi="$(summa "$lahde")"
+    if [ -e "$kohde" ]; then
+      vanha="$(summa "$kohde")"
+      if [ "$vanha" != "$uusi" ] && [ "$vanha" != "$(asennettu_summa "$kohde")" ]; then varmuuskopioi "$kohde"; fi
+    else vanha=""; fi
+    if [ "$vanha" != "$uusi" ]; then
+      mkdir -p "$(dirname "$kohde")"
+      # Vaihto nimeämällä: käynnissä oleva tiimi lukee vanhan version loppuun.
+      cp -p "$lahde" "$kohde.uusi.$$"; mv -f "$kohde.uusi.$$" "$kohde"; maara=$((maara + 1))
+    fi
+    printf '%s  %s\n' "$uusi" "$kohde" >> "$uusi_luettelo"
+  done < <(tiedostolista "$1")
+  # Uudesta versiosta poistuneet tiedostot.
+  if [ -f "$LUETTELO" ]; then
+    while IFS= read -r rivi; do
+      kohde="${rivi:66}"
+      grep -Fxq -- "$kohde" <(cut -c67- "$uusi_luettelo") && continue
+      [ -e "$kohde" ] || continue
+      [ "$(summa "$kohde")" = "${rivi:0:64}" ] || varmuuskopioi "$kohde"
+      rm -f "$kohde"
+    done < "$LUETTELO"
+  fi
+  mv -f "$uusi_luettelo" "$LUETTELO"
+  if [ "$maara" = 0 ]; then sano "Tiedostot olivat jo ajan tasalla."; else sano "Asennettu tai päivitetty $maara tiedostoa."; fi
+  [ -z "$VARMUUS" ] || sano "Muokkaamasi tiedostot on tallennettu kansioon $VARMUUS"
+}
+
+lisaosa() {
+  if { claude plugin marketplace add "$TIIMI/lisaosat" && claude plugin install tiimi-agentit@tiimi --scope user; } >"$TMP/lisaosa" 2>&1 </dev/null; then
+    sano "Agenttilista asennettu."
+  else
+    sano "Huom: agenttilistaa ei voitu asentaa. Muu tiimi toimii ilman sitä. Claude Coden viesti:"; tail -n 3 "$TMP/lisaosa"
+    sano "Yritä uudestaan: claude plugin marketplace add $TIIMI/lisaosat && claude plugin install tiimi-agentit@tiimi"
+  fi
+}
+
+polku() {
+  case ":$ALKUPERAINEN_PATH:" in *":$HOME/.local/bin:"*) return 0 ;; esac
+  local rc="$HOME/.bashrc" rivi='export PATH="$HOME/.local/bin:$PATH"'
+  case "${SHELL:-}" in */zsh) rc="$HOME/.zshrc" ;; esac
+  if ! grep -Fxq -- "$rivi" "$rc" 2>/dev/null; then
+    sano "Kansio ~/.local/bin ei ole komentopolussa."
+    if kysy "Lisätäänkö se tiedostoon $rc?"; then printf '\n%s\n' "$rivi" >> "$rc"; else sano "Lisää itse: $rivi"; return 0; fi
+  fi
+  sano "Avaa uusi terminaali, jotta komento tiimi löytyy."
+}
+
+poista() {
+  [ -f "$LUETTELO" ] || virhe "asennusta ei löytynyt ($LUETTELO puuttuu)."
+  kysy "Poistetaanko /tiimi-komento ja sen roolit?" || { sano "Ei poistettu."; return 0; }
+  export PATH="$HOME/.local/bin:$PATH"
+  if on claude; then
+    claude plugin uninstall tiimi-agentit@tiimi --scope user >/dev/null 2>&1 </dev/null || true
+    claude plugin marketplace remove tiimi >/dev/null 2>&1 </dev/null || true
+  fi
+  local rivi kohde
+  while IFS= read -r rivi; do
+    kohde="${rivi:66}"; [ -e "$kohde" ] || continue
+    [ "$(summa "$kohde")" = "${rivi:0:64}" ] || varmuuskopioi "$kohde"
+    rm -f "$kohde"; rmdir -p --ignore-fail-on-non-empty "$(dirname "$kohde")" 2>/dev/null || true
+  done < "$LUETTELO"
+  rm -f "$LUETTELO"
+  sano "Poistettu. Projektien CLAUDE.md-tiedostoihin ei koskettu."
+  [ -z "$VARMUUS" ] || sano "Muokkaamasi tiedostot on tallennettu kansioon $VARMUUS"
+}
+
+# --- Pääohjelma ---------------------------------------------------------------------------------
+
+# Kaikki on funktioissa, ja main ajetaan viimeisellä rivillä: katkennut lataus ei tee mitään.
+main() {
+  local toiminto="asenna"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --kylla) KYLLA=1 ;;
+      --poista) toiminto="poista" ;;
+      --apua|-h|--help) sano "Käyttö: installer.sh [--kylla] [--poista]"; return 0 ;;
+      *) virhe "tuntematon valinta: $1" ;;
+    esac; shift
+  done
+  [ "$(uname -s)" = Linux ] || virhe "tämä asennin on Linuxille. Windowsissa käytä WSL:ää."
+  ALKUPERAINEN_PATH="$PATH"
+  TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+  if [ "$toiminto" = poista ]; then poista; return 0; fi
+
+  ohjelmat
+  claude_code
+  local lahde=""
+  # Kloonatusta reposta ajettuna asennetaan sen tiedostot, muuten ladataan uusin versio.
+  if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/bin/tiimi" ]; then
+    lahde="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  else
+    sano "Ladataan uusin versio…"
+    mkdir "$TMP/repo"
+    curl -fsSL "$PAKETTI" -o "$TMP/repo.tar.gz" || virhe "lataus epäonnistui: $PAKETTI"
+    tar -xzf "$TMP/repo.tar.gz" -C "$TMP/repo" --strip-components=1 || virhe "ladattu paketti on viallinen."
+    lahde="$TMP/repo"
+  fi
+  [ -f "$lahde/claude/skills/tiimi/SKILL.md" ] || virhe "paketista puuttuu tiedostoja."
+  mkdir -p "$TIIMI"
+  asenna_tiedostot "$lahde"
+  lisaosa
+  polku
+  sano ""
+  sano "Valmis. Avaa projektisi kansio, käynnistä claude ja kirjoita /tiimi."
+  sano "Avoinna olevissa Claude-istunnoissa kirjoita ensin /reload-plugins."
+}
+
+main "$@"

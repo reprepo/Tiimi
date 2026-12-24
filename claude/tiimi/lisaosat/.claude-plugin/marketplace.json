@@ -1,0 +1,8 @@
+{
+  "name": "tiimi",
+  "owner": { "name": "reprepo", "url": "https://github.com/reprepo/Tiimi" },
+  "metadata": { "description": "Lisäosat /tiimi-komennolle" },
+  "plugins": [
+    { "name": "tiimi-agentit", "source": "./tiimi-agentit", "description": "Agenttilista johtajan istunnossa syöttörivin yläpuolella" }
+  ]
+}

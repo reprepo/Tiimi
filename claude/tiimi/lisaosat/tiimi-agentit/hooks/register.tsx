@@ -1,0 +1,242 @@
+// Agenttilista: /tiimi-komennon johtajan istunnossa syöttörivin yläpuolella. Tiedot tulevat komennosta "tiimi agentit --json",
+// joka vain lukee istuntojen lokeja. Muissa istunnoissa lisäosa ei tee mitään ennen komentoa /agentit.
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
+
+import type { Agentti, Loki, Nakyma, Tiimi, Valinta } from '../types'
+import { MERKKI, NIMI, VARI, ika, jarjesta, lyhenna, tapahtumat, yhteenveto } from './tila'
+
+const PANEELI = 'tiimi-agentti'
+const VALI_MS = 5000
+const TYHJA: Nakyma = { valinta: null, valilehti: 'raportit', raportti: null, loki: null }
+
+const tiimi = atom({ plugin: 'tiimi-agentit', key: 'tiimi' } as const, null)
+const auki = atom({ plugin: 'tiimi-agentit', key: 'auki' } as const, false)
+const uudet = atom({ plugin: 'tiimi-agentit', key: 'uudet' } as const, [])
+const vaihtuu = atom({ plugin: 'tiimi-agentit', key: 'vaihtuu' } as const, false) // lista on hetken poissa
+const nakyma = atom({ plugin: 'tiimi-agentit', key: 'nakyma' } as const, TYHJA)
+
+const virheteksti = (v: unknown) => (v instanceof Error ? v.message : String(v))
+const avainOf = (v: Valinta) => (v.ali ? `${v.sid}/${v.ali}` : v.sid)
+const kello = (aika: number) => new Date(aika).toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' })
+
+let juuri: string | null = null // projektin pääkopio, kun tämä istunto on johtaja
+let hakemisto = ''
+let ajastin: { cancel: () => void } | null = null
+let kesken = false
+let kierros = 0
+let edellinen: Tiimi | null = null
+let ilmoitetut: Set<string> | null = null // null = ensimmäinen haku: vanhoista tapahtumista ei ilmoiteta
+
+const tiimiKomento = async ($: EngineInterface, arvot: string[]) => {
+  const r = await $.process.run(['tiimi', ...arvot], { cwd: juuri ?? hakemisto, timeoutMs: 20_000 })
+  if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `tiimi ${arvot[0]}: paluuarvo ${r.exitCode}`)
+  return r.stdout
+}
+
+const haeLoki = async ($: EngineInterface) => {
+  const { valinta } = await read($, nakyma)
+  if (!valinta) return
+  const loki = JSON.parse(await tiimiKomento($, ['lue', valinta.sid, ...(valinta.ali ? [valinta.ali] : [])])) as Loki
+  await update($, nakyma, n => (n.valinta && avainOf(n.valinta) === avainOf(valinta) ? { ...n, loki } : n))
+}
+
+const ilmoita = async ($: EngineInterface, nyt: Tiimi) => {
+  const kaikki = tapahtumat(edellinen ?? nyt, nyt)
+  edellinen = nyt
+  if (!ilmoitetut) {
+    ilmoitetut = new Set(kaikki.map(i => i.avain))
+    return
+  }
+  const nahty = ilmoitetut
+  const tuoreet = kaikki.filter(i => !nahty.has(i.avain))
+  for (const i of tuoreet) nahty.add(i.avain)
+  const raportit = tuoreet.filter(i => i.laji === 'raportti')
+  for (const i of tuoreet) if (i.laji !== 'raportti') $.ui.toast(lyhenna(i.teksti, 200), { timeoutMs: 12_000 })
+  if (raportit.length > 2) $.ui.toast(`${raportit.length} uutta raporttia`, { timeoutMs: 6000 })
+  else for (const i of raportit) $.ui.toast(lyhenna(`Raportti: ${i.teksti}`, 200), { timeoutMs: 6000 })
+  if (raportit.length) {
+    const { valinta } = await read($, nakyma)
+    const avoin = valinta && (await $.ui.panes()).some(p => p.id === PANEELI) ? avainOf(valinta) : null
+    await update($, uudet, u => [...new Set([...u, ...raportit.map(i => i.agentti ?? '')])].filter(a => a && a !== avoin))
+  }
+}
+
+const paivita = async ($: EngineInterface) => {
+  if (kesken || !juuri) return
+  kesken = true
+  try {
+    const nyt = JSON.parse(await tiimiKomento($, ['agentit', '--json'])) as Tiimi
+    await ilmoita($, nyt)
+    await update($, tiimi, () => nyt)
+    if ((await $.ui.panes()).some(p => p.id === PANEELI)) await haeLoki($)
+  } finally {
+    kesken = false
+  }
+}
+
+// Käynnistää seurannan, jos tämä istunto on merkitty johtajaksi (tiimi johtaja).
+const tarkista = async ($: EngineInterface) => {
+  if (ajastin) return true
+  const r = await $.process.run(['tiimi', 'johtaja', '--onko', await $.session.id()], { cwd: hakemisto, timeoutMs: 10_000 }).catch(() => null)
+  if (!r || r.exitCode !== 0 || ajastin) return Boolean(ajastin)
+  juuri = r.stdout.trim()
+  ajastin = $.clock.every(VALI_MS, async () => {
+    kierros += 1
+    const tarkka = (await read($, auki)) || (await $.ui.panes()).some(p => p.id === PANEELI)
+    if (tarkka || kierros % 2 === 0) await paivita($).catch(v => $.ui.log(`tiimi-agentit: ${virheteksti(v)}`))
+  })
+  await paivita($).catch(v => $.ui.log(`tiimi-agentit: ${virheteksti(v)}`))
+  return true
+}
+
+const avaaNakyma = async ($: EngineInterface, valinta: Valinta) => {
+  await update($, nakyma, () => ({ ...TYHJA, valinta }))
+  await update($, uudet, u => u.filter(a => a !== avainOf(valinta)))
+  // Paneeli saa näppäimistön vain syöttöriviltä. Kun lista on hetken piirtämättä, näppäimistö palaa sinne.
+  await update($, vaihtuu, () => true)
+  try {
+    await $.clock.sleep(80)
+    await $.ui.open({ id: PANEELI, title: valinta.kuvaus || valinta.nimi, focus: true, closeOnEscape: true, placement: 'full' })
+  } finally {
+    await update($, vaihtuu, () => false)
+  }
+  await haeLoki($).catch(v => $.ui.toast(`Lokia ei voitu lukea: ${virheteksti(v)}`))
+}
+
+const avaaIstunto = async ($: EngineInterface, nimi: string) => {
+  try {
+    const r = await $.process.run(['tiimi', 'avaa', nimi], { cwd: juuri ?? hakemisto, terminal: true })
+    if (r.exitCode !== 0) $.ui.toast(`Istuntoa ${nimi} ei voitu avata. Jos se on kaatunut: /tiimi jatka`)
+  } catch (v) {
+    $.ui.toast(`Istuntoa ei voitu avata: ${virheteksti(v)}`)
+  }
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    hakemisto = e.cwd
+    if (e.isInteractive) {
+      await $.command.register({ name: 'agentit', description: 'Näytä tai piilota tiimin agenttien lista' })
+      void tarkista($)
+    }
+    return next(e)
+  })
+
+  // /tiimi merkitsee istunnon johtajaksi Bash-komennolla: lista ilmestyy heti sen jälkeen.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const tulos = await next(e)
+    if (!ajastin && /\btiimi\b/.test(String(e.command))) void tarkista($)
+    return tulos
+  })
+
+  on('command.run', { command: 'agentit' }, async $ => {
+    if (!ajastin) {
+      try {
+        await tiimiKomento($, ['johtaja', await $.session.id()])
+      } catch (v) {
+        return { text: `Agenttilistaa ei voitu avata: ${virheteksti(v)}`, isTextDisplayOnly: true }
+      }
+      await tarkista($)
+      await update($, auki, () => true)
+    } else await update($, auki, a => !a)
+    const t = await read($, tiimi)
+    const text = !t?.agentit.length ? 'Tiimiä ei ole käynnistetty tässä projektissa. Käynnistä se komennolla /tiimi.'
+      : (await read($, auki)) ? 'Agenttilista on auki syöttörivin yläpuolella. Siirry siihen: ctrl+x tab, sitten nuolet ja Enter.' : 'Agenttilista on tiiviinä.'
+    return { text, isTextDisplayOnly: true }
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const t = await read($, tiimi)
+    const isAuki = await read($, auki)
+    const uusia = await read($, uudet)
+    if (e.props.hasSurvey || (await read($, vaihtuu)) || !t || t.agentit.length === 0 || (t.lopetettu && !isAuki)) return next(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const leveys = Math.max(30, e.props.bodyColumns)
+    const rivi = (avain: string, valinta: Valinta, vari: 'success' | 'warning' | 'error' | undefined, alku: string, loppu: string) => (
+      <Button key={avain} plain onPress={() => avaaNakyma($, valinta)}>
+        <Text color={vari}>{alku}</Text>
+        <Text dimColor>{lyhenna(loppu, Math.max(0, leveys - [...alku].length - 1))}</Text>
+      </Button>
+    )
+    const agentinRivit = (a: Agentti) => {
+      const tila = a.syy ? `${NIMI[a.tila]}: ${a.syy}` : NIMI[a.tila]
+      const uusi = uusia.includes(a.sid) ? 'uusi raportti · ' : ''
+      return [
+        rivi(a.nimi, { nimi: a.nimi, sid: a.sid, ali: null, kuvaus: a.nimi }, VARI[a.tila],
+          `${MERKKI[a.tila]} ${a.nimi.padEnd(18)} ${tila.padEnd(14)} `, `${ika(t.aika, a.toimintaAika).padEnd(7)} ${uusi}${a.toiminta}`),
+        ...a.alit.map(x => rivi(`${a.nimi}/${x.id}`, { nimi: a.nimi, sid: a.sid, ali: x.id, kuvaus: x.kuvaus }, VARI[x.tila],
+          `${'  '.repeat(x.syvyys)}└ ${MERKKI[x.tila]} ${lyhenna(x.kuvaus, 44)} `,
+          `${NIMI[x.tila]} ${ika(t.aika, x.aika)} · ${uusia.includes(`${a.sid}/${x.id}`) ? 'uusi raportti · ' : ''}${x.tila === 'toissa' ? x.toiminta : x.raportti?.otsikko ?? ''}`)),
+      ]
+    }
+    return (
+      <Box flexDirection="column">
+        <Box gap={1}>
+          <Text bold>Tiimi</Text>
+          <Text wrap="truncate-end">
+            {yhteenveto(t, uusia.length).map((o, i) => (
+              <Text color={o.huomio ? 'warning' : undefined} dimColor={!o.huomio}>{i ? ' · ' : ''}{o.teksti}</Text>
+            ))}
+          </Text>
+          <Button key="nayta" autoFocus label={isAuki ? 'Piilota' : 'Näytä agentit'} onPress={() => update($, auki, a => !a)} />
+          {!e.props.isFocused && <Text dimColor>ctrl+x tab</Text>}
+        </Box>
+        {isAuki && jarjesta(t.agentit).flatMap(agentinRivit)}
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANEELI }, async ($, e) => {
+    const { Box, Button, Markdown, Text } = $.ui.resolve(e)
+    const n = await read($, nakyma)
+    const t = await read($, tiimi)
+    const v = n.valinta
+    if (!v) return <Text dimColor>Valitse agentti listasta.</Text>
+    const a = t?.agentit.find(x => x.nimi === v.nimi)
+    const kohde = v.ali ? a?.alit.find(x => x.id === v.ali) : a
+    const raportit = n.loki?.raportit ?? []
+    const i = Math.max(0, raportit.findIndex(r => r.id === n.raportti))
+    const r = raportit[i]
+    const nayta = (nro: number) => async () => {
+      // Uusimman kohdalla tunniste on tyhjä: näkymä seuraa uusia raportteja.
+      await update($, nakyma, m => ({ ...m, raportti: nro <= 0 ? null : raportit[nro]?.id ?? null }))
+      await $.ui.scroll({ in: PANEELI, to: 'start' }).catch(() => undefined) // vieritys on vain mukavuus
+    }
+    const vaihda = (valilehti: Nakyma['valilehti']) => async () => {
+      await update($, nakyma, m => ({ ...m, valilehti }))
+      await $.ui.scroll({ in: PANEELI, to: 'start' }).catch(() => undefined) // vieritys on vain mukavuus
+    }
+    return (
+      <Box flexDirection="column">
+        <Text wrap="truncate-end">
+          <Text bold>{v.ali ? `${v.nimi} › ${v.kuvaus}` : v.nimi}</Text>
+          {kohde && <Text color={VARI[kohde.tila]}>{`  ${MERKKI[kohde.tila]} ${NIMI[kohde.tila]}`}</Text>}
+          {kohde && t && <Text dimColor>{`  viimeksi ${ika(t.aika, kohde.toimintaAika)}`}</Text>}
+        </Text>
+        <Box gap={1} flexWrap="wrap">
+          <Button key="raportit" hotkey="r" label="r Raportit" variant={n.valilehti === 'raportit' ? 'primary' : 'secondary'} onPress={vaihda('raportit')} />
+          <Button key="vaiheet" hotkey="t" label="t Työvaiheet" variant={n.valilehti === 'vaiheet' ? 'primary' : 'secondary'} onPress={vaihda('vaiheet')} />
+          {n.valilehti === 'raportit' && i + 1 < raportit.length && <Button key="vanhempi" hotkey="v" label="v Vanhempi" onPress={nayta(i + 1)} />}
+          {n.valilehti === 'raportit' && i > 0 && <Button key="uudempi" hotkey="u" label="u Uudempi" onPress={nayta(i - 1)} />}
+          <Button key="istunto" hotkey="a" label={v.ali ? `a Avaa ${v.nimi}` : 'a Avaa istunto'} onPress={() => avaaIstunto($, v.nimi)} />
+          <Button key="sulje" hotkey="q" role="dismiss" label="q Sulje" onPress={() => $.ui.close({ id: PANEELI })} />
+        </Box>
+        <Text dimColor>{e.props.isFocused ? 'nuolet vierittävät · Esc sulkee' : 'ctrl+x tab: siirry tähän näkymään'}</Text>
+        {!n.loki && <Text dimColor>Luetaan lokia…</Text>}
+        {n.loki && n.valilehti === 'raportit' && !r && <Text dimColor>Ei vielä raportteja. Työvaiheet näkyvät painikkeesta t.</Text>}
+        {n.loki && n.valilehti === 'raportit' && r && (
+          <Box flexDirection="column">
+            <Text dimColor>{`${i + 1}/${raportit.length} · ${kello(r.aika)} · ${r.laji === 'viesti' ? `viesti → ${r.kenelle}` : 'raportti'}`}</Text>
+            <Markdown key={`r-${r.id}`} text={r.teksti} />
+          </Box>
+        )}
+        {n.loki && n.valilehti === 'vaiheet' && [...n.loki.vaiheet].reverse().map(x => (
+          <Text dimColor={x.laji === 'teko' || x.laji === 'tapahtuma'}>
+            {`${kello(x.aika)}  ${x.laji === 'puhe' ? '“' : x.laji === 'teko' ? '· ' : ''}${x.teksti}${x.laji === 'puhe' ? '”' : ''}`}
+          </Text>
+        ))}
+      </Box>
+    )
+  })
+}
