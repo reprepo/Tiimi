@@ -85,7 +85,7 @@ function tulkitse(rivit, paattynyt) {
     const sisalto = j.message?.content
     if (j.type === 'assistant' && Array.isArray(sisalto)) {
       for (const osa of sisalto) {
-        if (osa.type === 'text' && osa.text?.trim()) {
+        if (osa.type === 'text' && osa.text?.trim() && !/^No response requested\.?$/.test(osa.text.trim())) { // Claude Coden täyteteksti
           vaiheet.push({ aika, laji: 'puhe', teksti: osa.text })
           if (ehdokas && ehdokas.viesti === j.message.id) ehdokas.teksti += `\n\n${osa.text}`
           else ehdokas = { id: j.uuid, viesti: j.message.id, aika, laji: 'raportti', teksti: osa.text }

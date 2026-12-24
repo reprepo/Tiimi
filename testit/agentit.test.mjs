@@ -88,6 +88,12 @@ test('raportti on kierroksen viimeinen viesti, ei välivaihe', t => {
   assert.ok(l.vaiheet.some(v => v.teksti === 'luki tiedoston y.ts'))
 })
 
+test('Claude Coden täyteteksti ei ole raportti', t => {
+  const y = ymparisto(t, ['a'])
+  y.loki('a', puhe('m1', 'Valmista tuli.') + loppu + puhe('m2', 'No response requested.') + loppu)
+  assert.deepEqual(y.lue('sid-a').raportit.map(r => r.teksti), ['Valmista tuli.'])
+})
+
 test('megatavujen rivi lopussa ei peitä raporttia', t => {
   const y = ymparisto(t, ['a']); y.kokoonpano(['a']); y.istunto('a')
   y.loki('a', puhe('m1', 'R'.repeat(400)) + loppu + rivi({ type: 'user', message: { content: [{ type: 'tool_result', content: 'x'.repeat(3e6) }] } }))
