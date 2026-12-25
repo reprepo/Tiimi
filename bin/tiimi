@@ -896,7 +896,7 @@ projektin_muistiraja() {
 # ylitys, kenen tahansa, kymmenkertaistaa seuraavan odotuksen: ajoja ei kerry, mutta kaksi palvelinta ja testitkään eivät jää jumiin.
 # Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo on muuttujassa tulos.
 sisempi_ajo() {
-  local ulompi="$1" nimi="$2" raja="$3" syy="" kerrottu="" yli="" lainassa=0 seisonut=0 tilanne="" viime hetki kaynnissa paikkoja puussa lainattava jumi ylityksia odotus ylitys odotti p; shift 3
+  local ulompi="$1" nimi="$2" raja="$3" syy="" kerrottava kerrottu="" yli="" lainassa=0 seisonut=0 tilanne="" viime hetki kaynnissa paikkoja puussa lainattava jumi ylityksia odotus ylitys odotti p; shift 3
   odotti="$(nyt)"; viime="$odotti"
   while :; do
     kirjanpito_kiinni; ajot_siivoa
@@ -922,7 +922,8 @@ sisempi_ajo() {
     printf '%s\t%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$odotti" "$syy" "$ulompi $(ulommat "$ulompi")" > "$ajot/odottaa/$$"
     kirjanpito_auki
     ylitys=""; case "$jumi$syy" in 1paikka|1jono) ylitys=" Jos mikään ajo ei ala eikä pääty, raja voi ylittyä $(kesto $(( odotus - seisonut ))) kuluttua." ;; esac
-    if [ "$syy$odotus${ylitys:+y}" != "$kerrottu" ]; then echo "Sisempi ajo \"$nimi\" odottaa: $(odotuksen_syy "$syy" "$raja").$ylitys" >&2; kerrottu="$syy$odotus${ylitys:+y}"; fi
+    kerrottava="$syy$odotus${ylitys:+y}"
+    if [ "$kerrottava" != "$kerrottu" ]; then echo "Sisempi ajo \"$nimi\" odottaa: $(odotuksen_syy "$syy" "$raja").$ylitys" >&2; kerrottu="$kerrottava"; fi
     sleep 3
   done
   if [ -n "$yli" ]; then
