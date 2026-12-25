@@ -101,12 +101,12 @@ test('muussa istunnossa lista ei näy eikä mitään seurata', async ($, on) => 
 
 // Johtajan istunto, jonka tila ja kello ovat testin hallinnassa.
 const johtaja = async ($: any, on: any, alku: Tiimi, koodi = 0) => {
-  const y = { nyt: alku, koodi, lukukoodi: 0, luetut: [] as string[], paneelit: [] as { id: string }[], toastit: [] as string[], kello: mock.clock(on) }
+  const y = { nyt: alku, koodi, lukukoodi: 0, luetut: [] as string[], paneelit: [] as { id: string }[], toastit: [] as string[], loki: [] as string[], kello: mock.clock(on) }
   on('command.register', () => ({ value: { command: 'agentit' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 's1' }))
   on('ui.panes', () => ({ value: y.paneelit }))
-  on('ui.log', () => ({ value: undefined }))
+  on('ui.log', (_: any, e: any) => { y.loki.push(e.text ?? JSON.stringify(e)); return { value: undefined } })
   on('ui.toast', (_: any, e: any) => { y.toastit.push(e.text ?? JSON.stringify(e)); return { value: undefined } })
   on('process.run', (_: any, e: any) => {
     if (e.argv[1] === 'lue') y.luetut.push(e.argv[2])
@@ -195,4 +195,13 @@ test('kun katsottu agentti suljetaan, siitä kerrotaan', async ($, on) => {
   await paneeli.press({ key: 'istunto' }); expect(y.toastit).toEqual([])
   y.aseta({ nyt: tiimi([agentti('b')]) }); await paneeli.press({ key: 'istunto' })
   expect(y.toastit).toEqual(['a suljettiin'])
+})
+
+test('sama virhe kirjataan keskusteluun vain kerran', async ($, on) => {
+  const y = await johtaja($, on, tiimi([agentti('a')]))
+  y.aseta({ koodi: 1 }); await y.kello.advance(60_000)
+  expect(y.loki.length).toBe(1); expect(y.loki[0]).not.toContain('tiimi-agentit')
+  y.aseta({ koodi: 0 }); await y.kello.advance(10_000)
+  y.aseta({ koodi: 1 }); await y.kello.advance(60_000)
+  expect(y.loki.length).toBe(2)
 })
