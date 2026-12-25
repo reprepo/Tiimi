@@ -1,6 +1,6 @@
 // Ajojono, muistiraja ja hiljainen hetki. Aja: node --test testit/ajojono.test.mjs
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { KOMENTO, SLEEP, nuku, tauolla, rivit, odota, ymparisto } from './ymparisto.mjs'
@@ -103,6 +103,12 @@ test('ajojono: mahdoton muistivaatimus hylätään, ja odotuksen syy näkyy', as
   const a = y.taustalle('ajo', 'a', '--muisti', '2000', '--', 'true')
   await odota(() => /jonossa: a, tärkeys 5, odottaa muistia \(2000 Mt\), true/.test(y.ok('ajo', 'tila')), 'odotuksen syy')
   y.muisti(3000); assert.equal((await a.loppu).koodi, 0)
+})
+
+test('ajojen rajaa ei voi muuttaa kirjoitussuojatussa repossa, ja syy kerrotaan', { skip: process.getuid() === 0 }, t => {
+  const y = ymparisto(t); y.ok('polku'); mkdirSync(y.tila, { recursive: true }); chmodSync(y.tila, 0o555)
+  try { const r = y.aja('ajo', 'raja', '3'); assert.deepEqual([r.koodi, r.ulos, r.virhe], [1, '', `tiimi: tiimin tietoihin ei voi kirjoittaa: ${y.tila}\n`]) } finally { chmodSync(y.tila, 0o755) }
+  y.ok('ajo', 'raja', '3'); assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/3/)
 })
 
 test('koneen uudelleenkäynnistys tyhjentää ajojen kirjanpidon', t => {

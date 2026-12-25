@@ -756,6 +756,7 @@ ajo() {
   if [ "${1:-}" = "tila" ] || [ $# = 0 ]; then ajo_tila; return 0; fi
   if [ "$1" = "raja" ] && [ $# = 2 ]; then
     luku "$2" "ajo raja"; [ "$2" -ge 1 ] || virhe "rajan pitää olla vähintään 1"
+    tarvitsee_kirjoitusoikeuden
     echo "$2" > "$tilakansio/ajoja"; echo "Ajoja enintään $2 kerrallaan. Koskee myös jonossa olevia ajoja."; return 0
   fi
   local nimi="$1" tarkeys=5 raja=3500; istunnon_nimella "$nimi" ajo; shift
