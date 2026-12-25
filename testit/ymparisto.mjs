@@ -51,6 +51,16 @@ while printf '> '; read -r rivi; do
 done
 `
 
+// kill-server palaa ennen kuin ruutujen ohjelmat ovat päättyneet: bash kirjoittaa vielä tiedoston ~/.bash_history ja Claude-jäljitelmä
+// istuntonsa tilan. Kotia ei voi poistaa ennen sitä. Ruudun ohjelma on istuntonsa johtaja, joten sen lapset löytyvät istunnon numerolla.
+// Omaan istuntoonsa irrotettua ei odoteta: jäljitelmän taustatyö on pelkkä sleep, joka ei kirjoita mitään.
+async function suljePalvelimet(pistokkeet, env) {
+  const ruudut = new Set(pistokkeet.flatMap(p => rivit(spawnSync(TMUX, ['-S', p, 'list-panes', '-a', '-F', '#{pane_pid}'], { env, encoding: 'utf8' }).stdout)))
+  for (const p of pistokkeet) spawnSync(TMUX, ['-S', p, 'kill-server'], { env })
+  const elossa = () => rivit(execFileSync('ps', ['-eo', 'sid=,stat=,pid=,args='], { encoding: 'utf8' })).filter(r => { const [sid, tila] = r.trim().split(/\s+/); return ruudut.has(sid) && !tila.startsWith('Z') })
+  for (const loppu = Date.now() + 10e3; ruudut.size && elossa().length; await nuku(20)) if (Date.now() > loppu) assert.fail(`ruudun ohjelma ei päättynyt: ${elossa().join('; ')}`)
+}
+
 export function ymparisto(t, { origin = false, nimi = 'Koe repo.v1' } = {}) {
   const juuri = realpathSync(mkdtempSync(join(tmpdir(), 'tiimi-komento-')))
   const koti = join(juuri, 'koti'), repo = join(juuri, nimi), kaareet = join(juuri, 'bin'), sokat = join(juuri, `tmux-${process.getuid()}`), pistoke = join(sokat, 'tiimi'), oletus = join(sokat, 'default')
@@ -78,7 +88,7 @@ yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" 
   t.after(async () => {
     for (const l of lapset) if (l.exitCode === null && l.signalCode === null) l.kill('SIGTERM')
     await Promise.all([...lapset].map(l => l.loppu))
-    for (const p of [pistoke, oletus]) if (existsSync(p)) spawnSync(TMUX, ['-S', p, 'kill-server'], { env })
+    await suljePalvelimet([pistoke, oletus].filter(existsSync), env)
     rmSync(juuri, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
   const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
