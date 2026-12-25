@@ -120,8 +120,9 @@ function avaaIstunto() {
   const ikkuna = (n.avoinna ?? rivit().find(r => r.avain === n.valittu))?.ikkuna
   if (!ikkuna) { n.ilmoitus = 'Istunnolla ei ole ikkunaa. Palauta se: tiimi jatka'; return piirra() }
   clearInterval(ajastin); suljeNaytto()
-  const r = spawnSync(komento, ['avaa', ikkuna], { stdio: 'inherit' })
-  n.ilmoitus = r.status ? `Istuntoa ${ikkuna} ei voitu avata` : ''
+  const r = spawnSync(komento, ['avaa', ikkuna], { stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8' })
+  const syy = r.stderr?.trim().split('\n').at(-1).replace(/^tiimi: /, '') // muuten syy jäisi näkymän alle
+  n.ilmoitus = r.status ? syy || `Istuntoa ${ikkuna} ei voitu avata` : ''
   avaaNaytto(); kaynnista()
   // Komennon oma viesti jäi näkymän alle: tiimi lopeta <ikkuna> päättää myös katselun.
   if (!t.agentit.some(a => a.nimi === ikkuna)) { n.avoinna = null; n.ilmoitus = `${ikkuna} suljettiin`; piirra() }
