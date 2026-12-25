@@ -125,8 +125,7 @@ function salaisuus(kansio, n, tieto) {
   if (tieto.size > LUETAAN) return ''
   let teksti = alku(kansio, n, tieto.size)
   if (/^(\xff\xfe|\xfe\xff)/.test(teksti)) teksti = teksti.replace(/\0/g, '') // UTF-16, esimerkiksi PowerShellin kirjoittama
-  if (!SISALTOA.test(teksti)) return ''
-  if (teksti.includes('\0')) return ''
+  if (!SISALTOA.test(teksti) || teksti.includes('\0')) return ''
   const l = loydaSalaisuus(teksti)
   return l ? `sisältää: ${l.mika}, rivi ${l.rivi}` : ''
 }
@@ -290,7 +289,7 @@ export function luo(kansio, tunnus, valinnat = {}) {
     if (gitignoreKirjoitettu) palauta(ohita, () => { if (vanha) truncateSync(ohita, vanha.length); else rmSync(ohita, { force: true }) })
     este(`${e instanceof Este ? e.message : `luominen ei onnistunut, mitään ei tehty: ${e.message}`}${jai.length ? `\nNäitä ei saatu palautettua, tarkista ne: ${jai.join(', ')}` : ''}`)
   }
-  rmSync(uusi ? join(kansio, '.git', 'index.tiimi') : varalla, { force: true })
+  rmSync(varalla, { force: true }) // uudella repolla varakopiota ei ole
   return { maara: t.ota.length, nimi, osoite: osoite || t.osoite, keksitty: !!osoite, uusi }
 }
 
