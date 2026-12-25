@@ -26,8 +26,11 @@ const CLAUDE = `#!/bin/bash
 while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) sid="$2" ;; -n) nimi="$2" ;; esac; shift; done
 mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"; touch "$HOME/.claude/projects/p/$sid.jsonl"
 tila="$HOME/.claude/sessions/$$.json"; trap 'rm -f "$tila"' EXIT
-printf '{"pid":%s,"sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"
-while read -r rivi; do [ "$rivi" = sulje ] && break; done
+kirjaa() { printf '{"pid":%s,"sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
+kirjaa
+while read -r rivi; do
+  case "$rivi" in sulje) break ;; "/clear "*) sid="\${rivi#* }"; kirjaa ;; esac # /clear vaihtaa tunnisteen, keskustelu syntyy ensimmäisestä viestistä
+done
 `
 
 function ymparisto(t, { origin = false } = {}) {
@@ -521,6 +524,22 @@ test('jatka palauttaa suljetun tiimin ja jatkaa keskusteluja', async t => {
   assert.equal(valinta(k, '--resume'), alussa[0][1]); assert.match(k.at(-1), /^Istunto katkesi/)
   assert.equal(valinta(l, '--session-id'), lisaysSid); assert.equal(l.at(-1), '/lisays Jatko. Tee yksi')
   assert.deepEqual(y.kokoonpano(), alussa); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1'])
+})
+
+test('jatka palauttaa keskustelun, joka alkoi /clear-komennosta', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '2')
+  const alussa = y.kokoonpano(), sid = nimi => JSON.parse(y.ok('agentit', '--json')).agentit.find(a => a.nimi === nimi).sid
+  const clear = async (nimi, uusi) => { y.tmux('send-keys', '-t', `=${y.istunto}:=${nimi}`, `/clear ${uusi}`, 'Enter'); await odota(() => readdirSync(join(y.koti, '.claude/sessions')).some(f => readFileSync(join(y.koti, '.claude/sessions', f), 'utf8').includes(uusi)), 'tunniste vaihtuu') }
+  const keskustelu = uusi => writeFileSync(join(y.koti, `.claude/projects/p/${uusi}.jsonl`), '')
+  const jatkettu = async () => { const n = y.kutsut().length; y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); return Object.fromEntries(y.kutsut().slice(n).map(k => [valinta(k, '-n').split(': ')[1], valinta(k, '--resume')])) }
+  // Koko tiimi suljetaan, eikä kukaan ole kysynyt tilaa vaihdon jälkeen. Toisen uudessa keskustelussa ei ole vielä mitään.
+  await clear('katselmus', 'uusi-k'); keskustelu('uusi-k'); await clear('lisays-1', 'uusi-tyhja')
+  y.ok('lopeta', '--kylla'); assert.match(y.ok('jatka', '--kuiva'), /--resume uusi-k /); assert.deepEqual(y.kokoonpano(), alussa)
+  assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k', 'lisays-1': alussa[1][1], 'lisays-2': alussa[2][1] })
+  assert.deepEqual(y.kokoonpano(), alussa.map((r, i) => i ? r : [r[0], 'uusi-k', ...r.slice(2)]))
+  // Yksi kaatuu toisen vaihdon jälkeen.
+  await clear('katselmus', 'uusi-k2'); keskustelu('uusi-k2'); assert.equal(sid('katselmus'), 'uusi-k2'); await y.sulje('katselmus')
+  assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k2' })
 })
 
 test('jatka palauttaa vain päättyneet ja kadonneet istunnot', async t => {

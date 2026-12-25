@@ -305,8 +305,9 @@ function main([komento, ...arvot]) {
       if (!t.agentit.length) console.log('Tiimiä ei ole käynnistetty.')
       if (t.paatokset.length) console.log(`\nPäätösjonossa ${t.paatokset.length === 1 ? '1 kysymys' : `${t.paatokset.length} kysymystä`}: tiimi paatos lista`)
     }
-  } else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
-  else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | lue <istunto> [<aliagentti>]'); process.exit(1) }
+  } else if (komento === 'tunnisteet') for (const a of tila(...arvot).agentit) console.log(`${a.nimi}\t${a.sid}`) // tiimi jatka
+  else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
+  else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | tunnisteet <tilakansio> <repo> <tmux-istunto> | lue <istunto> [<aliagentti>]'); process.exit(1) }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2))
