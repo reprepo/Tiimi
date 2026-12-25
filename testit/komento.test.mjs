@@ -135,7 +135,8 @@ test('täysi levy ei jätä vuoroa eikä selainta lukkoon', t => {
     // Vanhan version jäljiltä kirjaus voi olla kesken: aika on tyhjä.
     mkdirSync(join(y.tila, kansio)); writeFileSync(join(y.tila, kansio, 'alku'), '')
     const tila = y.aja(komento, 'tila'); assert.equal(tila.virhe, ''); assert.match(tila.ulos, /kirjaus jäi kesken/)
-    y.ok(komento, 'ota', 'b'); assert.match(y.ok(komento, 'tila'), /: b, otettu/)
+    const r = y.aja(komento, 'ota', 'b'); assert.equal(r.koodi, 0); assert.doesNotMatch(r.virhe, /01\.01\./) // tuntematon aika ei ole vuoden 1970 alku
+    assert.match(y.ok(komento, 'tila'), /: b, otettu/)
   }
 })
 
