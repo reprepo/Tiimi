@@ -60,12 +60,22 @@ test('siirto pysähtyy käyttäjän muutoksiin, vaikka hänen git-asetuksensa si
 })
 
 test('tiedosto, jonka seurannan erä lopettaa, huomataan ennen siirtoa ja säilyy, kun käyttäjä lopettaa seurannan itse', t => {
-  const p = projekti(t), [tarkistus] = OSIO.match(/git diff --diff-filter=D[^`]*/), listaa = () => p.saannosta(tarkistus, p.julkaisu).ulos
+  const p = projekti(t), [tarkistus] = OSIO.match(/git diff --no-renames[^`]*/), listaa = () => p.saannosta(tarkistus, p.julkaisu).ulos
   p.kirjoita(p.kansio, 'oma.env', 'salaisuus\n'); p.git(p.kansio, 'add', '-f', 'oma.env'); p.git(p.kansio, 'commit', '-qm', 'vahingossa')
   p.git(p.julkaisu, 'merge', '-q', '--ff-only', 'main'); assert.equal(listaa(), '')
   p.git(p.julkaisu, 'rm', '-q', 'oma.env', 'b.txt'); p.git(p.julkaisu, 'commit', '-qm', 'erä'); assert.equal(listaa(), 'oma.env')
   p.git(p.kansio, 'rm', '-q', '--cached', 'oma.env'); p.git(p.kansio, 'commit', '-qm', 'seuranta pois'); p.git(p.julkaisu, 'merge', '-q', '--no-edit', 'main')
   assert.equal(listaa(), ''); assert.equal(p.siirra().koodi, 0); assert.equal(p.sisalto('oma.env'), 'salaisuus\n'); assert.equal(existsSync(join(p.kansio, 'b.txt')), false)
+})
+
+test('tiedosto, jonka erä nimeää uudelleen ja ohittaa, huomataan ennen siirtoa ja säilyy käyttäjän kansiossa', t => {
+  const p = projekti(t), [tarkistus] = OSIO.match(/git diff --no-renames[^`]*/), [yhdista] = OSIO.match(/git merge --no-edit[^`]*/), listaa = () => p.saannosta(tarkistus, p.julkaisu).ulos
+  const nimi = 'käyttäjän oma.env', teksti = 'A=1\nB=2\nC=3\n'; p.kirjoita(p.kansio, nimi, teksti); p.git(p.kansio, 'add', '-f', nimi); p.git(p.kansio, 'commit', '-qm', 'vahingossa')
+  p.git(p.julkaisu, 'merge', '-q', '--ff-only', 'main'); p.git(p.julkaisu, 'mv', nimi, 'malli.txt'); p.git(p.julkaisu, 'commit', '-qm', 'erä')
+  assert.match(p.git(p.julkaisu, 'show', '--format=', '--name-status', '-M'), /^R100/); assert.match(listaa(), /oma\.env/)
+  p.git(p.kansio, 'rm', '-q', '--cached', nimi); p.git(p.kansio, 'commit', '-qm', 'seuranta pois')
+  const r = p.saannosta(yhdista, p.julkaisu); assert.equal(r.koodi, 0, r.ulos + r.virhe); assert.equal(listaa(), '')
+  assert.equal(p.siirra().koodi, 0); assert.equal(p.sisalto(nimi), teksti); assert.equal(p.sisalto('malli.txt'), teksti)
 })
 
 test('käyttäjän muutos muuhun tiedostoon ei estä siirtoa, ja liikkunut päähaara estää sen, kunnes se on yhdistetty', t => {
