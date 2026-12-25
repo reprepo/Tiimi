@@ -76,6 +76,8 @@ const prosessinTieto = (pid, kentta) => {
   try { const stat = readFileSync(`/proc/${pid}/stat`, 'utf8'); return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[kentta] } catch { return '' }
 }
 export const kaynnistyshetki = pid => prosessinTieto(pid, 19)
+// Agentin ruutu alkaa komennolla (bash -c …), ja agentin sulkeuduttua sen tilalla on pelkkä bash.
+export const komentorivilla = pid => lueTeksti(`/proc/${pid}/cmdline`).split('\0').filter(Boolean).length === 1
 export const vanhempi = pid => Number(prosessinTieto(pid, 1))
 export function elossa(pid, hetki) {
   try { process.kill(pid, 0) } catch { return false }

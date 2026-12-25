@@ -293,7 +293,7 @@ merkitse_vanhat() {
   local nimi ruutu
   { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
     read -r ruutu _ < <(agentin_ruutu "$nimi") || continue
-    [ -n "$(tmux show-options -pqv -t "$ruutu" @tiimi)" ] || merkitse_ruutu "$ruutu" "$nimi"
+    [ -n "$(tmux show-options -pqv -t "$ruutu" @tiimi_tila)" ] || merkitse_ruutu "$ruutu" "$nimi"
   done
 }
 agentti_kaynnissa() { agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }

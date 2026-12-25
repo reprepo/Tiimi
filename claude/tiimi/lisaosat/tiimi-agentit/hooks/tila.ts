@@ -98,8 +98,8 @@ export const tapahtumat = (ennen: Tiimi, nyt: Tiimi): Ilmoitus[] => {
   const ulos: Ilmoitus[] = []
   for (const a of nyt.agentit) {
     const vanha = ennen.agentit.find(b => b.nimi === a.nimi)
-    if (a.tila === 'tarvitsee') ulos.push({ laji: 'tarvitsee', avain: `t:${a.nimi}:${a.alkoi}`, teksti: `${a.nimi} odottaa sinua: ${a.syy}` })
-    if (a.tila === 'kaatunut' && vanha?.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: `k:${a.nimi}:${a.sid}:${a.alkoi}`, teksti: `${a.nimi} on kaatunut. Palauta: /tiimi jatka` })
+    if (a.tila === 'tarvitsee') ulos.push({ laji: 'tarvitsee', avain: `t:${a.nimi}:${a.alkoi}:${a.yritys ?? ''}`, teksti: `${a.nimi} odottaa sinua: ${a.syy}` })
+    if (a.tila === 'kaatunut' && vanha?.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: `k:${a.nimi}:${a.sid}:${a.alkoi}:${a.yritys ?? ''}`, teksti: `${a.nimi} on kaatunut. Palauta: /tiimi jatka` })
     if (a.raportti?.pitka) ulos.push({ laji: 'raportti', avain: `r:${a.raportti.id}`, teksti: `${a.nimi}: ${a.raportti.otsikko}`, agentti: a.sid })
     for (const x of a.alit) {
       if (x.tila === 'valmis' && x.raportti) ulos.push({ laji: 'raportti', avain: `r:${x.raportti.id}`, teksti: `${a.nimi} › ${x.kuvaus}: valmis`, agentti: `${a.sid}/${x.id}` })

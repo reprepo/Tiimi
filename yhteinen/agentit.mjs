@@ -11,7 +11,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ika, jarjesta, NIMI, sarakkeet, tilanNimi, toiminta } from './esitys.mjs'
 import * as gemini from './gemini.mjs'
-import { elossa, HILJAA_ENINTAAN_MS, ikkunanProsessi, joukossaToissa, KAYNNISTYS_KESTAA_MS, kaynnistyshetki, listaa, loppurivit, lueJson, lueTeksti, rajaaAliagentit, rivina, siisti, tiedot, VALMIS_NAKYY_MS, vanhempi } from './perus.mjs'
+import { elossa, HILJAA_ENINTAAN_MS, ikkunanProsessi, joukossaToissa, KAYNNISTYS_KESTAA_MS, kaynnistyshetki, komentorivilla, listaa, loppurivit, lueJson, lueTeksti, rajaaAliagentit, rivina, siisti, tiedot, VALMIS_NAKYY_MS, vanhempi } from './perus.mjs'
 
 const KOTI = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 const PROJEKTIT = join(KOTI, 'projects')
@@ -212,28 +212,27 @@ function reponGit(hakemisto) {
 
 const omassaRepossa = (hakemisto, oma) => { const g = reponGit(hakemisto); return hakemisto === oma || !g || !existsSync(oma) || g === realpathSync(oma) }
 
-// Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu, mutta
-// vain tiimin omasta tmux-istunnosta: muualle siirretty agentti näkyy, koska sen prosessi on elossa.
-function tiiminIkkunat(istunto, oma) {
-  const ikkunat = new Map(), vanhimmat = new Map()
+// Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu, myös toisesta tmux-istunnosta.
+function tiiminIkkunat(istunto, tilakansio) {
+  const ikkunat = new Map(), vanhimmat = new Map(), oma = dirname(tilakansio)
   let rivit = []
-  try { rivit = execFileSync('tmux', ['-u', 'list-panes', '-s', '-t', `=${istunto}`, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{pane_id} #{pane_pid}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n') } catch { /* tiimi ei ole käynnissä */ }
-  const ruudut = rivit.map(r => { const [merkki, ikkuna, ruutu = '', nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, id, pid, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
-  if (ruudut[0]?.polku && !omassaRepossa(ruudut[0].polku, oma)) return ikkunat // toisen kansion samannimisen repon tiimi
-  for (const { merkki, ikkuna, pid, nimi } of ruudut) {
-    if (merkki && !ikkunat.has(merkki)) ikkunat.set(merkki, pid)
-    else if (!merkki && !ikkuna && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
+  try { rivit = execFileSync('tmux', ['-u', 'list-panes', '-a', '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{pane_id} #{pane_pid}|#{window_name}|#{session_name}|#{@tiimi_tila}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n') } catch { /* tmux ei ole käynnissä */ }
+  const ruudut = rivit.map(r => { const [merkki, ikkuna, ruutu = '', nimi, sessio, tila, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, id, pid, nimi, tassa: sessio === istunto, tila, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
+  const ensimmainen = ruudut.find(r => r.tassa), omaIstunto = !ensimmainen?.polku || omassaRepossa(ensimmainen.polku, oma) // muuten toisen kansion samannimisen repon tiimi
+  for (const { merkki, ikkuna, pid, nimi, tassa, tila } of ruudut) {
+    if (merkki && !ikkunat.has(merkki) && (tila === tilakansio || (tassa && omaIstunto))) ikkunat.set(merkki, pid)
+    else if (!merkki && !ikkuna && tassa && omaIstunto && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
   }
   return new Map([...vanhimmat, ...ikkunat])
 }
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
-function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat) {
+function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
   const elavat = elavatIstunnot(), oma = dirname(tilakansio), omaRepo = s => omassaRepossa(s.cwd, oma)
   // Agentin istunto on sen ruudun lapsi. Käyttäjä voi jatkaa samaa keskustelua muualla, ja nimet ja tunnisteet voivat vaihtua,
-  // joten ne ratkaisevat vain, jos ruutua ei tunneta. Agentin itse käynnistämä Claude on ruudusta kauempana kuin agentti.
+  // joten ne ratkaisevat vain, jos ruutuja ei nähdä (tmuxiin ei pääse). Agentin itse käynnistämä Claude on ruudusta kauempana kuin agentti.
   const ruudut = new Map([...ikkunat].filter(([, pid]) => pid > 0).map(([nimi, pid]) => [pid, nimi])), ruudussa = new Map(), muut = []
-  const ruutuTunnetaan = nimi => ikkunat.get(nimi) > 0 && existsSync('/proc/self/stat')
+  const ruudutNakyvat = ruudut.size > 0 && existsSync('/proc/self/stat')
   for (const s of elavat) {
     const polku = [s.pid]
     while (polku.length < 30 && polku.at(-1) > 1 && !ruudut.has(polku.at(-1))) polku.push(vanhempi(polku.at(-1)))
@@ -243,10 +242,13 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat) {
   }
   return (nimi, tunniste, viimeisin, prosessi) => {
     // /clear vaihtaa istunnon tunnisteen, ja käyttäjä voi vaihtaa nimen. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
-    const istunto = ruutuTunnetaan(nimi) ? ruudussa.get(nimi)?.istunto
-      : muut.find(s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki && omaRepo(s))
-        ?? muut.find(s => s.sessionId === tunniste)
-        ?? muut.find(s => s.name === `${repo}: ${nimi}` && omaRepo(s))
+    const sama = s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki, nimetty = s => s.name === `${repo}: ${nimi}` && omaRepo(s)
+    let istunto
+    if (ruudutNakyvat) {
+      istunto = ruudussa.get(nimi)?.istunto
+      // Agentin sulkeuduttua ruudussa on komentorivi. Siinä käynnistetty Claude on agentti vain, jos käyttäjä jatkoi sen keskustelua.
+      if (istunto && komentorivilla(ikkunat.get(nimi)) && !sama(istunto) && ![tunniste, viimeisin].includes(istunto.sessionId) && !nimetty(istunto)) istunto = undefined
+    } else if (!lopetettu) istunto = muut.find(s => sama(s) && omaRepo(s)) ?? muut.find(s => s.sessionId === tunniste) ?? muut.find(nimetty)
     // Kaatuneen istunnon tiedosto jää: siitä näkee tunnisteen, vaikka kukaan ei olisi lukenut tilaa vaihdon jälkeen.
     const kaatunut = !istunto && prosessi ? lueJson(join(KOTI, 'sessions', `${prosessi.pid}.json`)) : null
     const sid = istunto?.sessionId ?? (kaatunut?.procStart === prosessi?.hetki ? kaatunut?.sessionId : null) ?? viimeisin ?? tunniste
@@ -290,11 +292,10 @@ export function tila(tilakansio, repo, tmuxIstunto) {
     uusi.lokit[loki] = { avain, yhteenveto }
     return yhteenveto
   }
-  const oma = dirname(tilakansio)
-  let ikkunat = tiiminIkkunat(lueTeksti(join(tilakansio, 'istunto')).trim() || tmuxIstunto, oma) // pitkään auki olleen näkymän tieto voi olla vanha
-  if (!ikkunat.size) ikkunat = tiiminIkkunat(tmuxIstunto, oma)
-  const lahde = onGemini ? gemini.lahde(tilakansio, muisti, nyt) : claudeLahde(tilakansio, repo, muisti, nyt, ikkunat)
+  let ikkunat = tiiminIkkunat(lueTeksti(join(tilakansio, 'istunto')).trim() || tmuxIstunto, tilakansio) // pitkään auki olleen näkymän tieto voi olla vanha
+  if (!ikkunat.size) ikkunat = tiiminIkkunat(tmuxIstunto, tilakansio)
   const lopetettu = existsSync(join(tilakansio, 'lopetettu'))
+  const lahde = onGemini ? gemini.lahde(tilakansio, muisti, nyt) : claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu)
   const agentit = []
   for (const rivi of lueTeksti(join(tilakansio, 'kokoonpano.tsv')).split('\n')) {
     const [nimi, tunniste] = rivi.split('\t')

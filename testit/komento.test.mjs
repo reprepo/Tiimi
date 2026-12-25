@@ -296,7 +296,8 @@ test('kolmannen tason ajo vie paikan, vuorottelee ja pysähtyy hiljaisen hetken 
   const keski = skripti('keski', `for i in 1 2 3; do '${KOMENTO}' ajo "k$i" -- '${tyo}' >/dev/null 2>&1 & done; '${SLEEP}' 0.5`)
   // Keskimmäinen ja ulompi päättyvät ennen sisimpiä: ne vuorottelevat silti, ja uusi ajo odottaa niitä.
   assert.equal((await y.taustalle('ajo', 'u', '--', KOMENTO, 'ajo', 's', '--', keski).loppu).koodi, 0)
-  assert.match(y.ok('ajo', 'tila'), /käynnissä 1\/1[^]*käynnissä: k/)
+  // Vuorojen välissä paikka on hetken tyhjä.
+  await odota(() => /käynnissä 1\/1[^]*käynnissä: k/.test(y.ok('ajo', 'tila')), 'sisin ajo vie paikan')
   assert.match(y.ok('hiljaa', 'h', '--', 'sh', '-c', `'${SLEEP}' 0.2; wc -c < '${loki}'; '${SLEEP}' 0.8; wc -c < '${loki}'`), /^(\d+)\n\1$/m)
   await odota(() => lue().length === 6 && /käynnissä 0\/1, jonossa 0/.test(y.ok('ajo', 'tila')), 'sisimmät valmiit'); assert.equal(lue(), '+-+-+-')
 })
@@ -762,10 +763,17 @@ test('liian matala käyttäjän ruutu ei estä agenttien palauttamista', async t
 
 test('lopeta <nimi> jättää käyttäjän oman ruudun, ja vanhan version ruudut merkitään ennen siirtoja', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}'))
-  for (const r of ruudut()) { const id = r.split(' ')[1]; y.tmux('set-option', '-pu', '-t', id, '@tiimi'); y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna') }
+  for (const r of ruudut()) { const id = r.split(' ')[1]; for (const m of ['@tiimi', '@tiimi_tila']) y.tmux('set-option', '-pu', '-t', id, m); y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna') }
   y.ok('jatka', '--ei-liity'); assert.deepEqual(ruudut().map(r => r.split(' ')[0]), ['katselmus', 'lisays-1'])
   y.tmux('split-window', '-d', '-t', `=${y.istunto}:=lisays-1`, `'${SLEEP}' 60`); const oma = ruudut().find(r => r.startsWith(' ')); assert.ok(oma)
   y.ok('lopeta', 'lisays-1', '--kylla'); assert.deepEqual(ruudut().map(r => r.split(' ')[0]), ['katselmus', '']); assert.ok(ruudut().includes(oma))
+})
+
+test('jatka palauttaa agentin oman keskustelun, vaikka käyttäjä kävi sen ruudussa omalla Claudellaan', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); const alussa = y.kokoonpano(), ruutu = `=${y.istunto}:=lisays-1`; await y.sulje('lisays-1')
+  y.tmux('send-keys', '-t', ruutu, `'${join(y.juuri, 'bin/claude')}' --session-id oma-sid -n muu`, 'Enter'); await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma Claude')
+  assert.notEqual(y.agentit()['lisays-1'], 'odottaa'); y.tmux('send-keys', '-t', ruutu, 'sulje', 'Enter'); await nuku(300); y.agentit()
+  y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.equal(valinta(y.kutsut().at(-1), '--resume'), alussa[0][1]); assert.deepEqual(y.kokoonpano(), alussa)
 })
 
 test('sulkeutunut agentti saa uuden tehtävän, vaikka sen ikkuna on auki', async t => {
@@ -895,6 +903,15 @@ test('tiimi katso: avoin raportti seuraa istuntoa, kun /clear vaihtaa sen tunnis
   const r = y.aja('lue', 'uusi-sid'); assert.equal(r.koodi, 1); assert.match(r.virhe, /^EISDIR[^\n]*\n$/)
   rmSync(polku, { recursive: true }); loki('uusi-sid', 'Uusi raportti'); await odota(() => !y.tmux('capture-pane', '-p', '-t', '=oma:').includes('Lokia ei voitu lukea'), 'virhe poistuu')
   y.ok('lopeta', '--kylla'); await ruutu('suljettu'); await ruutu('Uusi raportti') // sulkeminen ei palauta vanhaa keskustelua
+})
+
+test('tiimi katso: hoitunut asia poistuu ilmoitusriviltä, muut jäävät', async t => {
+  const y = ymparisto(t); y.ok('paatos', 'lista'); mkdirSync(y.tila, { recursive: true }); writeFileSync(join(y.tila, 'kokoonpano.tsv'), 'lisays-1\t-\tauto\t/lisays\n')
+  y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `'${KOMENTO}' katso`)
+  const rivi = () => rivit(y.tmux('capture-pane', '-p', '-t', '=oma:')).at(-2) ?? '', kysy = (...k) => vaihda(join(y.tila, 'paatokset.tsv'), k.map((x, i) => `${i + 1}\ta\t${x}\n`).join(''))
+  await odota(() => y.tmux('capture-pane', '-p', '-t', '=oma:').includes('q lopeta'), 'näkymä'); kysy('Yksi?', 'Kaksi?')
+  await odota(() => /^\(2\) .*Kaksi\?$/.test(rivi()), 'kaksi kysymystä'); kysy('Yksi?'); await odota(() => /^uusi kysymys.*Yksi\?$/.test(rivi()), 'toinen jää')
+  kysy(); await odota(() => !/kysymys/.test(rivi()), 'rivi tyhjenee')
 })
 
 test('tiimi katso: avoin raportti säilyy, kun Gemini-istunto aloitetaan alusta eikä sillä ole vielä tunnistetta', async t => {
