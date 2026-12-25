@@ -279,6 +279,17 @@ test('sisäkkäinen ajo ja sisäkkäinen hiljainen hetki eivät jää odottamaan
   assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/1, jonossa 0\.\n$/)
 })
 
+test('taustalle jäänyt sisempi ajo vie paikan ja pysähtyy hiljaisen hetken ajaksi, vaikka ulompi on päättynyt', async t => {
+  const y = ymparisto(t), laskuri = join(y.juuri, 'laskuri'), koko = () => existsSync(laskuri) ? readFileSync(laskuri, 'utf8').length : 0; y.ok('ajo', 'raja', '1')
+  const sisempi = `'${KOMENTO}' ajo sisempi -- sh -c "for i in $(seq 60 | tr '\\n' ' '); do printf + >> '${laskuri}'; '${SLEEP}' 0.1; done"`
+  assert.equal((await y.taustalle('ajo', 'u', '--', 'sh', '-c', `${sisempi} >/dev/null 2>&1 & '${SLEEP}' 1`).loppu).koodi, 0)
+  assert.ok(koko() > 0); assert.match(y.ok('ajo', 'tila'), /käynnissä 1\/1[^]*käynnissä: sisempi/)
+  const toinen = y.taustalle('ajo', 'toinen', '--', 'sh', '-c', `printf x >> '${laskuri}'`)
+  assert.match(y.ok('hiljaa', 'h', '--', 'sh', '-c', `'${SLEEP}' 0.3; wc -c < '${laskuri}'; '${SLEEP}' 0.8; wc -c < '${laskuri}'`), /^(\d+)\n\1$/m)
+  assert.equal((await toinen.loppu).koodi, 0); assert.equal(readFileSync(laskuri, 'utf8'), '+'.repeat(60) + 'x') // odotti sisempää
+  assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/1/)
+})
+
 test('sisemmät ajot kulkevat ulomman paikalla yksi kerrallaan ja odottavat muistia', async t => {
   const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
   const sisempi = `'${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'; '${SLEEP}' 0.3; printf - >> '${loki}'"`
