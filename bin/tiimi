@@ -183,9 +183,9 @@ unset CDPATH # muuten cd tulostaisi polun
 command -v git >/dev/null || virhe "git puuttuu. Asenna se, esimerkiksi: sudo apt install git"
 if ! syy="$(LC_ALL=C git rev-parse --git-dir 2>&1 >/dev/null)"; then
   case "$syy" in
-    *"not a git repository"*) virhe "tämä hakemisto ei ole git-repo: $PWD
+    *"not a git repository (or any"*) virhe "tämä hakemisto ei ole git-repo: $PWD
 Siirry projektisi kansioon. Jos olet jo siinä, käynnistä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäin." ;;
-    *) virhe "git ei avaa tätä repoa: $syy" ;; # esimerkiksi toisen käyttäjän omistama kansio: git kertoo itse, mitä tehdä
+    *) virhe "git ei avaa tätä repoa: $syy" ;; # toisen käyttäjän omistama kansio tai työpuu, jonka pääkopio on siirretty: git kertoo syyn
   esac
 fi
 # Pääkopio on git worktree listin ensimmäinen rivi, vaikka komento ajettaisiin työpuussa.
@@ -1191,6 +1191,8 @@ kaynnista() {
     shift
   done
   tarvitsee_tmuxin
+  [ -n "$(git rev-list -n1 --all)" ] || virhe "repossa ei ole vielä yhtään committia, joten agentit eivät voi luoda työpuita: $juuri
+Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäin."
   [ "$kuiva" = 1 ] || kaynnistysvuoro
 
   # Käynnissä olevan tiimin ohjelma ei vaihdu: samaan tiimiin ei sekoiteta kahta ohjelmaa.
@@ -1261,6 +1263,10 @@ kaynnista() {
   fi
 
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
+    # Taustalla työskentelevän agentin tuntee vain vanha kokoonpano: sen jälkeen mikään ei enää sulkisi agenttia.
+    local taustalla; taustalla="$(taustatyot | cut -d' ' -f1 | paste -sd' ')"
+    [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
+
     local siirretyt; siirretyt="$(muualla | cut -d' ' -f1 | paste -sd' ')"
     [ -z "$siirretyt" ] || virhe "edellisen tiimin agentteja on yhä toisessa tmux-istunnossa: $siirretyt. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
     # Ruutua ei löydy, mutta agentti on elossa: tmuxiin ei pääse. Uusi kokoonpano kadottaisi agentit, eikä mikään enää sulkisi niitä.

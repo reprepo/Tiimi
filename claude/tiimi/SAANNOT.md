@@ -104,15 +104,20 @@ Erä kootaan ja testataan omassa työpuussaan ja siirretään vasta sitten:
 ```bash
 git worktree add ../<repo>-julkaisu -b julkaisu <päähaara>
 git -C <pääkopio> branch --show-current
-git -C <pääkopio> merge --ff-only --no-overwrite-ignore julkaisu
+git -C <pääkopio> merge --ff-only --no-overwrite-ignore --no-autostash julkaisu
 ```
 
 1. Yhdistä haarat ja aja koko testisarja työpuussa `../<repo>-julkaisu`. Punaista erää ei siirretä.
 2. Jos projektissa ei ole testejä, näytä käyttäjälle, mitä erä muuttaa, ja siirrä se vasta, kun hän hyväksyy juuri sen erän.
    Jos hän ei ole paikalla, vie kysymys päätösjonoon ja pidä erä haarassa `julkaisu`. Testien kanssa lupaa ei kysytä.
 3. Tarkista toisella komennolla, että pääkopiossa on auki päähaara. Jos siinä on muu haara, älä vaihda sitä, vaan kysy käyttäjältä.
+   Tarkista työpuussa myös, lopettaako erä sellaisen tiedoston seurannan, joka on nyt `.gitignore`ssa (esim. `.env`):
+   `git diff --diff-filter=D --name-only <päähaara> julkaisu | git check-ignore --stdin`. Siirto poistaisi listatut tiedostot
+   käyttäjän kansiosta. Älä siirrä erää, vaan pyydä käyttäjää ajamaan ensin `git rm --cached <tiedosto>` ja committaamaan se:
+   silloin tiedosto säilyy. Yhdistä päähaara sitten haaraan `julkaisu`.
 4. Siirrä erä kolmannella komennolla. Älä jätä valintoja pois: ilman niitä git voi korvata käyttäjän tiedoston, joka on
-   `.gitignore`ssa. Kun siirto on valmis, poista työpuu ja haara `julkaisu` ja kerro käyttäjälle, mitkä tiedostot muuttuivat.
+   `.gitignore`ssa, tai sotkea hänen tallentamattomat muutoksensa. Kun siirto on valmis, poista työpuu ja haara
+   `julkaisu` ja kerro käyttäjälle, mitkä tiedostot muuttuivat.
 5. Jos siirto ei onnistu, mikään ei ole muuttunut. Jos päähaara on liikkunut, yhdistä se haaraan `julkaisu`, aja testit uudestaan
    ja yritä uudelleen. Jos git luettelee tiedostoja, käyttäjällä on niissä omia muutoksia: toimi alla olevan kohdan mukaan.
 
