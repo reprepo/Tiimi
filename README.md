@@ -160,6 +160,9 @@ käyttäjän pitää tehdä päivityksen takia jotain itse.
 
 Gemini-roolit tuotetaan Claude-rooleista. Muokkaa kansiota `claude/` ja aja sitten `node tyokalut/gemini-roolit.mjs`.
 
+Agenttilistan lisäosa käyttää kopiota tiedostosta `yhteinen/esitys.mjs`. Muokkaa alkuperäistä ja aja sitten
+`node tyokalut/lisaosan-esitys.mjs`.
+
 ## Lisenssi
 
 [MIT](LICENSE). Saat käyttää, muokata ja jakaa tätä vapaasti, myös muokattuna, kunhan alkuperäisen tekijän (reprepo)
