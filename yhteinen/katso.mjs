@@ -78,14 +78,18 @@ function piirra() {
   kirjoita(`\x1b[H${ulos.map(r => `\x1b[K${r}`).join('\r\n')}`)
 }
 
+function lueSisalto(r) { // lukuvirhe ei saa sulkea näkymää: edellinen sisältö jää näkyviin
+  try { sisalto = lue(r.sid, r.ali) } catch (v) { sisalto ??= { raportit: [], vaiheet: [] }; n.ilmoitus = `Lokia ei voitu lukea: ${v.message}` }
+}
+
 function paivita() {
-  t = tila(tilakansio, repo, istunto)
+  try { t = tila(tilakansio, repo, istunto) } catch (v) { n.ilmoitus = `Tilaa ei voitu lukea: ${v.message}`; return piirra() }
   const uudet = tapahtumat(t, 'sinua').filter(x => !nahty.has(x.avain))
   for (const x of uudet) nahty.add(x.avain)
   if (uudet.length) { n.ilmoitus = `${uudet.length > 1 ? `(${uudet.length}) ` : ''}${uudet.at(-1).teksti}`; kirjoita('\x07') }
   if (n.avoinna) {
     const luettava = sisalto.raportit[n.raportti]?.id, pohjalla = n.valilehti === 'vaiheet'
-    sisalto = lue(n.avoinna.sid, n.avoinna.ali)
+    lueSisalto(n.avoinna)
     n.raportti = Math.max(0, sisalto.raportit.findIndex(r => r.id === luettava)) // uusi raportti ei vaihda luettavaa
     if (pohjalla && n.seuraa) n.vieritys = Infinity
   }
@@ -115,7 +119,7 @@ function nappain(merkki, k = {}) {
     if (k.name === 'escape') return lopeta()
     if (k.name === 'return' && kaikki[i]) {
       if (!kaikki[i].sid) n.ilmoitus = 'Istunto ei ole vielä käynnistynyt'
-      else { n.avoinna = kaikki[i]; n.raportti = 0; n.vieritys = 0; sisalto = lue(kaikki[i].sid, kaikki[i].ali); n.valilehti = sisalto.raportit.length ? 'raportit' : 'vaiheet'; n.seuraa = true; if (n.valilehti === 'vaiheet') n.vieritys = Infinity }
+      else { n.avoinna = kaikki[i]; n.raportti = 0; n.vieritys = 0; sisalto = null; lueSisalto(kaikki[i]); n.valilehti = sisalto.raportit.length ? 'raportit' : 'vaiheet'; n.seuraa = true; if (n.valilehti === 'vaiheet') n.vieritys = Infinity }
     }
   } else {
     if (askel) { n.vieritys += askel; n.seuraa = false }
@@ -131,5 +135,6 @@ function nappain(merkki, k = {}) {
 readline.emitKeypressEvents(process.stdin, { escapeCodeTimeout: 50 })
 process.stdin.on('keypress', nappain)
 process.stdout.on('resize', piirra)
-for (const s of ['SIGTERM', 'SIGHUP']) process.on(s, lopeta)
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, lopeta)
+process.on('uncaughtException', v => { suljeNaytto(); console.error(v); process.exit(1) }) // terminaali ei saa jäädä sekaisin
 avaaNaytto(); kaynnista()
