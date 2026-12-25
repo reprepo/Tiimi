@@ -286,9 +286,9 @@ export function tila(tilakansio, repo, tmuxIstunto) {
   for (const rivi of lueTeksti(join(tilakansio, 'kokoonpano.tsv')).split('\n')) {
     const [nimi, tunniste] = rivi.split('\t')
     if (!nimi || !tunniste) continue
-    const nahtyProsessi = vanha.prosessit?.[nimi]?.[tunniste]
-    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi = nahtyProsessi } = lahde(nimi, tunniste, vanha.vaihtuneet?.[nimi]?.[tunniste], nahtyProsessi)
-    if (prosessi) uusi.prosessit[nimi] = { [tunniste]: prosessi }
+    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi } = lahde(nimi, tunniste, vanha.vaihtuneet?.[nimi]?.[tunniste], vanha.prosessit?.[nimi]?.[tunniste])
+    const nahtyProsessi = prosessi ?? vanha.prosessit?.[nimi]?.[tunniste]
+    if (nahtyProsessi) uusi.prosessit[nimi] = { [tunniste]: nahtyProsessi }
     if (!onGemini && sid !== tunniste) uusi.vaihtuneet[nimi] = { [tunniste]: sid }
     const ikkuna = ikkunat.has(nimi)
     if (kaynnissa || (vanha.nahty?.[nimi] === tunniste && ikkuna)) uusi.nahty[nimi] = tunniste
