@@ -43,3 +43,12 @@ for (const [v, kuvaus] of julkaisut()) test(`päivitys julkaisusta ${v} (${kuvau
   y.ok('lopeta', 'lisays-1', '--kylla', { env }); assert.equal(ruudut().length, 2); y.ok('lopeta', '--kylla', { env }); assert.deepEqual(ruudut(), [])
   y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-2']); if (!omalla) assert.deepEqual(ruudut(), []) // suljettu tiimi jatkaa omalla palvelimellaan
 })
+
+test('päivitys paljaassa repossa: git-hakemistoon käynnistetty vanha tiimi löytyy, ja jatko avaa sen päähaaran työpuuhun', { skip: puuttuu('538e372') }, async t => {
+  const y = ymparisto(t), vanha = join(y.juuri, 'vanha'), paljas = join(y.juuri, 'p.git'), paa = join(y.juuri, 'paa'); mkdirSync(vanha); execFileSync('tar', ['-x', '-C', vanha], { input: execFileSync('git', ['archive', '538e372'], { cwd: REPO, maxBuffer: 1e8 }) })
+  y.git('clone', '-q', '--bare', y.repo, paljas); y.git('-C', paljas, 'worktree', 'add', '-q', paa, 'main'); const cwd = paa, paikat = () => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{window_name}|#{pane_current_path}'))
+  const r = spawnSync(join(vanha, 'bin/tiimi'), ['--ei-liity', '--ei-jahtia', '1'], { cwd, env: { ...y.env, TIIMI_OSAT: join(vanha, 'yhteinen') }, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr)
+  await odota(() => y.kutsut().length === 2, 'vanha tiimi'); const alussa = paikat(); assert.equal(alussa[0], `tiimi-p-git|katselmus|${paljas}`)
+  await odota(() => JSON.parse(y.ok('agentit', '--json', { cwd })).agentit.every(a => a.tila === 'odottaa'), 'agentit näkyvät'); assert.match(y.ok('jatka', '--ei-liity', { cwd }), /katselmus on käynnissä[^]*lisays-1 on käynnissä/); assert.deepEqual(paikat(), alussa)
+  y.ok('lopeta', '--kylla', { cwd }); assert.deepEqual(paikat(), []); y.ok('jatka', '--ei-liity', { cwd }); assert.deepEqual(paikat(), alussa.map(x => x.replace(paljas, paa)))
+})

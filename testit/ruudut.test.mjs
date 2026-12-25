@@ -235,3 +235,10 @@ test('jaettu ikkuna: jatka ei sulje työssä olevaa agenttia eikä käyttäjän 
   await odota(() => y.agentit()['lisays-1'] === 'kaatunut', 'agentti päättyy')
   const oma = ruudut()[1]; assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 jatkaa keskustelua/); await y.kaikkiElossa(); assert.equal(ruudut()[1], oma)
 })
+
+test('testin siivous odottaa ruutujen ohjelmia, jotka kirjoittavat kotiin vielä palvelimen sulkeuduttua', async t => {
+  const y = ymparisto(t), skripti = join(y.juuri, 'hidas'); let pid
+  t.after(() => { assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }); assert.equal(existsSync(y.juuri), false) }) // ajetaan siivouksen jälkeen
+  writeFileSync(skripti, `trap 'for i in $(seq 3000); do : > "$HOME/t$i"; done; exit' HUP\ntouch "$HOME/valmis"; while :; do '${SLEEP}' 0.05; done\n`)
+  y.kayttajanTmux('new-session', '-d', '-s', 'oma', 'bash', skripti); await odota(() => existsSync(join(y.koti, 'valmis')), 'ohjelma alkoi'); pid = +y.kayttajanTmux('list-panes', '-a', '-F', '#{pane_pid}')
+})
