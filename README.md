@@ -50,7 +50,7 @@ Avaa projektisi kansio (sen pitää olla git-repo), käynnistä `claude` tai `ag
 | `/tiimi jatka` | palauttaa istunnot, jos kone tai istunto kaatui |
 | `/tiimi raportti` | kokoaa yhden raportin koko tiimin työstä |
 | `/tiimi päätökset` | kysyy sinulta valinnat, jotka agentit jättivät odottamaan |
-| `/tiimi siivoa` | poistaa valmiit työpuut luvallasi |
+| `/tiimi siivoa` | poistaa valmiit työpuut luvallasi ja näyttää ensin, mitä gitin ohittamia tiedostoja niissä on |
 | `/tiimi lopeta` | sulkee tiimin; keskeneräinen työ jää talteen |
 | `/tiimi lopeta bugijahti` | sulkee yhden agentin, eikä `/tiimi jatka` palauta sitä |
 | `/agentit` | avaa ja tiivistää agenttilistan (vain Claude Code) |
