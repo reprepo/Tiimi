@@ -11,7 +11,7 @@ tar czf "$T/paketti.tar.gz" -C "$T/paketti" Tiimi-main
 # koti <nimi>: tyhjä koti ja claude-jäljitelmä, joka kirjaa kutsut. Koneen omat claude ja agy eivät näy polussa.
 koti() {
   local k="$T/$1" o; mkdir -p "$k/.local/bin" "$k/ohjelmat"
-  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free pkill sha256sum mktemp mkdir mv cp rm rmdir dirname basename readlink uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
+  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rm rmdir dirname basename readlink uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
   printf '#!/bin/bash\n[ "$1" = --version ] && { echo "2.1.358 (Claude Code)"; exit; }\necho "$*" >> "%s/claude.loki"\n' "$k" > "$k/.local/bin/claude"; chmod +x "$k/.local/bin/claude"
   echo "$k"
 }
@@ -48,8 +48,6 @@ testi_puuttuvat() {
   printf '#!/bin/bash\nexec "$@"\n' > "$k/ohjelmat/sudo"; chmod +x "$k/ohjelmat/"{apt-get,sudo}
   u="$(aja "$k")"; ok "puuttuva ohjelma: ilman lupaa vain komento" 'grep -q "install -y tmux" <<<"$u" && [ ! -e $k/apt.loki ] && [ ! -e $k/.local/bin/tiimi ]' || { echo "$u"; return 1; }
   u="$(aja "$k" --kylla)"; ok "puuttuva ohjelma: luvan kanssa asennetaan" 'grep -qx "install -y tmux" $k/apt.loki && [ -x $k/.local/bin/tiimi ]' || { echo "$u"; return 1; }
-  rm "$k/ohjelmat/pkill"; u="$(aja "$k")"; ok "puuttuva pkill: ehdotetaan pakettia procps" 'grep -q "install -y procps" <<<"$u"' || { echo "$u"; return 1; }
-  ln -s "$(command -v pkill)" "$k/ohjelmat/pkill"
   rm "$k/ohjelmat/flock"; u="$(aja "$k")"; ok "puuttuva flock: ehdotetaan pakettia util-linux" 'grep -q "install -y util-linux" <<<"$u"' || { echo "$u"; return 1; }
 }
 testi_gemini() {
@@ -103,6 +101,16 @@ testi_erikoiset() {
   ok "varmuuskopio ei korvaa edellistä" '[ "$(cat $k/.local/share/tiimi/varmuuskopiot/20260101-*/.claude/skills/katselmus/SKILL.md | sort | paste -sd,)" = eka,toka ]' || return 1
   k="$(koti kansio)"; mkdir -p "$k/.claude/tiimi/SAANNOT.md"; u="$(aja "$k")"
   ok "kansio tiedoston paikalla: syy kerrotaan eikä mitään asenneta" 'grep -q "paikalla on kansio: $k/.claude/tiimi/SAANNOT.md" <<<"$u" && [ ! -e $k/.local/share/tiimi/agentit.mjs ]' || { echo "$u"; return 1; }
+  k="$(koti kansio2)"; aja "$k" >/dev/null; rm "$k/.claude/tiimi/SAANNOT.md"; mkdir -p "$k/.claude/tiimi/SAANNOT.md/oma"; u="$(aja "$k" --poista --kylla)"
+  ok "poisto jättää tiedoston paikalle tehdyn kansion ja poistaa muut" '[ -d $k/.claude/tiimi/SAANNOT.md/oma ] && [ ! -e $k/.local/bin/tiimi ] && [ ! -e $k/.local/share/tiimi ]' || { echo "$u"; return 1; }
+  k="$(koti tiedosto)"; mkdir -p "$k/.claude/skills"; echo oma > "$k/.claude/skills/tiimi"; u="$(aja "$k")"
+  ok "tiedosto kansion paikalla: syy kerrotaan eikä mitään asenneta" 'grep -q "paikalla on tiedosto: $k/.claude/skills/tiimi" <<<"$u" && [ ! -e $k/.local/share/tiimi/agentit.mjs ]' || { echo "$u"; return 1; }
+}
+testi_pitka_luettelo() { # keskeytyneet asennukset kasvattavat luetteloa
+  local k r; k="$(koti pitka)"; r="$k/.gemini/config/skills/tiimi/SKILL.md"
+  printf '#!/bin/bash\n' > "$k/ohjelmat/agy"; chmod +x "$k/ohjelmat/agy"; aja "$k" >/dev/null; [ -f "$r" ] || { echo "VIKA  Gemini-rooleja ei asennettu"; return 1; }
+  printf '%064d  /ei-ole/%0100000d\n' 0 0 >> "$k/.local/share/tiimi/asennetut.sha256"; rm "$k/ohjelmat/agy"; aja "$k" >/dev/null
+  ok "Gemini-roolit säilyvät päivityksessä, vaikka luettelo on pitkä eikä agy ole polussa" '[ -f $r ]'
 }
 testi_keskeytynyt() {
   local k mv; k="$(koti keskeytynyt)"; mv="$(readlink "$k/ohjelmat/mv")"; rm "$k/ohjelmat/mv"
@@ -113,6 +121,6 @@ testi_keskeytynyt() {
   ok "keskeytyneen asennuksen voi poistaa" '[ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude/skills ]' || { find "$k/.claude" "$k/.local"; return 1; }
 }
 
-pidit=(); for t in uusi muokattu puuttuvat gemini vanha_versio katkennut paivita klooni erikoiset keskeytynyt; do "testi_$t" & pidit+=($!); done
+pidit=(); for t in uusi muokattu puuttuvat gemini vanha_versio katkennut paivita klooni erikoiset pitka_luettelo keskeytynyt; do "testi_$t" & pidit+=($!); done
 viat=0; for p in "${pidit[@]}"; do wait "$p" || viat=$((viat + 1)); done
 [ "$viat" = 0 ] && echo "Kaikki läpi." || { echo "Epäonnistuneita ryhmiä: $viat"; exit 1; }
