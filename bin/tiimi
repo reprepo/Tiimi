@@ -789,6 +789,14 @@ gemini_uudestaan() { # tunniste säilyy, mutta istunto näkyy käynnistyvänä e
 # Oletusluvilla komennot ajetaan hiekkalaatikossa, josta ei pääse työpuihin, tmuxiin eikä verkkoon.
 gemini_luvat_riittavat() { [ "${1:-oletus}" = always-proceed ] || [ "$(node "$OSAT/tilarivi.mjs" --luvat)" = always-proceed ]; }
 
+# merkitse_aiemmaksi <lukkokansio> <istunto>: saman nimen uusi istunto ei saa pitää edellisen lukkoa omanaan, koska edellisen merge
+# voi olla kesken. Lukko jää voimaan ja vanhenee ajallaan. Ajetaan lukittuna.
+merkitse_aiemmaksi() {
+  if [ "$(haltija "$1")" != "$2" ]; then return 0; fi
+  printf '%s\n' "$2 (aiempi istunto)" > "$1/kuka"
+  echo "Huom: $(basename "$1")-lukko jäi aiemmalle istunnolle. Kun mitään ei ole kesken: tiimi $(basename "$1") vapauta \"$2 (aiempi istunto)\""
+}
+
 # kirjaa_kokoonpano <ikkuna> [<rivi>]: korvaa ikkunan rivin tai poistaa sen; ajetaan lukittuna
 kirjaa_kokoonpano() {
   { grep -v "^$1"$'\t' "$kokoonpano" 2>/dev/null || true; if [ -n "${2:-}" ]; then printf '%s\n' "$2"; fi; } > "$kokoonpano.uusi"
@@ -898,6 +906,8 @@ kaynnista() {
     tunniste="$(uusi_tunniste)"
     ajo="$(komentorivi "$nimi" "$tunniste" "$kehote" "$lupatila" 0)"
     if [ "$kuiva" = 1 ]; then echo "[$nimi] (cd $juuri && $ajo)"; continue; fi
+    lukittuna vuoro merkitse_aiemmaksi "$vuorolukko" "$repo: $nimi"
+    lukittuna selain merkitse_aiemmaksi "$selainlukko" "$repo: $nimi"
     lukittuna kokoonpano kirjaa_kokoonpano "$nimi" "$(printf '%s\t%s\t%s\t%s' "$nimi" "$tunniste" "$lupatila" "$kehote")"
     [ "$valittu" = claude ] || gemini_alusta "$nimi"
     echo "  $nimi käynnistyy."

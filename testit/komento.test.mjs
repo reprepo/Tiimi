@@ -387,6 +387,19 @@ test('lopeta <ikkuna> päättää sen katselun eikä vaihda katselijaa toiseen a
   assert.equal(r.koodi, 0); assert.match(r.ulos, /lisays-1 suljettiin\./); assert.deepEqual(katselut(), ['1 katselmus']) // muut katselut jatkuvat
 })
 
+test('uusi samanniminen istunto ei peri edellisen lukkoja, mutta jatkettu pitää omansa', async t => {
+  const y = ymparisto(t), nimi = 'Koe repo.v1: lisays-1'; await y.kaynnista('1')
+  y.ok('vuoro', 'ota', nimi); y.ok('selain', 'ota', nimi)
+  await y.sulje('lisays-1'); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); y.ok('vuoro', 'ota', nimi) // sama istunto jatkuu
+  y.ok('lopeta', 'lisays-1', '--kylla')
+  const ulos = await y.kaynnista('--lisays', 'Uusi'); assert.deepEqual(y.kokoonpano().map(k => k[0]), ['katselmus', 'bugijahti', 'lisays-1'])
+  for (const lukko of ['vuoro', 'selain']) {
+    assert.match(ulos, new RegExp(`Huom: ${lukko}-lukko jäi aiemmalle istunnolle`))
+    for (const teko of ['ota', 'vapauta']) assert.equal(y.aja(lukko, teko, nimi).koodi, 1, `${lukko} ${teko}`)
+    y.ok(lukko, 'vapauta', `${nimi} (aiempi istunto)`); y.ok(lukko, 'ota', nimi)
+  }
+})
+
 test('lopeta kysyy ensin ja sulkee myös katselut', async t => {
   const y = ymparisto(t); assert.match(y.ok('lopeta'), /ei ole käynnissä/)
   await y.kaynnista('--ei-jahtia', '0'); y.tmux('new-session', '-d', '-s', `${y.istunto}-katselu-1`, '-t', `=${y.istunto}`)
