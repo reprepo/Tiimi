@@ -24,8 +24,10 @@ test('lopeta pysäyttää myös taustalle siirtyneen agentin, ja jatka avaa sen 
   assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä[^]*lisays-1 on käynnissä[^]*lisays-2 on käynnissä/)
   assert.doesNotMatch(y.ok('lopeta', 'lisays-2', '--kylla'), /Huom/); await odota(() => !elossa('uusi-2'), 'lisays-2 pysähtyy'); assert.deepEqual([elossa('uusi-1'), elossa('uusi-k')], [true, true])
   y.tmux('kill-pane', '-t', `=${y.istunto}:=katselmus`); assert.equal(y.agentit().katselmus, 'toissa', 'agentti työskentelee ilman ruutua')
-  assert.match(y.aja('avaa', 'katselmus').virhe, /katselmus työskentelee taustalla ilman ruutua\. Palauta se: tiimi jatka/)
+  assert.match(y.aja('avaa', 'katselmus').virhe, /katselmus työskentelee taustalla ilman ruutua: claude attach ty-uusi-k/)
   const kutsuja = y.kutsut().length; assert.match(y.ok('--ei-liity', '--katselmus', 'uusi tehtävä'), /katselmus työskentelee taustalla/); assert.equal(y.kutsut().length, kutsuja)
+  const jatko = y.ok('jatka', '--ei-liity'); assert.match(jatko, /katselmus työskentelee taustalla[^]*claude attach ty-uusi-k[^]*claude stop ty-uusi-k/); assert.doesNotMatch(jatko, /katselmus jatkaa/); assert.ok(jatko.split('\n').every(r => r.length <= 80))
+  await nuku(300); assert.equal(y.kutsut().length, kutsuja, 'claude --resume ei avaisi käynnissä olevaa taustaistuntoa'); assert.ok(elossa('uusi-k'))
   const ulos = y.ok('lopeta', '--kylla'); assert.match(ulos, /lisays-1 \(taustalla\)/); assert.doesNotMatch(ulos, /Huom/); await odota(() => !elossa('uusi-1') && !elossa('uusi-k'), 'muut pysähtyvät')
   const ennen = y.kutsut().length; y.ok('jatka', '--ei-liity'); await odota(() => y.kutsut().length === ennen + 2, 'palautus')
   assert.deepEqual(y.kutsut().slice(ennen).map(k => k.slice(0, 2)).sort(), [['--resume', 'uusi-1'], ['--resume', 'uusi-k']])
@@ -68,7 +70,9 @@ for (const luettu of [true, false]) test(`/background <tehtävä> päättää ru
   y.tmux('send-keys', '-t', `=${y.istunto}:=katselmus`, '/background agbg', 'Enter'); const tiedosto = join(y.koti, 'tausta-ty-agbg')
   await odota(() => existsSync(tiedosto), 'siirto'); await nuku(300); const pid = Number(readFileSync(tiedosto, 'utf8')); t.after(() => { try { process.kill(pid) } catch { /* jo päättynyt */ } })
   await odota(() => existsSync(join(y.repo, '.git/tiimi/paattyi-katselmus')), 'ruudun Claude päättyy'); await odota(() => y.agentit().katselmus === 'toissa', 'taustatyö näkyy')
-  y.ok('jatka', '--ei-liity'); await odota(() => y.kutsut().length === 3, 'palautus'); assert.deepEqual(y.kutsut()[2].slice(0, 2), ['--resume', 'agbg'], 'ruutuun avataan taustaistunto itse, ei vanhaa keskustelua')
+  if (!luettu) writeFileSync(join(y.koti, '.claude/projects/p/agbg.jsonl'), '{"type":"derived-from"}\n') // taustalla ei ole vielä vastausta
+  const jatko = y.ok('jatka', '--ei-liity'); assert.match(jatko, /katselmus työskentelee taustalla[^]*claude attach ty-agbg/); assert.match(jatko, /Käynnistetty uudelleen 0 istuntoa/)
+  await nuku(300); assert.equal(y.kutsut().length, 2, 'jatka ei avaa taustaistuntoa eikä vanhaa keskustelua sen rinnalle'); process.kill(pid, 0); assert.equal(y.agentit().katselmus, 'toissa')
   assert.doesNotMatch(y.ok('lopeta', '--kylla'), /Huom/); await odota(() => { try { process.kill(pid, 0); return false } catch { return true } }, 'taustatyö pysähtyy')
 })
 
