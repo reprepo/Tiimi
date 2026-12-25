@@ -1,7 +1,7 @@
 ---
 name: tiimi
 description: "Käynnistää ja johtaa koko agenttitiimiä yhdellä komennolla: kysyy aloituskysymykset kerralla, avaa roolit (katselmus, bugijahti, lisäykset, testaaja, siistijä, dokumentoija, suorituskykyvahti, designer) omiksi Claude-istunnoikseen, valvoo muistia, kokoaa raportit ja kysyy päätösjonon. Alikomennot: jatka, raportti, päätökset, siivoa, lopeta. Käytä, kun käyttäjä kirjoittaa /tiimi tai pyytää käynnistämään koko tiimin, jatkamaan sitä, raporttia tiimin työstä tai tiimin siivousta."
-argument-hint: "[jatka | raportti | päätökset | siivoa | lopeta | lisäysten aiheet ja muu ohje]"
+argument-hint: "[jatka | raportti | päätökset | siivoa | lopeta [agentti] | lisäysten aiheet ja muu ohje]"
 ---
 
 # Tiimin johtaja
@@ -216,3 +216,15 @@ Kokoa yksi raportti koko tiimin työstä käynnistyksestä (tai edellisestä rap
 Vain käyttäjän pyynnöstä. Pyydä istuntoja viemään kesken oleva työ turvalliseen kohtaan (commit omaan
 haaraan, merge-vuoro vapaaksi), kokoa raportti ja aja sitten `tiimi lopeta --kylla`. Työpuut jäävät, ja
 `/tiimi jatka` palauttaa istunnot.
+
+### Yksi agentti: `lopeta <ikkuna>`
+
+Kun käyttäjä haluaa sulkea yhden agentin, muu tiimi jatkaa:
+
+1. Pyydä istuntoa committaamaan kesken oleva työ omaan haaraansa, luovuttamaan valmiit haarat ja vapauttamaan merge-vuoro ja
+   selain. Odota vastaus. Jos istunto on kaatunut tai ei vastaa, katso itse sen työpuut (`git worktree list`).
+2. Aja `tiimi lopeta <ikkuna> --kylla`. Ikkunan nimi näkyy komennolla `tiimi tila`. Komento poistaa istunnon kokoonpanosta:
+   `tiimi jatka` ei palauta sitä, eikä agenttilista ilmoita sitä kaatuneeksi. Jos komento kertoo, että istunnolle jäi
+   merge-vuoro tai selaimen lukko, tarkista ensin, jäikö merge kesken, ja vapauta lukko komennon antamalla ohjeella.
+3. Kerro käyttäjälle, mitkä työpuut ja haarat jäivät ja mitä niissä on kesken. Saman roolin saa takaisin uutena istuntona:
+   `tiimi --ei-liity --rooli <nimi>="..."` (katselmus `--katselmus`, bugijahti `--jahti`, lisäys `--lisays`).

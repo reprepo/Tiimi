@@ -37,6 +37,18 @@ test('Markdown: merkinnät pois, taulukko linjassa ja luettelon jatkorivi sisenn
     'Kierros 1', 'Tiedosto │ Tila', '─────────┼─────', 'a.ts     │ ✅', '• yksi kaksi kolme', '  neljä', '  a | b'])
 })
 
+test('taulukon viivarivit: puuttuvat arvot näkyvät, eivätkä peräkkäiset viivat kaada näkymää', () => {
+  assert.deepEqual(ilmanVareja(markdown('| Testi | Ennen |\n|---|---|\n| - | - |', 40)), ['Testi │ Ennen', '──────┼──────', '-     │ -'])
+  assert.deepEqual(ilmanVareja(markdown('|---|---|\n|---|---|', 40)), ['--- │ ---', '────┼────'])
+})
+
+test('rivitys ei hukkaa leveitä merkkejä', () => {
+  const ilmanValeja = t => t.replace(/\s/g, '')
+  for (const teksti of ['✅ a ✅ testit läpi ja kaikki kunnossa '.repeat(4), '日本語'.repeat(40), '⚠️ sana '.repeat(30)]) for (const leveys of [80, 40, 1]) {
+    for (const rivit of [markdown(teksti, leveys), kappale(teksti, leveys)]) assert.equal(ilmanValeja(ilmanVareja(rivit).join('')), ilmanValeja(teksti))
+  }
+})
+
 test('mikään rivi ei ylitä leveyttä', () => {
   const pitka = '✅ testit läpi ja kaikki kunnossa '.repeat(5) + 'x'.repeat(100)
   for (const leveys of [80, 40, 16]) for (const r of ilmanVareja([...markdown(`${pitka}\n| ✅ Tila | Kuvaus |\n|---|---|\n| ei | ${pitka} |\n- **${pitka}**`, leveys), ...kappale(pitka, leveys, 7)])) assert.ok(sarakkeita(r) <= leveys, `${leveys}: ${r}`)
