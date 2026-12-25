@@ -79,12 +79,13 @@ Johtajan istunnossa syöttörivin yläpuolella on rivi, josta näet tiimin tilan
 aliagentit:
 
 ```
-Tiimi lisays-2 odottaa sinua · 2 töissä · 1 odottaa · 1 aliagentti  [ Piilota ]
-! lisays-2           odottaa sinua: lupapyyntö  2 min   muokkasi tiedostoa kauppa.ts
-● katselmus          töissä         nyt     Vertaa kahta korjausta
-● bugijahti          töissä         1 min   käynnisti aliagentin: Verkkopelin metsästys
-  └ ● Verkkopelin metsästys  töissä nyt · ajaa testiä
-○ dokumentoija       odottaa        8 min   Dokumentit ovat ajan tasalla
+Tiimi lisays-2 odottaa sinua · 1 päätös sinulle · 2 töissä · 1 odottaa · 1 aliagentti  [ Piilota ]
+? Vastaa komennolla /tiimi päätökset: Pitäisikö ostoskorin tyhjentyä uloskirjautuessa?
+! lisays-2      odottaa sinua: lupapyyntö  2 min   muokkasi tiedostoa kauppa.ts
+● katselmus     töissä                     nyt     Vertaa kahta korjausta
+● bugijahti     töissä                     1 min   käynnisti aliagentin: Verkkopelin metsästys
+  └ ● Verkkopelin metsästys töissä nyt · ajaa testiä
+○ dokumentoija  odottaa                    8 min   Dokumentit ovat ajan tasalla
 ```
 
 | Näppäin | Mitä tapahtuu |

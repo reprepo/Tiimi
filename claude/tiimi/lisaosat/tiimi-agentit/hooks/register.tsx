@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agentti, Loki, Nakyma, Tiimi, Valinta } from '../types'
-import { MERKKI, NIMI, VARI, ika, jarjesta, lyhenna, tapahtumat, yhteenveto } from './tila'
+import { MERKKI, NIMI, VARI, ika, jarjesta, kello, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
 
 const PANEELI = 'tiimi-agentti'
 const VALI_MS = 5000
@@ -18,7 +18,6 @@ const nakyma = atom({ plugin: 'tiimi-agentit', key: 'nakyma' } as const, TYHJA)
 
 const virheteksti = (v: unknown) => (v instanceof Error ? v.message : String(v))
 const avainOf = (v: Valinta) => (v.ali ? `${v.sid}/${v.ali}` : v.sid)
-const kello = (aika: number) => new Date(aika).toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' })
 
 let juuri: string | null = null // projektin pääkopio, kun tämä istunto on johtaja
 let hakemisto = ''
@@ -156,32 +155,33 @@ export const register: Register = on => {
     const rivi = (avain: string, valinta: Valinta, vari: 'success' | 'warning' | 'error' | undefined, alku: string, loppu: string) => (
       <Button key={avain} plain onPress={() => avaaNakyma($, valinta)}>
         <Text color={vari}>{alku}</Text>
-        <Text dimColor>{lyhenna(loppu, Math.max(0, leveys - [...alku].length - 1))}</Text>
+        <Text dimColor>{lyhenna(loppu, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
       </Button>
     )
+    const s = sarakkeet(t.agentit)
     const agentinRivit = (a: Agentti) => {
-      const tila = a.syy ? `${NIMI[a.tila]}: ${a.syy}` : NIMI[a.tila]
       const uusi = uusia.includes(a.sid) ? 'uusi raportti · ' : ''
       return [
         rivi(a.nimi, { nimi: a.nimi, sid: a.sid, ali: null, kuvaus: a.nimi }, VARI[a.tila],
-          `${MERKKI[a.tila]} ${a.nimi.padEnd(18)} ${tila.padEnd(14)} `, `${ika(t.aika, a.toimintaAika).padEnd(7)} ${uusi}${a.toiminta}`),
+          `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${lyhenna(tilanNimi(a), s.tila).padEnd(s.tila)}  `, `${ika(t.aika, a.toimintaAika).padEnd(6)}  ${uusi}${toiminta(a)}`),
         ...a.alit.map(x => rivi(`${a.nimi}/${x.id}`, { nimi: a.nimi, sid: a.sid, ali: x.id, kuvaus: x.kuvaus }, VARI[x.tila],
-          `${'  '.repeat(x.syvyys)}└ ${MERKKI[x.tila]} ${lyhenna(x.kuvaus, 44)} `,
+          `${'  '.repeat(x.syvyys)}└ ${MERKKI[x.tila]} ${lyhenna(x.kuvaus, Math.max(20, Math.floor(leveys * 0.45)))} `,
           `${NIMI[x.tila]} ${ika(t.aika, x.aika)} · ${uusia.includes(`${a.sid}/${x.id}`) ? 'uusi raportti · ' : ''}${x.tila === 'toissa' ? x.toiminta : x.raportti?.otsikko ?? ''}`)),
       ]
     }
     return (
       <Box flexDirection="column">
         <Box gap={1}>
-          <Text bold>Tiimi</Text>
+          <Box flexShrink={0}><Text bold>Tiimi</Text></Box>
           <Text wrap="truncate-end">
-            {yhteenveto(t, uusia.length).map((o, i) => (
+            {yhteenveto(t, uusia.length, leveys - 40).map((o, i) => (
               <Text color={o.huomio ? 'warning' : undefined} dimColor={!o.huomio}>{i ? ' · ' : ''}{o.teksti}</Text>
             ))}
           </Text>
           <Button key="nayta" autoFocus label={isAuki ? 'Piilota' : 'Näytä agentit'} onPress={() => update($, auki, a => !a)} />
-          {!e.props.isFocused && <Text dimColor>ctrl+x tab</Text>}
+          {!e.props.isFocused && <Box flexShrink={0}><Text dimColor>ctrl+x tab</Text></Box>}
         </Box>
+        {isAuki && t.paatokset[0] && <Text color="warning">{lyhenna(`? Vastaa komennolla /tiimi päätökset: ${t.paatokset[0].kysymys}`, leveys - 1)}</Text>}
         {isAuki && jarjesta(t.agentit).flatMap(agentinRivit)}
       </Box>
     )
@@ -227,13 +227,13 @@ export const register: Register = on => {
         {n.loki && n.valilehti === 'raportit' && !r && <Text dimColor>Ei vielä raportteja. Työvaiheet näkyvät painikkeesta t.</Text>}
         {n.loki && n.valilehti === 'raportit' && r && (
           <Box flexDirection="column">
-            <Text dimColor>{`${i + 1}/${raportit.length} · ${kello(r.aika)} · ${r.laji === 'viesti' ? `viesti → ${r.kenelle}` : 'raportti'}`}</Text>
+            <Text dimColor>{`${i + 1}/${raportit.length} · ${kello(r.aika, t?.aika)} · ${r.laji === 'viesti' ? `viesti → ${r.kenelle}` : 'raportti'}`}</Text>
             <Markdown key={`r-${r.id}`} text={r.teksti} />
           </Box>
         )}
         {n.loki && n.valilehti === 'vaiheet' && [...n.loki.vaiheet].reverse().map(x => (
           <Text dimColor={x.laji === 'teko' || x.laji === 'tapahtuma'}>
-            {`${kello(x.aika)}  ${x.laji === 'puhe' ? '“' : x.laji === 'teko' ? '· ' : ''}${x.teksti}${x.laji === 'puhe' ? '”' : ''}`}
+            {`${kello(x.aika, t?.aika)}  ${x.laji === 'puhe' ? '“' : x.laji === 'teko' ? '· ' : ''}${x.teksti}${x.laji === 'puhe' ? '”' : ''}`}
           </Text>
         ))}
       </Box>

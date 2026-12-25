@@ -12,9 +12,18 @@ export const VARI: Partial<Record<AgentinTila, 'success' | 'warning' | 'error'>>
   toissa: 'success', tarvitsee: 'warning', kaatunut: 'error', keskeytynyt: 'error',
 }
 
+// Leveys terminaalin sarakkeina kuten tiedostossa yhteinen/esitys.mjs: emoji ja itämaiset merkit vievät kaksi.
+const LEVEA = /\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\u{20000}-\u{3fffd}]/u
+const merkinLeveys = (m: string) => (m < '\u0300' ? 1 : /^[\p{Mn}\p{Me}\u200d]/u.test(m) && m !== '\ufe0f' ? 0 : LEVEA.test(m) ? 2 : 1)
+export const sarakkeita = (teksti: string) => [...teksti].reduce((n, m) => n + merkinLeveys(m), 0)
 export const lyhenna = (teksti: string, leveys: number) => {
-  const merkit = [...teksti]
-  return merkit.length <= leveys ? teksti : `${merkit.slice(0, Math.max(0, leveys - 1)).join('')}…`
+  if (sarakkeita(teksti) <= leveys) return teksti
+  let ulos = '', tilaa = leveys - 1
+  for (const m of teksti) {
+    if ((tilaa -= merkinLeveys(m)) < 0) break
+    ulos += m
+  }
+  return leveys > 0 ? `${ulos}…` : ''
 }
 
 export const ika = (nyt: number, aika: number) => {
@@ -29,23 +38,45 @@ export const jarjesta = (agentit: readonly Agentti[]) => {
   return [...agentit].sort((a, b) => arvo(a) - arvo(b))
 }
 
-/** Tiivis rivi osina; huomio-osat korostetaan. */
-export const yhteenveto = (t: Tiimi, uusia: number): { teksti: string; huomio: boolean }[] => {
-  const osat: { teksti: string; huomio: boolean }[] = []
-  const maara = (tila: AgentinTila) => t.agentit.filter(a => a.tila === tila)
-  const tarvitsee = maara('tarvitsee'), kaatuneet = maara('kaatunut')
-  if (tarvitsee.length) osat.push({ teksti: tarvitsee.length > 2 ? `${tarvitsee.length} odottaa sinua` : `${tarvitsee.map(a => a.nimi).join(' ja ')} odottaa sinua`, huomio: true })
-  if (kaatuneet.length) osat.push({ teksti: kaatuneet.length > 2 ? `${kaatuneet.length} kaatunut` : `${kaatuneet.map(a => a.nimi).join(' ja ')} kaatunut`, huomio: true })
-  if (t.paatokset.length) osat.push({ teksti: t.paatokset.length === 1 ? '1 päätös sinulle' : `${t.paatokset.length} päätöstä sinulle`, huomio: true })
-  const toissa = maara('toissa').length, tausta = maara('tausta').length
-  const loput = t.agentit.length - toissa - tausta - tarvitsee.length - kaatuneet.length
+/** Kellonaika, ja päivä, jos se ei ole tänään. */
+export const kello = (aika: number, nyt = Date.now()) => {
+  const d = new Date(aika), klo = d.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date(nyt).toDateString() ? klo : `${d.getDate()}.${d.getMonth() + 1}. ${klo}`
+}
+
+export const tilanNimi = (a: Agentti) => (a.syy ? `${NIMI[a.tila]}: ${a.syy}` : NIMI[a.tila])
+/** Mitä agentti tekee. Kaatuneesta kerrotaan ensin, miten sen saa takaisin. */
+export const toiminta = (a: Agentti) => (a.tila === 'kaatunut' ? `palauta: /tiimi jatka${a.toiminta ? ` · ${a.toiminta}` : ''}` : a.toiminta)
+/** Istuntorivien sarakkeet: pisimmän tekstin mukaan, jotta rivit ovat linjassa ja toiminnalle jää tilaa. */
+export const sarakkeet = (agentit: readonly Agentti[]) => ({
+  nimi: Math.min(24, Math.max(8, ...agentit.map(a => sarakkeita(a.nimi)))),
+  tila: Math.min(26, Math.max(8, ...agentit.map(a => sarakkeita(tilanNimi(a))))),
+})
+
+type Osa = { teksti: string; huomio: boolean }
+/** Tiivis rivi osina; huomio-osat korostetaan. Jos nimet eivät mahdu leveyteen, niiden tilalla on määrä. */
+export const yhteenveto = (t: Tiimi, uusia: number, leveys = Infinity): Osa[] => {
+  const kaikki = osat(t, uusia, 2)
+  return kaikki.map(o => o.teksti).join(' · ').length <= leveys ? kaikki : osat(t, uusia, 0)
+}
+const osat = (t: Tiimi, uusia: number, nimia: number): Osa[] => {
+  const ulos: Osa[] = []
+  const maara = (tila: AgentinTila, yksi: string, monta = yksi, huomio = false) => {
+    const ketka = t.agentit.filter(a => a.tila === tila), n = ketka.length, nimet = huomio && n <= nimia
+    if (n) ulos.push({ teksti: `${nimet ? ketka.map(a => a.nimi).join(' ja ') : n} ${nimet || n === 1 ? yksi : monta}`, huomio })
+  }
+  maara('tarvitsee', 'odottaa sinua', 'odottaa sinua', true)
+  maara('kaatunut', 'kaatunut', 'kaatunutta', true)
+  if (t.paatokset.length) ulos.push({ teksti: t.paatokset.length === 1 ? '1 päätös sinulle' : `${t.paatokset.length} päätöstä sinulle`, huomio: true })
+  if (!t.lopetettu) ulos.push({ teksti: `${t.agentit.filter(a => a.tila === 'toissa').length} töissä`, huomio: false })
+  maara('tausta', 'taustatyö', 'taustatyötä')
+  maara('odottaa', 'odottaa')
+  maara('kaynnistyy', 'käynnistyy')
+  maara('suljettu', 'suljettu', 'suljettua')
   const alit = t.agentit.flatMap(a => a.alit).filter(a => a.tila === 'toissa').length
-  osat.push({ teksti: `${toissa} töissä`, huomio: false })
-  if (tausta) osat.push({ teksti: `${tausta} taustatyö`, huomio: false })
-  if (loput) osat.push({ teksti: `${loput} odottaa`, huomio: false })
-  if (alit) osat.push({ teksti: alit === 1 ? '1 aliagentti' : `${alit} aliagenttia`, huomio: false })
-  if (uusia) osat.push({ teksti: uusia === 1 ? '1 uusi raportti' : `${uusia} uutta raporttia`, huomio: false })
-  return osat
+  if (alit) ulos.push({ teksti: alit === 1 ? '1 aliagentti' : `${alit} aliagenttia`, huomio: false })
+  if (uusia) ulos.push({ teksti: uusia === 1 ? '1 uusi raportti' : `${uusia} uutta raporttia`, huomio: false })
+  return ulos
 }
 
 export type Ilmoitus = { laji: 'tarvitsee' | 'kaatunut' | 'paatos' | 'raportti'; avain: string; teksti: string; agentti?: string }

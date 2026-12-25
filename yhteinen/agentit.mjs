@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { NIMI } from './esitys.mjs'
+import { ika, jarjesta, NIMI, sarakkeet, tilanNimi, toiminta } from './esitys.mjs'
 import * as gemini from './gemini.mjs'
 import { elossa, listaa, loppurivit, lueJson, rajaaAliagentit, rivina, siisti, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
 
@@ -93,12 +93,15 @@ function lueLoki(tulkki, polku, paattynyt, riittaa, koot) {
   return tulos
 }
 
+// Yhdellä rivillä Markdown-merkit vain häiritsevät: taulukon viivat, otsikot ja korostukset pois.
+const vaiheRivina = (v, enintaan) => rivina(v.laji === 'puhe' ? v.teksti.replace(/^\s*\|?[\s:|-]*-{3}[\s:|-]*$/gm, '').replace(/^\s*\||\|\s*$/gm, '').replace(/ \| /g, ' · ').replace(/[#*`]/g, '') : v.teksti, enintaan)
+
 function tiivistelma(tulkki, polku, paattynyt) {
   const { vaiheet, raportit, kysymys } = lueLoki(tulkki, polku, paattynyt, t => t.vaiheet.length > 0 && t.raportit.some(r => r.laji === 'raportti'), [256e3, 2e6, 12e6])
   const viimeinen = vaiheet.at(-1)
   const raportti = raportit.findLast(r => r.laji === 'raportti')
   return {
-    toiminta: viimeinen ? rivina(viimeinen.laji === 'puhe' ? viimeinen.teksti.replace(/[#*`]/g, '') : viimeinen.teksti) : '',
+    toiminta: viimeinen ? vaiheRivina(viimeinen) : '',
     toimintaAika: viimeinen?.aika ?? 0,
     ...(kysymys ? { kysymys } : {}),
     raportti: raportti ? { id: raportti.id, aika: raportti.aika, otsikko: rivina(raportti.teksti.replace(/[#*`_>]/g, ''), 100), pitka: raportti.teksti.length >= PITKA_RAPORTTI } : null,
@@ -230,22 +233,23 @@ export function lue(sid, aliagentti) {
     if ((tilaa -= teksti.length) < 0) break
     raportit.push({ id: r.id, aika: r.aika, laji: r.laji, kenelle: r.kenelle ?? '', teksti })
   }
-  return { raportit, vaiheet: t.vaiheet.slice(-150).map(v => ({ aika: v.aika, laji: v.laji, teksti: rivina(v.teksti, 400) })) }
+  return { raportit, vaiheet: t.vaiheet.slice(-150).map(v => ({ aika: v.aika, laji: v.laji, teksti: vaiheRivina(v, 400) })) }
 }
 
 // --- Tuloste ------------------------------------------------------------------------------------
 
-const NIMET = { ...NIMI, tausta: 'taustatyö käynnissä', tarvitsee: 'TARVITSEE SINUA', kaatunut: 'KAATUNUT' }
 function main([komento, ...arvot]) {
   if (komento === 'tila') {
     const t = tila(arvot[0], arvot[1], arvot[2])
     if (arvot.includes('--json')) process.stdout.write(JSON.stringify(t))
     else {
-      for (const a of t.agentit) {
-        console.log(`${a.nimi.padEnd(18)} ${`${NIMET[a.tila]}${a.syy ? ` (${a.syy})` : ''}`.padEnd(22)} ${rivina(a.toiminta, 90)}`)
-        for (const x of a.alit) console.log(`${'  '.repeat(x.syvyys)}└ ${x.kuvaus} — ${NIMET[x.tila]}${x.tila === 'toissa' ? `: ${rivina(x.toiminta, 60)}` : ''}`)
+      const s = sarakkeet(t.agentit)
+      for (const a of jarjesta(t.agentit)) {
+        console.log(`${a.nimi.padEnd(s.nimi)}  ${tilanNimi(a).padEnd(s.tila)}  ${ika(t.aika, a.toimintaAika).padEnd(6)}  ${rivina(toiminta(a), 90)}`.trimEnd())
+        for (const x of a.alit) console.log(`${'  '.repeat(x.syvyys)}└ ${x.kuvaus}: ${NIMI[x.tila]}${x.tila === 'toissa' ? ` · ${rivina(x.toiminta, 60)}` : ''}`)
       }
       if (!t.agentit.length) console.log('Tiimiä ei ole käynnistetty.')
+      if (t.paatokset.length) console.log(`\nPäätösjonossa ${t.paatokset.length === 1 ? '1 kysymys' : `${t.paatokset.length} kysymystä`}: tiimi paatos lista`)
     }
   } else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
   else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | lue <istunto> [<aliagentti>]'); process.exit(1) }
