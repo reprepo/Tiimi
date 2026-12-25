@@ -939,15 +939,20 @@ siivoa() {
 }
 
 # Gitin ohittamat tiedostot (.gitignore) eivät estä poistoa, mutta ne katoavat työpuun mukana eikä niistä ole muuta kopiota.
-# Kokonaan ohitettu kansio, kuten node_modules, on yksi rivi.
+# Kokonaan ohitettu kansio, kuten node_modules, on yksi rivi. Tiedostot .env* näytetään aina ja ensimmäisinä, myös sellaisen
+# kansion sisältä: niissä on yleensä jotain, mitä ei saa takaisin asentamalla.
 siivoa_ohitetut() {
-  local -a ohitetut=(); local f
-  mapfile -t ohitetut < <(git --no-optional-locks -c core.quotePath=false -C "$1" status --porcelain --ignored --untracked-files=normal 2>/dev/null | sed -n 's/^!! //p')
-  [ "${#ohitetut[@]}" -gt 0 ] || return 0
+  local -a tarkeat=() muut=(); local f
+  mapfile -t tarkeat < <(cd "$1" && find . \( -name node_modules -o -name .git \) -prune -o -name '.env*' ! -type d -printf '%P\0' 2>/dev/null \
+    | git check-ignore -z --stdin 2>/dev/null | nimet_riveittain | sort)
+  mapfile -t muut < <(git --no-optional-locks -C "$1" status --porcelain -z --ignored --untracked-files=normal 2>/dev/null \
+    | sed -zn 's/^!! //p' | nimet_riveittain | grep -Fxv -f <(printf '%s\n' ${tarkeat[@]+"${tarkeat[@]}"}))
+  [ $((${#tarkeat[@]} + ${#muut[@]})) -gt 0 ] || return 0
   echo "  Poistuu samalla, ei ole gitissä:"
-  for f in "${ohitetut[@]:0:20}"; do echo "    $f"; done
-  if [ "${#ohitetut[@]}" -gt 20 ]; then echo "    ja $((${#ohitetut[@]} - 20)) muuta (git status --ignored työpuussa)"; fi
+  for f in ${tarkeat[@]+"${tarkeat[@]}"} ${muut[@]+"${muut[@]:0:20}"}; do echo "    $f"; done
+  if [ "${#muut[@]}" -gt 20 ]; then echo "    ja $((${#muut[@]} - 20)) muuta (git status --ignored työpuussa)"; fi
 }
+nimet_riveittain() { tr '\001-\037\177' '?' | tr '\0' '\n'; } # nimessä voi olla rivinvaihto tai ohjausmerkkejä
 
 # Paluuarvo 0, jos työpuu on siivottava (ja poistettu, jos poista=1).
 siivoa_yksi() {
