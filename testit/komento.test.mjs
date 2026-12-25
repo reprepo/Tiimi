@@ -585,6 +585,17 @@ test('tiimi katso: avoin raportti seuraa istuntoa, kun /clear vaihtaa sen tunnis
   loki('uusi-sid', 'Uusi raportti')
   const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio).filter(f => f.endsWith('.json')), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
   writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi-sid' })); await ruutu('Uusi raportti')
+  y.ok('lopeta', '--kylla'); await ruutu('suljettu'); await ruutu('Uusi raportti') // sulkeminen ei palauta vanhaa keskustelua
+})
+
+test('tiimi katso: avoin raportti säilyy, kun Gemini-istunto aloitetaan alusta eikä sillä ole vielä tunnistetta', async t => {
+  const y = ymparisto(t), agy = join(y.juuri, 'agy'), lokit = join(agy, 'brain/sid-1/.system_generated/logs'), kirjaa = s => writeFileSync(join(y.tila, 'gemini/lisays-1.json'), JSON.stringify({ kaynnistetty: Date.now(), ...s }))
+  mkdirSync(lokit, { recursive: true }); mkdirSync(join(y.tila, 'gemini'), { recursive: true }); writeFileSync(join(y.tila, 'ohjelma'), 'gemini\n'); writeFileSync(join(y.tila, 'kokoonpano.tsv'), 'lisays-1\t-\tauto\t/lisays\n')
+  writeFileSync(join(lokit, 'transcript.jsonl'), `${JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: '2026-01-01T10:00:00Z', step_index: 1, content: 'Vanha raportti' })}\n`); kirjaa({ sid: 'sid-1', pid: process.pid, tila: 'idle' })
+  y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `TIIMI_GEMINI_KOTI='${agy}' '${KOMENTO}' katso`)
+  const kuva = () => y.tmux('capture-pane', '-p', '-t', '=oma:'), ruutu = teksti => odota(() => kuva().includes(teksti), teksti)
+  await ruutu('lisays-1'); y.tmux('send-keys', '-t', '=oma:', 'Enter'); await ruutu('Vanha raportti'); await ruutu('odottaa')
+  kirjaa({}); await odota(() => !kuva().includes('odottaa'), 'tila vaihtuu'); assert.match(kuva(), /Vanha raportti/); assert.doesNotMatch(kuva(), /Lokia ei voitu lukea/)
 })
 
 test('uusi samanniminen istunto ei peri edellisen lukkoja, mutta jatkettu pitää omansa', async t => {
