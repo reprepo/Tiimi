@@ -354,6 +354,22 @@ test('lopeta <ikkuna> kertoo istunnolle jääneistä lukoista mutta ei vapauta n
   assert.match(y.ok('vuoro', 'tila'), /lisays-1/); y.ok('vuoro', 'vapauta', nimi); y.ok('selain', 'vapauta', nimi)
 })
 
+test('lopeta <ikkuna> päättää sen katselun eikä vaihda katselijaa toiseen agenttiin', async t => {
+  const y = ymparisto(t); await y.kaynnista('1')
+  const katselut = () => rivit(y.tmux('list-sessions', '-F', '#{session_attached} #{window_name} #{session_name}')).filter(r => r.includes('-katselu-')).map(r => r.split(' ').slice(0, 2).join(' ')).sort()
+  // script antaa katselijalle oikean päätteen
+  const katso = nimi => {
+    const l = spawn('script', ['-qec', `stty cols 80 rows 14; '${KOMENTO}' avaa ${nimi}`, '/dev/null'], { cwd: y.repo, env: y.env })
+    let ulos = ''; l.stdout.on('data', d => { ulos += d }); l.stdin.on('error', () => {})
+    l.loppu = new Promise(r => l.on('close', koodi => r({ koodi, ulos }))); t.after(() => { l.kill() }); return l
+  }
+  const suljettava = katso('lisays-1'); katso('katselmus')
+  await odota(() => katselut().join() === '1 katselmus,1 lisays-1', 'katselut aukeavat')
+  y.ok('lopeta', 'lisays-1', '--kylla')
+  const r = await Promise.race([suljettava.loppu, nuku(5000)]); assert.ok(r, 'katselu ei päättynyt')
+  assert.equal(r.koodi, 0); assert.match(r.ulos, /lisays-1 suljettiin\./); assert.deepEqual(katselut(), ['1 katselmus']) // muut katselut jatkuvat
+})
+
 test('lopeta kysyy ensin ja sulkee myös katselut', async t => {
   const y = ymparisto(t); assert.match(y.ok('lopeta'), /ei ole käynnissä/)
   await y.kaynnista('--ei-jahtia', '0'); y.tmux('new-session', '-d', '-s', `${y.istunto}-katselu-1`, '-t', `=${y.istunto}`)
