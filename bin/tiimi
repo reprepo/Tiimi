@@ -279,21 +279,20 @@ avaa_ikkuna() {
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
 
-# Tmuxin vastaus on 100 tai 111, jos ruutu avattiin tämän tiimin komennolla: Claude, Gemini tai pitkän toimeksiannon tiedosto. Loput numerot
-# kertovat, onko komennossa merkintä (lyhyena) ja onko se oma. Samannimisen repon juuri avattu ruutu antaa 110.
-avattu_agentille() { printf '#{m/r:%s,#{pane_start_command}}' '( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=|/tiimi/komennot/)' '@tiimi_tila ' "@tiimi_tila $(tilan_tunnus) "; }
+# Tmux vastaa 1, jos ruutu avattiin tiimin omalla komennolla: Claude, Gemini tai pitkän toimeksiannon tiedosto.
+AVATTU_AGENTILLE='#{m/r:( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=|/tiimi/komennot/),#{pane_start_command}}'
 # Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan tai siirtää ruudun, jopa toiseen tmux-istuntoon, joten
 # ruutu on merkitty. Vanha versio jätti ruutuja merkitsemättä: silloin agentti on ikkunansa vanhin ruutu, joka avattiin agentin
 # käynnistyskomennolla. Muu samanniminen ikkuna on käyttäjän oma.
 agentin_ruutu() {
   # Kaksoispiste kohteen lopussa: ilman sitä list-panes näyttää jonkin toisen istunnon ruudut, kun omaa ei ole.
   { tmux list-panes -s -t "=$istunto:" -F '#{pane_id}' 2>/dev/null || true; echo
-    tmux list-panes -a -F '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid} #{pane_current_command}|'"$(avattu_agentille)"'|#{window_name}' 2>/dev/null | sort -t% -k2n || true
+    tmux list-panes -a -F '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid} #{pane_current_command}|'"$AVATTU_AGENTILLE"'|#{window_name}' 2>/dev/null | sort -t% -k2n || true
   } | awk -F'|' -v n="$1" -v tila="$(tilan_tunnus)" '
       !lista { if ($0 == "") lista = 1; else tassa[$0]; next } # ensin oman tmux-istunnon ruudut
       { split($4, r, " "); omassa = r[1] in tassa }
       $1 == n && !oma && ($3 == "" ? omassa : $3 == tila) { oma = $4 } # toisen repon agentti voi olla siirretty tähän istuntoon
-      $1 $2 == "" && $5 ~ /^1(00|11)$/ && $6 == n && omassa && !vanhin { vanhin = $4 }
+      $1 $2 == "" && $5 == 1 && $6 == n && omassa && !vanhin { vanhin = $4 }
       END { if (oma vanhin == "") exit 1; print (oma ? oma : vanhin) }'
 }
 tilan_tunnus() { stat -Lc '%d:%i' "$tilakansio" 2>/dev/null || true; } # sama kansio myös linkin kautta, eikä polun merkeillä ole väliä
@@ -320,7 +319,7 @@ elossa_ruudutta() { # elossa_ruudutta <nimi> <takaraja>
 kerro_elossa() { echo "  $1 on elossa (prosessi $2), mutta sen ruutua ei löydy tmuxista. Sitä ei käynnistetä toiseen kertaan. Jos se on juuri sulkeutumassa, aja sama komento hetken päästä uudestaan."; }
 agentti_kaynnissa() { agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
 tiimin_ruutu() { tmux list-panes -s -t "=$istunto:" -F '#{pane_id}' 2>/dev/null | grep -Fxq -- "$1"; } # onko ruutu tiimin omassa tmux-istunnossa?
-tiimin_agentteja() { tmux list-panes -s -t "=$istunto:" -F '#{@tiimi}|#{@tiimi_tila}|'"$(avattu_agentille)" 2>/dev/null | awk -F'|' -v tila="$(tilan_tunnus)" '($1 != "" || $3 ~ /^1(00|11)$/) && ($2 == "" || $2 == tila) { on = 1 } END { exit !on }'; } # onko istunnossa yhtään agentin ruutua?
+tiimin_agentteja() { tmux list-panes -s -t "=$istunto:" -F '#{@tiimi}|#{@tiimi_tila}|'"$AVATTU_AGENTILLE" 2>/dev/null | awk -F'|' -v tila="$(tilan_tunnus)" '($1 != "" || $3 == 1) && ($2 == "" || $2 == tila) { on = 1 } END { exit !on }'; } # onko istunnossa yhtään agentin ruutua?
 # Pelkkä tmux-istunto ei ole tiimi: siinä voi olla vain käyttäjän omia ruutuja, tai hän on luonut samannimisen istunnon itse.
 tiimi_auki() { on_kaynnissa && { tiimin_agentteja || { [ -s "$kokoonpano" ] && [ ! -e "$tilakansio/lopetettu" ]; }; }; }
 muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin

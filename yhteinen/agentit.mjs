@@ -218,12 +218,10 @@ const tilanTunnus = tilakansio => { try { const st = statSync(tilakansio, { bigi
 // Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu (testi vertaa niitä), myös toisesta tmux-istunnosta.
 export function tiiminIkkunat(istunto, tilakansio) {
   const ikkunat = new Map(), vanhimmat = new Map(), tunnus = tilanTunnus(tilakansio)
-  // 100 tai 111: ruutu avattiin tämän tiimin komennolla (bin/tiimi, avattu_agentille).
-  const avattuTiimille = ['( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=|/tiimi/komennot/)', '@tiimi_tila ', `@tiimi_tila ${tunnus} `].map(x => `#{m/r:${x},#{pane_start_command}}`).join('')
   let vastasi = false
   const lue = (...mista) => {
     let rivit = []
-    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', `#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|${avattuTiimille}|#{window_name}|#{session_path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
+    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{m/r:( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=|/tiimi/komennot/),#{pane_start_command}}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
     return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', avattu, nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, avattu, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
   }
   let tassa = lue('-s', '-t', `=${istunto}:`)
@@ -231,7 +229,7 @@ export function tiiminIkkunat(istunto, tilakansio) {
   const omat = new Set(tassa.map(r => r.id))
   for (const { merkki, ikkuna, tila, id, pid, avattu, nimi } of lue('-a')) {
     if (merkki && (tila ? tila === tunnus : omat.has(id))) { if (!ikkunat.has(merkki)) ikkunat.set(merkki, pid) }
-    else if (!merkki && !ikkuna && /^1(00|11)$/.test(avattu) && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
+    else if (!merkki && !ikkuna && avattu === '1' && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
   }
   return Object.assign(new Map([...vanhimmat, ...ikkunat]), { vastasi })
 }
