@@ -27,6 +27,7 @@ function tyokalu(nimi, s = {}) {
     case 'Agent': case 'Task': return `käynnisti aliagentin: ${rivina(s.description)}`
     case 'Skill': return `käytti taitoa ${rivina(s.skill)}`
     case 'CronCreate': return 'ajasti tarkistuksen'
+    case 'CronList': return 'tarkisti ajastukset'
     case 'CronDelete': return 'poisti ajastuksen'
     case 'TaskStop': return 'pysäytti taustatyön'
     case 'ToolSearch': return 'haki työkalun'

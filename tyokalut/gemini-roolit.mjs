@@ -18,6 +18,8 @@ const VAIHDOT = [
   [/Tarkista ListAgentsilla,/g, 'Tarkista komennolla `tiimi agentit`,'],
   [/ListAgents/g, '`tiimi agentit`'],
   [/CronCreate-työkalulla tai\s+`\/loop`-komennolla/g, 'schedule-työkalulla\n  (`CronExpression`, `IsDaemon: true`)'],
+  [/ajastukset \(CronList\)/g, 'ajastukset'],
+  [/kaksoiskappaleet \(CronDelete\)/g, 'kaksoiskappaleet'],
   [/CronCreatella/g, 'schedule-työkalun ajastuksella'],
   [/Aja taustalla \(Bash, `run_in_background`\)/g, 'Aja taustalla (run_command, joka siirtyy taustalle ja ilmoittaa, kun komento päättyy)'],
   [/taustalla \(`run_in_background`\)/g, 'taustalla (run_command siirtää sen taustalle ja ilmoittaa, kun se päättyy)'],

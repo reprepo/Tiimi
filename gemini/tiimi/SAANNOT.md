@@ -201,7 +201,8 @@ yhtäaikaiseen testiajoon ja kahden mergen osumisen päällekkäin.
 ## 7. Seuranta ja raportointi
 
 - Toistuvat tarkistukset (päähaaran seuranta 20 minuutin välein) ajastetaan schedule-työkalulla
-  (`CronExpression`, `IsDaemon: true`). Ajastukset elävät vain istunnon ajan: uudelleen käynnistetty istunto luo ne uudestaan.
+  (`CronExpression`, `IsDaemon: true`). Listaa aina ensin voimassa olevat ajastukset, luo vain puuttuvat ja poista kaksoiskappaleet.
+  Kun keskustelu jatkuu katkon jälkeen, ajastukset ovat voineet palautua sen mukana. Kun rooli alkaa alusta, niitä ei ole.
 - Loppuraportti kirjoitetaan keskusteluun: mitä tehtiin, mitä jäi pois ja miksi, mitä jäi auki.
 - Käyttäjä lukee raportteja agenttilistasta, jossa näkyy kierroksen viimeinen viesti ja sen ensimmäinen rivi.
   Kirjoita tulos siihen viestiin ja tärkein asia ensimmäiselle riville.
@@ -220,7 +221,7 @@ Katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja designer seur
 tavalla. Jokaisella on oma paikallinen git-viite `refs/tiimi/<roolin viite>`, joka kertoo, mihin
 commitiin asti rooli on tehnyt työnsä. Viite säilyy istuntojen yli.
 
-1. Ajasta tarkistus 20 minuutin välein.
+1. Ajasta tarkistus 20 minuutin välein, jos sitä ei ole jo ajastettu (kohta 7).
 2. Kierros: `git fetch origin`. Käsiteltävä väli on `refs/tiimi/<viite>..origin/<päähaara>`. Jos uutta ei
    ole, kierros päättyy. Jos viitettä ei ole, lähtökohta on toimeksiannossa tai aloituskysymyksissä.
 3. Tee roolisi työ välin muutoksille. Muutokset tehdään omassa työpuussa `../<repo>-<rooli>-<n>` haarassa
