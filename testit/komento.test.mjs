@@ -230,6 +230,17 @@ test('ilman git-repoa komento neuvoo eteenpäin eikä luo mitään, ja repoa tar
   assert.deepEqual(readdirSync(cwd), [])
 })
 
+test('tiimi repo luo hyväksytyn listan mukaisen repon, ja tiimi käynnistyy siinä heti', t => {
+  const y = ymparisto(t), cwd = join(y.juuri, 'uusi projekti'); mkdirSync(cwd); writeFileSync(join(cwd, 'a.txt'), 'a\n'); writeFileSync(join(cwd, '.env'), 'S=1\n')
+  assert.match(y.aja('tila', { cwd }).virhe, /tiimi-alusta/)
+  const lista = y.ok('repo', 'tarkista', { cwd }); assert.match(lista, / {2}a\.txt\n[^]* {2}\.env {2}\(nimi viittaa salaisuuteen\)/); assert.deepEqual(readdirSync(cwd).sort(), ['.env', 'a.txt'])
+  assert.equal(y.aja('repo', 'luo', '0'.repeat(12), { cwd }).koodi, 1); assert.deepEqual(readdirSync(cwd).sort(), ['.env', 'a.txt'])
+  assert.match(y.ok('repo', 'luo', /^Tunnus: (.*)$/m.exec(lista)[1], { cwd }), /^Repo on luotu/)
+  assert.match(y.ok('tila', { cwd }), /Tiimi ei ole käynnissä/); assert.match(y.ok('--kuiva', { cwd }), /katselmus/)
+  assert.equal(y.aja('siivoa', { cwd }).virhe, '') // ei etärepoa, joten haun epäonnistumisesta ei huomauteta
+  assert.match(y.aja('repo', { cwd }).virhe, /^tiimi: käyttö: tiimi repo tarkista/)
+})
+
 test('puuttuva git ja repo, jota git ei suostu avaamaan, kerrotaan omina virheinään', t => {
   const y = ymparisto(t), polku = join(y.juuri, 'vain-bash'); mkdirSync(polku); symlinkSync(mista('bash'), join(polku, 'bash'))
   const r = y.aja('tila', { env: { PATH: polku } }); assert.equal(r.koodi, 1); assert.match(r.virhe, /^tiimi: git puuttuu\. Asenna se/)
