@@ -9,7 +9,7 @@
 #   --poista   poista asennetut tiedostot ja lisäosa
 #   --apua     tämä ohje
 #
-# Tiedostot menevät kansioihin ~/.claude, ~/.gemini, ~/.local/share/tiimi ja ~/.local/bin. Jos olet muokannut jotain
+# Tiedostot menevät kansioihin ~/.claude (tai $CLAUDE_CONFIG_DIR), ~/.gemini, ~/.local/share/tiimi ja ~/.local/bin. Jos olet muokannut jotain
 # niistä, vanha versio tallennetaan ensin kansioon ~/.local/share/tiimi/varmuuskopiot. Pääkäyttäjän oikeuksia käytetään vain puuttuvien
 # ohjelmien asentamiseen, ja siihen kysytään lupa.
 
@@ -21,11 +21,12 @@ PAKETTI="${TIIMI_PAKETTI:-https://codeload.github.com/$REPO/tar.gz/refs/heads/ma
 NODE_VAHINTAAN=18
 CLAUDE_VAHINTAAN="2.1.287" # agenttilistan lisäosa vaatii tämän
 
-CLAUDEN="$HOME/.claude"
+OLETUS="$HOME/.claude"; CLAUDEN="$OLETUS" # Claude Coden asetuskansio (asetuskansio)
+ASETETTU=0; KANSIOT=() # onko kansio vaihdettu, ja kaikki asetuskansiot, joihin roolit asennetaan (claude_kansiot)
 GEMININ="$HOME/.gemini"
 TIIMI="$HOME/.local/share/tiimi"
 LUETTELO="$TIIMI/asennetut.sha256" # mitä asennettiin: tästä näkee, onko käyttäjä muokannut tiedostoa
-VANHA_LUETTELO="$CLAUDEN/tiimi/asennetut.sha256" # ensimmäisen version paikka
+VANHA_LUETTELO="$OLETUS/tiimi/asennetut.sha256" # ensimmäisen version paikka
 KYLLA=0
 TMP=""; KESKEN="" # väliaikaiset: poistetaan, vaikka asennus keskeytyisi
 CLAUDE=0; GEMINI=0 # mihin asennetaan
@@ -33,7 +34,7 @@ CLAUDE=0; GEMINI=0 # mihin asennetaan
 sano() { printf '%s\n' "$*"; }
 virhe() { printf 'installer.sh: %s\n' "$*" >&2; exit 1; }
 on() { command -v "$1" >/dev/null 2>&1; }
-summa() { sha256sum "$1" | cut -d' ' -f1; }
+summa() { sha256sum < "$1" | cut -d' ' -f1; } # syötteestä: kenoviiva tiedoston nimessä muuttaisi tulostetta
 
 # Asennin tulee usein putkesta, joten vastaus luetaan suoraan päätteeltä.
 kysy() {
@@ -53,6 +54,9 @@ apua() {
   sano "  --kylla    vastaa kyllä kaikkiin kysymyksiin"
   sano "  --poista   poista asennetut tiedostot ja lisäosa"
   sano "  --apua     tämä ohje"
+  sano ""
+  sano "Claude Coden roolit menevät kansioon ~/.claude tai muuttujan CLAUDE_CONFIG_DIR"
+  sano "kansioon, jos se on asetettu."
 }
 
 # --- Tarvittavat ohjelmat -----------------------------------------------------------------------
@@ -98,12 +102,44 @@ asennettu_kansioon() { [ -f "$LUETTELO" ] && cut -c67- "$LUETTELO" | grep "^$1/"
 
 kohteet() {
   export PATH="$HOME/.local/bin:$PATH"
+  asetuskansio; claude_kansiot
   if on agy || asennettu_kansioon "$GEMININ"; then GEMINI=1; fi
-  if on claude || asennettu_kansioon "$CLAUDEN" || [ "$GEMINI" = 0 ]; then CLAUDE=1; claude_code; fi
+  if on claude || claudessa || [ "$GEMINI" = 0 ]; then CLAUDE=1; claude_code; fi
+}
+
+# Asetuskansion voi vaihtaa muuttujalla CLAUDE_CONFIG_DIR, joka voi olla myös tiedostossa ~/.claude/settings.json. Sama päättely: bin/tiimi.
+asetuskansio() {
+  local k="${CLAUDE_CONFIG_DIR:-}"
+  if [ -z "$k" ] && grep -qs CLAUDE_CONFIG_DIR "$OLETUS/settings.json"; then
+    k="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).env?.CLAUDE_CONFIG_DIR ?? ""' "$OLETUS/settings.json" 2>/dev/null || true)"
+  fi
+  [ -n "$k" ] || return 0
+  case "$k" in /*[!/]*) ;; *) virhe "CLAUDE_CONFIG_DIR ei ole täysi polku: $k. Claude Code ei laajenna merkkiä ~. Aseta esimerkiksi: export CLAUDE_CONFIG_DIR=\"\$HOME/.claude-tyo\"" ;; esac
+  while [ "$k" != "${k%/}" ]; do k="${k%/}"; done
+  CLAUDEN="$k"; ASETETTU=1
+}
+
+# Kansiot, joihin roolit on jo asennettu. Samalla koneella voi olla monta asetuskansiota, esimerkiksi oma ja työtili.
+asennetut_kansiot() { [ -f "$LUETTELO" ] || return 0; cut -c67- "$LUETTELO" | sed -n 's|/tiimi/SAANNOT\.md$||p' | grep -Fxv -- "$GEMININ" | sort -u || true; }
+claudessa() { asennettu_kansioon "$CLAUDEN" || [ -n "$(asennetut_kansiot)" ]; }
+
+# Roolit asennetaan nykyiseen asetuskansioon, ja muut asennetut kansiot pysyvät ajan tasalla. Kansio, jonka käyttäjä on siirtänyt tai
+# poistanut, jää pois. Nykyinen on viimeisenä: lisäosan lähteeksi jää viimeksi lisätty.
+claude_kansiot() {
+  local k; KANSIOT=()
+  while IFS= read -r k; do
+    if [ "$k" != "$CLAUDEN" ] && { [ -d "$k/tiimi" ] || [ -d "$k/skills/tiimi" ]; }; then KANSIOT+=("$k"); fi
+  done < <(asennetut_kansiot)
+  if [ "$ASETETTU" = 1 ] || [ "${#KANSIOT[@]}" = 0 ] || asennettu_kansioon "$CLAUDEN"; then KANSIOT+=("$CLAUDEN"); fi
+}
+
+claudella() { # claudella <asetuskansio> <claude-komennon valinnat>...
+  local k="$1"; shift
+  if [ "$k" = "$OLETUS" ]; then env -u CLAUDE_CONFIG_DIR claude "$@"; else CLAUDE_CONFIG_DIR="$k" claude "$@"; fi
 }
 
 claude_code() {
-  if ! on claude && ! asennettu_kansioon "$CLAUDEN"; then
+  if ! on claude && ! claudessa; then
     sano "Claude Codea tai Antigravity CLI:tä (agy) ei löydy."
     kysy "Asennetaanko Claude Code Anthropicin omalla asentimella (https://claude.ai/install.sh)?" || virhe "asenna Claude Code (curl -fsSL https://claude.ai/install.sh | bash) tai Antigravity CLI (https://antigravity.google) ja aja asennin uudestaan."
     curl -fsSL https://claude.ai/install.sh -o "$TMP/claude.sh" && bash "$TMP/claude.sh" </dev/null || virhe "Claude Coden asennus epäonnistui."
@@ -121,17 +157,30 @@ claude_code() {
 # Tulostaa rivit "<lähde>\t<kohde>".
 tiedostolista() {
   kansio "$1/yhteinen" "$TIIMI" || return 1
-  if [ "$CLAUDE" = 1 ]; then kansio "$1/claude" "$CLAUDEN" || return 1; fi
+  local k lahde
+  if [ "$CLAUDE" = 1 ]; then for k in "${KANSIOT[@]}"; do lahde="$(claude_lahde "$1/claude" "$k")" && kansio "$lahde" "$k" || return 1; done; fi
   if [ "$GEMINI" = 1 ]; then kansio "$1/gemini" "$GEMININ" || return 1; fi
   printf '%s\t%s\n' "$1/bin/tiimi" "$HOME/.local/bin/tiimi" # viimeisenä: uusi komento tarvitsee uudet osat
+}
+# claude_lahde <kansio> <asetuskansio>: roolien ohjeissa on polkuja kansioon ~/.claude. Vaihdettuun kansioon asennetaan kopio, jossa polut
+# osoittavat sinne. Projektin ohjeen pohja jää ennalleen: se päätyy repoon, jota muutkin käyttävät.
+claude_lahde() {
+  if [ "$2" = "$OLETUS" ]; then printf '%s\n' "$1"; return 0; fi
+  local kopio f teksti uusi="$2"; case "$uusi" in "$HOME"/*) uusi="~${uusi#"$HOME"}" ;; esac
+  kopio="$(mktemp -d "$TMP/claude.XXXXXX")" && cp -Rp "$1/." "$kopio" || return 1
+  while IFS= read -r f; do
+    teksti="$(cat "$f")" && printf '%s\n' "${teksti//"~/.claude/"/"$uusi/"}" > "$f" || return 1
+  done < <(grep -rlF --include='*.md' --exclude=pohja.md '~/.claude/' "$kopio")
+  printf '%s\n' "$kopio"
 }
 kansio() {
   local f
   (cd "$1" && find . -type f -not -path '*/.claude-plugin/types/*' | sed 's|^\./||' | sort) | while IFS= read -r f; do printf '%s\t%s\n' "$1/$f" "$2/$f"; done
 }
 
-# Keskeytyneen asennuksen jälkeen luettelossa on samalle tiedostolle sekä vanha että uusi summa.
-muokkaamaton() { [ -f "$LUETTELO" ] && grep -Fxq -- "$(summa "$1")  $1" "$LUETTELO"; }
+# Keskeytyneen asennuksen jälkeen luettelossa on samalle tiedostolle sekä vanha että uusi summa. Polkua ei verrata: käyttäjä on voinut
+# siirtää koko asetuskansion.
+muokkaamaton() { [ -f "$LUETTELO" ] && cut -c-64 "$LUETTELO" | grep -Fx -- "$(summa "$1")" >/dev/null; }
 
 VARMUUS=""
 varmuuskopioi() {
@@ -188,12 +237,13 @@ asenna_tiedostot() {
   kerro_varmuuskopiot
 }
 
-lisaosa() {
-  if { claude plugin marketplace add "$CLAUDEN/tiimi/lisaosat" && claude plugin install tiimi-agentit@tiimi --scope user; } >"$TMP/lisaosa" 2>&1 </dev/null; then
-    sano "Agenttilista asennettu."
+lisaosa() { # lisaosa <asetuskansio>
+  local missa="" alku=""; if [ "$1" != "$OLETUS" ]; then missa=" kansioon $1"; alku="$(printf 'CLAUDE_CONFIG_DIR=%q ' "$1")"; fi
+  if { claudella "$1" plugin marketplace add "$1/tiimi/lisaosat" && claudella "$1" plugin install tiimi-agentit@tiimi --scope user; } >"$TMP/lisaosa" 2>&1 </dev/null; then
+    sano "Agenttilista asennettu$missa."
   else
-    sano "Huom: agenttilistaa ei voitu asentaa. Muu tiimi toimii ilman sitä. Claude Coden viesti:"; tail -n 3 "$TMP/lisaosa"
-    sano "Yritä uudestaan: claude plugin marketplace add $CLAUDEN/tiimi/lisaosat && claude plugin install tiimi-agentit@tiimi"
+    sano "Huom: agenttilistaa ei voitu asentaa$missa. Muu tiimi toimii ilman sitä. Claude Coden viesti:"; tail -n 3 "$TMP/lisaosa"
+    sano "Yritä uudestaan: ${alku}claude plugin marketplace add $(printf %q "$1/tiimi/lisaosat") && ${alku}claude plugin install tiimi-agentit@tiimi"
   fi
 }
 
@@ -218,9 +268,12 @@ poista() {
   [ -f "$LUETTELO" ] || virhe "asennusta ei löytynyt ($LUETTELO puuttuu)."
   kysy "Poistetaanko /tiimi-komento ja sen roolit?" || { sano "Ei poistettu. Poisto kysymättä: --poista --kylla"; return 0; }
   export PATH="$HOME/.local/bin:$PATH"
-  if on claude; then
-    claude plugin uninstall tiimi-agentit@tiimi --scope user >/dev/null 2>&1 </dev/null || true
-    claude plugin marketplace remove tiimi >/dev/null 2>&1 </dev/null || true
+  local k; if on claude; then
+    while IFS= read -r k; do
+      [ -d "$k" ] || continue # claude loisi siirretyn kansion uudestaan
+      claudella "$k" plugin uninstall tiimi-agentit@tiimi --scope user >/dev/null 2>&1 </dev/null || true
+      claudella "$k" plugin marketplace remove tiimi >/dev/null 2>&1 </dev/null || true
+    done < <({ asennetut_kansiot; printf '%s\n' "$OLETUS"; } | sort -u)
   fi
   if [ -f "$TIIMI/tilarivi.mjs" ] && on node; then node "$TIIMI/tilarivi.mjs" --poista || true; fi
   rm -rf "$TIIMI/johtajat" "$TIIMI/uusin-versio"
@@ -232,6 +285,13 @@ poista() {
   rm -f "$LUETTELO"; rmdir "$TIIMI" 2>/dev/null || true
   sano "Poistettu. Projektien ohjetiedostoihin (CLAUDE.md, AGENTS.md) ei koskettu."
   kerro_varmuuskopiot
+}
+
+kerro_kansiot() {
+  if [ "${#KANSIOT[@]}" -gt 1 ]; then
+    sano "Claude Coden roolit ovat näissä asetuskansioissa:"; printf '  %s\n' "${KANSIOT[@]}"
+    sano "Päivitys pitää ne kaikki ajan tasalla, ja tiimi paivita --poista poistaa roolit niistä kaikista."
+  elif [ "${KANSIOT[0]}" != "$OLETUS" ]; then sano "Claude Coden roolit ovat asetuskansiossa ${KANSIOT[0]}."; fi
 }
 
 siivoa() { # toinen signaali ei saa katkaista siivousta
@@ -262,7 +322,7 @@ main() {
   siirra_luettelo
   ohjelmat
   kohteet
-  local lahde=""
+  local lahde="" k
   # Kloonatusta reposta ajettuna asennetaan sen tiedostot, muuten ladataan uusin versio.
   if [ -n "$SKRIPTI" ] && [ -f "$(dirname "$SKRIPTI")/bin/tiimi" ]; then
     lahde="$(CDPATH= cd "$(dirname "$SKRIPTI")" && pwd)"
@@ -277,12 +337,13 @@ main() {
   exec 9<"$HOME"; flock -n 9 || { sano "Odotetaan, että toinen asennus valmistuu."; flock 9; }
   asenna_tiedostot "$lahde"
   exec 9<&-
-  if [ "$CLAUDE" = 1 ] && on claude; then lisaosa; fi
+  if [ "$CLAUDE" = 1 ] && on claude; then for k in "${KANSIOT[@]}"; do lisaosa "$k"; done; fi
   if [ "$GEMINI" = 1 ]; then tilarivi; fi
   polku
   sano ""
   local komennot="claude"; if [ "$GEMINI" = 1 ]; then if [ "$CLAUDE" = 1 ]; then komennot="claude tai agy"; else komennot="agy"; fi; fi
   sano "Valmis: tiimi $(cat "$TIIMI/VERSIO") on asennettu."
+  if [ "$CLAUDE" = 1 ]; then kerro_kansiot; fi
   sano "Avaa projektisi kansio, käynnistä $komennot ja kirjoita /tiimi."
   if [ "$CLAUDE" = 1 ]; then sano "Jos Claude Code on jo auki, kirjoita siihen ensin /reload-plugins."; fi
   if [ "$GEMINI" = 1 ]; then sano "Jos Gemini (agy) on jo auki, kirjoita siihen ensin /skills reload."; fi
