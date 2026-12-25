@@ -1531,9 +1531,11 @@ jatkon_asetuskansio() { # jatkon_asetuskansio <alusta 0/1>: 1 = roolit saavat al
     # Claude Code noudattaa kansion ~/.claude asetuksia, vaikka ympäristössä olisi toinen arvo.
     local muualle; muualle="$(asetusten_kansio)"
     [ "$CLAUDEN" = "$HOME/.claude" ] && [ -n "$muualle" ] && [ "${muualle%/}" != "$HOME/.claude" ] || return 0
-    [ "$1" = 1 ] || virhe "tiimin keskustelut ovat kansiossa $HOME/.claude, mutta sen settings.json
+    [ "$1" = 1 ] || virhe "tiimin keskustelut ovat kansiossa ~/.claude, mutta sen settings.json
   ohjaa Clauden kansioon $muualle
-  Poista CLAUDE_CONFIG_DIR tiedostosta $HOME/.claude/settings.json, tai aloita roolit alusta:
+  Jos haluat jatkaa keskusteluja, poista CLAUDE_CONFIG_DIR tiedostosta
+  ~/.claude/settings.json ja aja tiimi jatka uudestaan.
+  Jos et tarvitse niitä, aloita roolit alusta:
   tiimi jatka --alusta"
   fi
   [ "$1" = 1 ] || virhe "tiimin keskusteluja ei löydy, joten roolit alkaisivat alusta.
