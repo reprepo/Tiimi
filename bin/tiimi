@@ -492,7 +492,8 @@ vuoro_yrita() { # paluuarvo 0, jos vuoro saatiin; ajetaan lukittuna
     if [ "$kuka" = "$nimi" ]; then return 0; fi # sama istunto kysyy uudestaan
     [ "$(otettu_min "$vuorolukko")" -ge "$VUORO_VANHENEE_MIN" ] || return 1
     rm -rf "$vuorolukko" # haltija on luultavasti kaatunut
-    echo "Vanhentunut vuoro vapautettu (oli: $kuka, $(kello "$alku"))." >&2
+    if [ "$alku" = 0 ]; then echo "Kesken jäänyt vuoron kirjaus poistettu." >&2
+    else echo "Vanhentunut vuoro vapautettu (oli: $kuka, $(kello "$alku"))." >&2; fi
   fi
   kirjaa_haltija "$vuorolukko" "$nimi"
 }
