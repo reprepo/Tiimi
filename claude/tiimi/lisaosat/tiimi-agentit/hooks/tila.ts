@@ -54,10 +54,13 @@ export const sarakkeet = (agentit: readonly Agentti[]) => ({
 })
 
 type Osa = { teksti: string; huomio: boolean }
-/** Tiivis rivi osina; huomio-osat korostetaan. Jos nimet eivät mahdu leveyteen, niiden tilalla on määrä. */
+/** Tiivis rivi osina; huomio-osat korostetaan. Jos kaikki ei mahdu leveyteen, nimien tilalla on määrä ja viimeiset osat jäävät pois. */
 export const yhteenveto = (t: Tiimi, uusia: number, leveys = Infinity): Osa[] => {
-  const kaikki = osat(t, uusia, 2)
-  return kaikki.map(o => o.teksti).join(' · ').length <= leveys ? kaikki : osat(t, uusia, 0)
+  const mahtuu = (o: Osa[]) => sarakkeita(o.map(x => x.teksti).join(' · ')) <= leveys
+  let ulos = osat(t, uusia, 2)
+  if (!mahtuu(ulos)) ulos = osat(t, uusia, 0)
+  while (ulos.length > 1 && !ulos[ulos.length - 1]!.huomio && !mahtuu(ulos)) ulos.pop() // huomiota vaativat jäävät aina
+  return ulos
 }
 const osat = (t: Tiimi, uusia: number, nimia: number): Osa[] => {
   const ulos: Osa[] = []

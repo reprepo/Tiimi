@@ -23,7 +23,7 @@ testi_uusi() {
   local k u; k="$(koti uusi)"; u="$(aja "$k")"
   ok "uusi: tiedostot, suoritusoikeus ja lisäosa" '[ -x $k/.local/bin/tiimi ] && [ -x $k/.claude/skills/muistivahti/vahti.sh ] && [ -f $k/.local/share/tiimi/agentit.mjs ] && [ ! -e $k/.gemini ] && grep -q "plugin install tiimi-agentit@tiimi" $k/claude.loki' || { echo "$u"; return 1; }
   ok "uusi: komento toimii" 'HOME=$k $k/.local/bin/tiimi --apua | grep -q "tiimi paivita"' || return 1
-  ok "uusi: asennettu versio" '[ "$(HOME=$k TIIMI_PAIVITYSTARKISTUS=0 $k/.local/bin/tiimi --versio)" = "tiimi $(cat $REPO/yhteinen/VERSIO)" ] && grep -q "Valmis, versio $(cat $REPO/yhteinen/VERSIO)\." <<<"$u"' || return 1
+  ok "uusi: asennettu versio" '[ "$(HOME=$k TIIMI_PAIVITYSTARKISTUS=0 $k/.local/bin/tiimi --versio)" = "tiimi $(cat $REPO/yhteinen/VERSIO)" ] && grep -q "Valmis: tiimi $(cat $REPO/yhteinen/VERSIO) on asennettu" <<<"$u"' || return 1
   u="$(aja "$k")"; ok "toinen ajo ei muuta mitään" 'grep -q "ajan tasalla" <<<"$u" && [ ! -e $k/.local/share/tiimi/varmuuskopiot ]'
 }
 testi_muokattu() {

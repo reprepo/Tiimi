@@ -45,6 +45,15 @@ kysy() {
 
 versio_riittaa() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; } # versio_riittaa <on> <vähintään>
 
+apua() {
+  sano "Asentaa tai päivittää /tiimi-komennon Claude Codeen ja Geminiin (agy)."
+  sano ""
+  sano "Käyttö: installer.sh [valinnat]"
+  sano "  --kylla    vastaa kyllä kaikkiin kysymyksiin"
+  sano "  --poista   poista asennetut tiedostot ja lisäosa"
+  sano "  --apua     tämä ohje"
+}
+
 # --- Tarvittavat ohjelmat -----------------------------------------------------------------------
 
 paketinhallinta() { local p; for p in apt-get dnf pacman zypper apk; do if on "$p"; then echo "$p"; return; fi; done; }
@@ -161,7 +170,7 @@ asenna_tiedostot() {
     done < "$LUETTELO"
   fi
   mv -f "$uusi_luettelo" "$LUETTELO"
-  if [ "$maara" = 0 ]; then sano "Tiedostot olivat jo ajan tasalla."; else sano "Asennettu tai päivitetty $maara tiedostoa."; fi
+  if [ "$maara" = 0 ]; then sano "Tiedostot olivat jo ajan tasalla."; else sano "Asennettu tai päivitetty $maara $([ "$maara" = 1 ] && echo tiedosto || echo tiedostoa)."; fi
   kerro_varmuuskopiot
 }
 
@@ -193,7 +202,7 @@ polku() {
 poista() {
   siirra_luettelo
   [ -f "$LUETTELO" ] || virhe "asennusta ei löytynyt ($LUETTELO puuttuu)."
-  kysy "Poistetaanko /tiimi-komento ja sen roolit?" || { sano "Ei poistettu."; return 0; }
+  kysy "Poistetaanko /tiimi-komento ja sen roolit?" || { sano "Ei poistettu. Poisto kysymättä: --poista --kylla"; return 0; }
   export PATH="$HOME/.local/bin:$PATH"
   if on claude; then
     claude plugin uninstall tiimi-agentit@tiimi --scope user >/dev/null 2>&1 </dev/null || true
@@ -220,8 +229,8 @@ main() {
     case "$1" in
       --kylla) KYLLA=1 ;;
       --poista) toiminto="poista" ;;
-      --apua|-h|--help) sano "Käyttö: installer.sh [--kylla] [--poista]"; return 0 ;;
-      *) virhe "tuntematon valinta: $1" ;;
+      --apua|-h|--help) apua; return 0 ;;
+      *) virhe "tuntematon valinta: $1. Valinnat: --apua" ;;
     esac; shift
   done
   [ "$(uname -s)" = Linux ] || virhe "tämä asennin on Linuxille. Windowsissa käytä WSL:ää."
@@ -251,9 +260,10 @@ main() {
   polku
   sano ""
   local komennot="claude"; if [ "$GEMINI" = 1 ]; then if [ "$CLAUDE" = 1 ]; then komennot="claude tai agy"; else komennot="agy"; fi; fi
-  sano "Valmis, versio $(cat "$TIIMI/VERSIO"). Avaa projektisi kansio, käynnistä $komennot ja kirjoita /tiimi."
-  if [ "$CLAUDE" = 1 ]; then sano "Avoinna olevissa Claude-istunnoissa kirjoita ensin /reload-plugins."; fi
-  if [ "$GEMINI" = 1 ]; then sano "Avoinna olevissa Gemini-istunnoissa kirjoita ensin /skills reload."; fi
+  sano "Valmis: tiimi $(cat "$TIIMI/VERSIO") on asennettu."
+  sano "Avaa projektisi kansio, käynnistä $komennot ja kirjoita /tiimi."
+  if [ "$CLAUDE" = 1 ]; then sano "Jos Claude Code on jo auki, kirjoita siihen ensin /reload-plugins."; fi
+  if [ "$GEMINI" = 1 ]; then sano "Jos Gemini (agy) on jo auki, kirjoita siihen ensin /skills reload."; fi
 }
 
 main "$@"
