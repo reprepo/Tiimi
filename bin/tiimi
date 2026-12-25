@@ -1254,7 +1254,7 @@ vaadi_roolit() {
   muualla="$(cut -c67- "$OSAT/asennetut.sha256" 2>/dev/null | sed -n 's|/skills/tiimi/SKILL\.md$||p' | grep -Fxv -e "$HOME/.gemini/config" -e "$CLAUDEN" | paste -sd' ' || true)"
   [ -z "$muualla" ] || virhe "tiimin rooleja ei ole Clauden asetuskansiossa $CLAUDEN
   Ne on asennettu tänne: $muualla
-  Kansion määrää muuttuja CLAUDE_CONFIG_DIR. Asenna roolit myös nykyiseen kansioon:
+  Kansion määrää CLAUDE_CONFIG_DIR. Asenna roolit myös nykyiseen kansioon:
   $(printf 'CLAUDE_CONFIG_DIR=%q' "$CLAUDEN") tiimi paivita"
 }
 
@@ -1439,10 +1439,10 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
     kayta_asetuskansiota "$TIIMIN_KANSIO" # tarkistukset koskevat edellistä tiimiä
     # Taustalla työskentelevän agentin tuntee vain vanha kokoonpano: sen jälkeen mikään ei enää sulkisi agenttia.
     local taustalla; taustalla="$(ohjelma() { echo claude; }; taustatyot | cut -d' ' -f1 | paste -sd' ')" # uuden tiimin ohjelma voi olla toinen
-    [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Katso ne: claude agents. Sulje ne: tiimi lopeta"
+    [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla."$'\n  Katso ne: claude agents\n  Sulje ne: tiimi lopeta'
 
     local siirretyt; siirretyt="$(muualla | cut -d' ' -f1 | paste -sd' ')"
-    [ -z "$siirretyt" ] || virhe "edellisen tiimin agentteja on yhä toisessa tmux-istunnossa: $siirretyt. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
+    [ -z "$siirretyt" ] || virhe "edellisen tiimin agentteja on yhä toisessa tmux-istunnossa: $siirretyt."$'\n  Palauta tiimi: tiimi jatka\n  Sulje ne: tiimi lopeta'
     # Ruutua ei löydy, mutta agentti on elossa: tmuxiin ei pääse. Uusi kokoonpano kadottaisi agentit, eikä mikään enää sulkisi niitä.
     local vanha prosessi elossa="" takaraja=$(( $(nyt) + 5 )); while read -r vanha; do
       if ! agentin_ruutu "$vanha" >/dev/null && prosessi="$(elossa_ruudutta "$vanha" "$takaraja")"; then elossa+="${elossa:+, }$vanha (prosessi $prosessi)"; fi
