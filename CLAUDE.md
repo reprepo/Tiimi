@@ -39,6 +39,7 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
   ```bash
   TYOPUU="$PWD"; KOE="$(mktemp -d)"; git init -q -b main "$KOE/koe"; cd "$KOE/koe"; git commit -q --allow-empty -m alku
   env -u TMUX TMUX_TMPDIR="$KOE" TIIMI_OSAT="$TYOPUU/yhteinen" "$TYOPUU/bin/tiimi" tila
+  tmux -S "$KOE/tmux-$(id -u)/default" kill-server; cd "$TYOPUU"; rm -rf "$KOE"   # lopuksi, tässä järjestyksessä
   ```
 
   `--kuiva` näyttää käynnistyksen käynnistämättä. Oikeat istunnot kuluttavat käyttörajaa: käytä niiden tilalla jäljitelmää
@@ -81,5 +82,8 @@ Näitä ei raportoida bugeina eikä muuteta ilman käyttäjän pyyntöä:
   käynnissä olevien istuntojen alta. Repon muutos ei vaikuta tiimiin ennen asennusta.
 - `tiimi lopeta`, `tiimi vuoro pakota-vapautus`, `tiimi paatos tyhjenna` ja `tmux kill-server` osuvat tähän tiimiin, jos ne
   ajetaan tämän repon työpuussa tai oletuspalvelimella. Kokeile niitä vain erillisessä repossa (yllä).
+- Pelkkää `tmux kill-server` ei ajeta koskaan, ei myöskään skriptin EXIT-ansassa. Jos `TMUX_TMPDIR` osoittaa poistettuun
+  kansioon, tmux siirtyy hiljaa oletuspalvelimelle ja komento kaataa koko tiimin (näin kävi 25.12.2026). Kokeilupalvelin suljetaan
+  valinnalla `-S` ja ennen kansion poistamista.
 - tmuxin asetusta `destroy-unattached` ei saa käyttää: tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
 - `bin/tiimi` ja `installer.sh` ajetaan `set -euo pipefail` -tilassa: epäonnistuva `grep` putkessa lopettaa skriptin.
