@@ -235,7 +235,8 @@ export function tiiminIkkunat(istunto, tilakansio) {
 }
 
 // Onko prosessi tämän tiimin ruutu? Komennossa on ruudun merkintä tai pitkän toimeksiannon tiedosto (bin/tiimi, lyhyena).
-const kaynnistiRuutu = (pid, tilakansio) => [`@tiimi_tila ${tilanTunnus(tilakansio)} `, `${tilakansio}/komennot/`].some(x => lueTeksti(`/proc/${pid}/cmdline`).includes(x))
+// Sama merkintä on myös tmux-palvelimen komentorivillä, jos tiimi käynnisti sen.
+const kaynnistiRuutu = (pid, tilakansio) => !komentorivilla(pid) && [`@tiimi_tila ${tilanTunnus(tilakansio)} `, `${tilakansio}/komennot/`].some(x => lueTeksti(`/proc/${pid}/cmdline`).includes(x))
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
 function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {

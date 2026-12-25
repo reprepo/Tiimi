@@ -840,8 +840,20 @@ test('käyttäjän komennolla avaama Claude ei vie agentin keskustelua, vaikka t
   y.tmux('kill-server'); rmSync(join(y.juuri, 'tmux.sock'), { force: true }); rmSync(join(y.tila, 'agentit.json'))
   const oma = spawn('bash', ['-c', `'${join(y.juuri, 'bin/claude')}' --resume ${alussa[1][1]} -n muu; exec bash`], { cwd: y.repo, env: y.env, stdio: ['pipe', 'ignore', 'ignore'] }); t.after(() => oma.kill())
   const sid = () => JSON.parse(y.ok('agentit', '--json')).agentit.find(a => a.nimi === 'lisays-1')
-  await odota(() => sid().arvattu, 'oma Claude näkyy'); oma.stdin.write('/clear oma-sid\n'); await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma keskustelu'); y.agentit(); y.agentit()
+  await odota(() => sid().arvattu, 'oma Claude näkyy'); oma.stdin.write('/clear oma-sid\n'); await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma keskustelu'); appendFileSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl'), '{"type":"assistant"}\n'); y.agentit(); y.agentit()
   oma.stdin.end('sulje\n'); await new Promise(r => oma.on('close', r)); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.deepEqual(y.kokoonpano(), alussa)
+})
+
+test('käyttäjän suoraan tmuxiin avaama Claude ei vie agentin keskustelua, kun tila luetaan ilman tmuxia', async t => {
+  const y = ymparisto(t); y.ok('--ei-liity', '--ei-jahtia', '1'); await odota(() => y.kutsut().length === 2, 'käynnistyminen'); const alussa = y.kokoonpano()
+  y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`); await nuku(300); rmSync(join(y.tila, 'agentit.json'), { force: true })
+  // Tmux-palvelimen komentorivi on tiimin ensimmäinen käynnistyskomento: sen lapsi ei silti ole agentti.
+  y.tmux('new-window', '-d', '-n', 'oma', '-c', y.repo, join(y.juuri, 'bin/claude'), '--resume', alussa[1][1], '-n', 'muu')
+  const ilman = f => { renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa')); try { return f() } finally { renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock')) } }
+  const lue = () => ilman(() => JSON.parse(y.ok('agentit', '--json'))).agentit.find(a => a.nimi === 'lisays-1')
+  await odota(() => lue().tila === 'odottaa', 'oma Claude näkyy'); y.tmux('send-keys', '-t', `=${y.istunto}:=oma`, '/clear oma-sid', 'Enter')
+  await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma keskustelu'); appendFileSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl'), '{"type":"assistant"}\n'); lue(); lue()
+  y.tmux('send-keys', '-t', `=${y.istunto}:=oma`, 'sulje', 'Enter'); await nuku(300); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.deepEqual(y.kokoonpano(), alussa)
 })
 
 for (const [kuvaus, ...komento] of [['komentorivi', 'bash --norc'], ['ohjelma, jonka jälkeen jää komentorivi', 'bash', '-c', `'${SLEEP}' 60; exec bash`]]) test(`käyttäjän samanniminen ikkuna (${kuvaus}) säilyy, vaikka agenttien ruudut on suljettu`, async t => {
