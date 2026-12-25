@@ -26,6 +26,7 @@ Käynnistä heti perään seuranta (kohta Seuranta). Tee nämä myös alikomenno
 
 1. Aja `tiimi tila`. Jos tiimi on jo käynnissä, kerro se ja kysy, lisätäänkö siihen istuntoja. Jos
    tallennettu kokoonpano on mutta ikkunoita ei, kysy, jatketaanko sitä (`jatka`) vai aloitetaanko uusi.
+   Jos komento kertoo uudemmasta versiosta, kerro se käyttäjälle. Älä päivitä ilman pyyntöä.
 2. Arvioi, montako istuntoa kone kestää: `tiimi muisti` ja `tiimi agentit`. Varaa noin 700 Mt jokaiselle
    istunnolle projektin muistirajan päälle. Raskaita ovat bugijahti (metsästäjät), testaaja ja designer
    (sovellus ja selain) sekä lisäykset (testit); kevyitä katselmus, siistijä ja dokumentoija.
