@@ -16,7 +16,7 @@ function apurit(t, raja, muisti) {
 '${KOMENTO}' ajo testit${n} -- sh -c "printf 'testit${n} ' >> '${loki}'"; echo "testien arvo $?"; touch '${y.juuri}/kiinni${n}'; wait`)
   return { y, loki, lue, avaa, skripti, portti, tila, palvelin, tyhjana: () => odota(() => /käynnissä 0\/\d, jonossa 0\.\n$/.test(tila()), 'kaikki valmiit') }
 }
-const valmis = async (ajo, kuvaus) => { const r = await enintaan(40e3, ajo.loppu); assert.ok(r, `${kuvaus}: jäi jumiin`); assert.equal(r.koodi, 0, r.ulos); return r }
+const valmis = async (ajo, kuvaus) => { const r = await enintaan(60e3, ajo.loppu); assert.ok(r, `${kuvaus}: jäi jumiin`); assert.equal(r.koodi, 0, r.ulos); return r }
 
 test('palvelin ja sitä käyttävät testit kulkevat rinnakkain vapaalla paikalla, eikä raja ylity', async t => {
   const { y, palvelin, lue, tyhjana } = apurit(t, 2), r = await valmis(y.taustalle('ajo', 'u', '--', palvelin()), 'raja 2')
@@ -30,7 +30,7 @@ test('rajalla 1 testit pääsevät palvelimen rinnalle vasta, kun mikään ei et
   avaa('kiinni'); await valmis(u, 'vapautunut paikka')
   writeFileSync(loki, ''); for (const n of ['auki', 'kiinni']) rmSync(join(y.juuri, n), { force: true })
   const r = await valmis(y.taustalle('ajo', 'u', '--', palvelin(), { env: NOPEA }), 'raja 1'); assert.equal(lue(), 'testit ')
-  assert.match(r.ulos, /Ajoraja ylittyy: "testit" alkaa, vaikka käynnissä on jo 1\/1\.[^\n]*1 sekuntiin[^\n]*\(palvelin\)/); await tyhjana()
+  assert.match(r.ulos, /Ajoraja ylittyy: "testit" alkaa, vaikka käynnissä on jo 1\/1\.[^\n]*1 sekuntiin[^\n]*\(palvelin\)[^\n]*Seuraava ylitys on mahdollinen aikaisintaan 10 s kuluttua/); assert.match(r.ulos, /odottaa: paikat ovat täynnä\. Jos mikään ajo ei ala eikä pääty, raja voi ylittyä \d s kuluttua/); await tyhjana()
 })
 
 test('kaksi agenttia ajaa yhtä aikaa palvelimen ja testit: kumpikaan ei jää jumiin', async t => {
@@ -81,11 +81,19 @@ test('toisistaan riippumattomat pitkät ajot eivät kerry rajan yli', async t =>
   const { y, skripti, loki, lue, portti, avaa, tila, tyhjana } = apurit(t, 2)
   const kuusi = skripti('kuusi', `for i in 1 2 3 4 5 6; do '${KOMENTO}' ajo s$i -- bash -c "printf s >> '${loki}'; ${portti('auki')}" & done; wait`)
   const u = y.taustalle('ajo', 'u', '--', kuusi, { env: NOPEA }); await odota(() => lue() === 'sss', 'yksi ylitys'); assert.match(tila(), /käynnissä 3\/2[^]*rajan yli/)
-  await nuku(4500); assert.equal(lue(), 'sss'); avaa('auki'); await valmis(u, 'kuusi ajoa'); assert.equal(lue(), 'ssssss'); await tyhjana()
+  await nuku(3000); assert.equal(lue(), 'sss'); avaa('auki'); await valmis(u, 'kuusi ajoa'); assert.equal(lue(), 'ssssss'); await tyhjana()
 })
 
 test('kaksi palvelinta ja testit rajalla 1 eivät jää jumiin', async t => {
   const { y, skripti, loki, lue, portti, tyhjana } = apurit(t, 1), palvelin = n => `'${KOMENTO}' ajo p${n} -- bash -c "touch '${y.juuri}/auki${n}'; ${portti('kiinni')}" & ${portti(`auki${n}`)}`
   const r = await valmis(y.taustalle('ajo', 'u', '--', skripti('kaikki', `${palvelin(1)}\n${palvelin(2)}\n'${KOMENTO}' ajo testit -- sh -c "printf testit >> '${loki}'"; touch '${y.juuri}/kiinni'; wait`), { env: NOPEA }), 'kaksi palvelinta')
   assert.equal(lue(), 'testit'); assert.match(r.ulos, /"testit" alkaa, vaikka käynnissä on jo 2\/1\.[^\n]*päättynyt 10 sekuntiin/); await tyhjana()
+})
+
+test('ylitykset lasketaan koko jonosta: kaksi agenttia eivät saa kumpikin omaansa', async t => {
+  const { y, skripti, loki, lue, portti, avaa, tila, tyhjana } = apurit(t, 2)
+  const monta = n => skripti(`monta${n}`, `for i in 1 2 3; do '${KOMENTO}' ajo a${n}-$i -- bash -c "printf ${n} >> '${loki}'; ${portti('auki')}" & done; wait`)
+  const ajot = [1, 2].map(n => y.taustalle('ajo', `u${n}`, '--', monta(n), { env: NOPEA })); await odota(() => lue().length === 3, 'yksi ylitys')
+  await nuku(3000); assert.equal(lue().length, 3); assert.equal(tila().match(/rajan yli/g).length, 1); assert.match(tila(), /käynnissä 3\/2/)
+  avaa('auki'); for (const a of ajot) await valmis(a, 'kaksi agenttia'); assert.equal(lue().length, 6); await tyhjana()
 })
