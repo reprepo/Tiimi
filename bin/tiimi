@@ -265,7 +265,10 @@ toimita() ( # oma alikuori: lukko vapautuu aina
 )
 
 # lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
-lukittuna() { ( flock 9; "${@:2}" ) 9>"$tilakansio/$1.flock"; }
+lukittuna() {
+  command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
+  ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
+}
 
 # --- Merge-vuoro --------------------------------------------------------------------------------
 
