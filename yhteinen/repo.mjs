@@ -112,8 +112,9 @@ const SISALTO = [
 
 const SISALTOA = new RegExp(SISALTO.map(([ehto]) => ehto.source).join('|'), 'i') // nopea esitarkistus
 const PUSKURI = Buffer.alloc(LUETAAN)
+const tiedostona = (kansio, n) => Buffer.concat([Buffer.from(`${kansio}/`), polku(n)]) // koko polku tavuina
 function alku(kansio, n, tavuja) {
-  const fd = openSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(n)]), 'r')
+  const fd = openSync(tiedostona(kansio, n), 'r')
   try { return PUSKURI.toString('latin1', 0, readSync(fd, PUSKURI, 0, tavuja, 0)) } finally { closeSync(fd) }
 }
 function salaisuus(kansio, n, tieto) {
@@ -141,10 +142,10 @@ const saanto = n => `/${n.replace(/[\\*?[\]]/g, '\\$&').replace(/[\n\r]/g, '?').
 
 /** Määrääkö alikansion .gitignore tallentamaan tiedoston, jonka polku on suhteessa siihen? */
 function alikansioOttaa(kansio, gitignore, n) {
-  if (!/^!/m.test(readFileSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(gitignore)]), 'latin1'))) return false
+  if (!/^!/m.test(readFileSync(tiedostona(kansio, gitignore), 'latin1'))) return false
   const vali = mkdtempSync(join(tmpdir(), 'tiimi-repo-'))
   try {
-    git(['init', '-q', vali]); copyFileSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(gitignore)]), join(vali, '.gitignore'))
+    git(['init', '-q', vali]); copyFileSync(tiedostona(kansio, gitignore), join(vali, '.gitignore'))
     const r = git(['-C', vali, '-c', 'core.excludesFile=/dev/null', 'check-ignore', '-v', '-n', '-z', '--stdin'], { ok: false, input: polku(n) })
     return (r.ulos.split('\0')[2] ?? '').startsWith('!')
   } finally { rmSync(vali, { recursive: true, force: true }) }
@@ -179,7 +180,7 @@ export function suunnittele(kansio, { ota = [], jata = [] } = {}) {
     if (n.endsWith('/') && oma === undefined && !k) { repot.push(n.slice(0, -1)); continue }
     if (oma !== undefined) { jataPois(oma, { syy: 'oma valinta', saanto: saanto(oma) + (n === oma ? '' : '/'), kansio: n !== oma }); continue }
     if (k) { jataPois(k.polku, { ...k, kansio: true }); continue }
-    let tieto; try { tieto = lstatSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(n)])) } catch { este(`tiedostoa ei voi lukea: ${nayta(n)}`) }
+    let tieto; try { tieto = lstatSync(tiedostona(kansio, n)) } catch { este(`tiedostoa ei voi lukea: ${nayta(n)}`) }
     let syy = ''
     const nimi = n.split('/').pop()
     try { syy = ROSKA.test(nimi) ? 'järjestelmän aputiedosto' : salaisuus(kansio, n, tieto) || (tieto.size > ISO ? 'iso tiedosto' : '') } catch (e) { este(`tiedostoa ei voi lukea: ${nayta(n)} (${e.code ?? e.message})`) }
