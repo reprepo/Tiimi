@@ -102,7 +102,7 @@ export function tilanne(kansio) {
   return { kansio, luotu, versioita, puut: puut.filter(p => !p.kadonnut), yhdistamatta, poistetut, muistissa, tunnus }
 }
 
-const nimet = (l, sisennys, NAYTA) => [...l.slice(0, NAYTA).map(n => `${sisennys}${nayta(n)}`), ...(l.length > NAYTA ? [`${sisennys}ja ${l.length - NAYTA} muuta`] : [])]
+const nimet = (l, sisennys, enintaan) => [...l.slice(0, enintaan).map(n => `${sisennys}${nayta(n)}`), ...(l.length > enintaan ? [`${sisennys}ja ${l.length - enintaan} muuta`] : [])]
 
 export function kerro(t, kaikki = false) {
   const n = kaikki ? Infinity : NAYTA
