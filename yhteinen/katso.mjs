@@ -10,7 +10,7 @@ import { kappale, markdown } from './markdown.mjs'
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
 if (!process.stdin.isTTY || !process.stdout.isTTY) { console.error('tiimi katso tarvitsee terminaalin. Sama tekstinä: tiimi agentit'); process.exit(1) }
 
-const n = { valittu: '', avoinna: null, valilehti: 'raportit', raportti: 0, vieritys: 0, ilmoitus: '', virhe: '' } // virhe poistuu, kun luku taas onnistuu
+const n = { valittu: '', avoinna: null, valilehti: 'raportit', raportti: 0, vieritys: 0, ilmoitus: '', ilmoitetut: [], virhe: '' } // virhe poistuu, kun luku taas onnistuu
 let t = tila(tilakansio, repo, istunto), sisalto = null, ajastin
 const nahty = new Set(tapahtumat(t).map(x => x.avain))
 
@@ -93,11 +93,17 @@ function avaaLuku(r) {
   naytaValilehti(sisalto.raportit.length ? 'raportit' : 'vaiheet')
 }
 
+const ilmoitusrivi = x => (x.length ? `${x.length > 1 ? `(${x.length}) ` : ''}${x.at(-1).teksti}` : '')
+
 function paivita() {
   try { t = tila(tilakansio, repo, istunto); n.virhe = '' } catch (v) { n.virhe = `Tilaa ei voitu lukea: ${v.message}`; return piirra() }
-  const uudet = tapahtumat(t, 'sinua').filter(x => !nahty.has(x.avain))
+  const kaikki = tapahtumat(t, 'sinua'), uudet = kaikki.filter(x => !nahty.has(x.avain))
+  // Hoitunut asia poistuu. Raportti jää: uudempi korvaa sen, vaikka sitä ei olisi luettu.
+  const auki = n.ilmoitetut.filter(x => x.laji === 'raportti' || kaikki.some(y => y.avain === x.avain))
+  if (n.ilmoitus && n.ilmoitus === ilmoitusrivi(n.ilmoitetut)) n.ilmoitus = ilmoitusrivi(auki)
+  n.ilmoitetut = auki
   for (const x of uudet) nahty.add(x.avain)
-  if (uudet.length) { n.ilmoitus = `${uudet.length > 1 ? `(${uudet.length}) ` : ''}${uudet.at(-1).teksti}`; kirjoita('\x07') }
+  if (uudet.length) { n.ilmoitetut = uudet; n.ilmoitus = ilmoitusrivi(uudet); kirjoita('\x07') }
   if (n.avoinna) {
     const luettava = sisalto.raportit[n.raportti]?.id
     const nyt = rivit().find(r => r.avain === n.avoinna.avain)

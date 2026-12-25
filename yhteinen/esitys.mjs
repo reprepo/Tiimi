@@ -85,8 +85,8 @@ function osat(t, nimia) {
 export function tapahtumat(t, ketka = 'käyttäjää') {
   const ulos = []
   for (const a of t.agentit) {
-    if (a.tila === 'tarvitsee') ulos.push({ laji: 'tarvitsee', avain: `t:${a.nimi}:${a.alkoi}`, teksti: `${a.nimi} odottaa ${ketka}: ${a.syy}` })
-    if (a.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: `k:${a.nimi}:${a.sid}:${a.alkoi}`, teksti: `${a.nimi} on kaatunut` })
+    if (a.tila === 'tarvitsee') ulos.push({ laji: 'tarvitsee', avain: `t:${a.nimi}:${a.alkoi}:${a.yritys ?? ''}`, teksti: `${a.nimi} odottaa ${ketka}: ${a.syy}` })
+    if (a.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: `k:${a.nimi}:${a.sid}:${a.alkoi}:${a.yritys ?? ''}`, teksti: `${a.nimi} on kaatunut` })
     if (a.raportti?.pitka) ulos.push({ laji: 'raportti', avain: `r:${a.raportti.id}`, teksti: `${a.nimi}: ${a.raportti.otsikko}` })
   }
   for (const p of t.paatokset) ulos.push({ laji: 'paatos', avain: `p:${p.id}`, teksti: `uusi kysymys päätösjonossa (${p.kuka}): ${p.kysymys}` })

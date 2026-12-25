@@ -130,6 +130,8 @@ test('jatketun istunnon toisesta kaatumisesta kerrotaan', async ($, on) => {
   y.aseta({ nyt: tiimi([agentti('a')]) }); await y.kello.advance(10_000)
   y.aseta({ nyt: tiimi([agentti('a', { tila: 'kaatunut', alkoi: 200 })]) }); await y.kello.advance(20_000)
   expect(y.toastit.length).toBe(2)
+  y.aseta({ nyt: tiimi([agentti('a', { tila: 'kaatunut', alkoi: 200, yritys: '7' })]) }); await y.kello.advance(20_000) // jatko, joka ei ehtinyt käynnistyä
+  expect(y.toastit.length).toBe(3)
 })
 
 test('uusien raporttien määrä pienenee, kun aliagentti poistuu listalta', async ($, on) => {
