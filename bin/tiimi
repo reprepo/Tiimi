@@ -276,11 +276,14 @@ avaa_ikkuna() {
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
 
+# Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan: agentti on ruuduista vanhin.
+agentin_ruutu() { tmux list-panes -t "=$istunto:=$1" -F '#{pane_id} #{pane_pid} #{pane_current_command}' 2>/dev/null | sort -t% -k2n | sed -n 1p; }
+
 # avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.
 # Katselu suljetaan vasta irrotuksen jälkeen, ja agentin istunto jatkuu. Asetusta destroy-unattached ei saa käyttää:
 # tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
 avaa() {
-  local nimi="${1:-}" tulos=0
+  local nimi="${1:-}" tulos=0; nimi="${nimi#"$repo: "}"
   katselu="$istunto-katselu-$$"
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
@@ -293,7 +296,7 @@ avaa() {
   # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
   local -a palvelin=(); [ -n "${TMUX:-}" ] && palvelin=(-S "${TMUX%%,*}")
   env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
-    set-option status-right-length 60 \; \
+    set-option detach-on-destroy on \; set-option status-right-length 60 \; \
     set-option status-right " Ctrl-b d: takaisin johtajan luo " \; select-window -t "=$katselu:=$nimi" || tulos=$?
   if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>
   return "$tulos"
@@ -365,11 +368,11 @@ viesti() {
 }
 
 # Viestin voi kirjoittaa vain tyhjälle syöttöriville: kysymys olisi kesken vastattu, ja käyttäjän teksti lähtisi mukana.
-syottorivi_vapaa() {
+syottorivi_vapaa() { # syottorivi_vapaa <ruutu>
   local x y kursori tila
-  read -r x y kursori tila < <(tmux display-message -p -t "=$istunto:=$1" '#{cursor_x} #{cursor_y} #{cursor_flag} #{pane_in_mode}' 2>/dev/null) || return 1
+  read -r x y kursori tila < <(tmux display-message -p -t "$1" '#{cursor_x} #{cursor_y} #{cursor_flag} #{pane_in_mode}' 2>/dev/null) || return 1
   [ "$x $kursori $tila" = "2 1 0" ] || return 1
-  case "$(tmux capture-pane -p -t "=$istunto:=$1" -S "$y" -E "$y")" in ">"*) return 0 ;; *) return 1 ;; esac
+  case "$(tmux capture-pane -p -t "$1" -S "$y" -E "$y")" in ">"*) return 0 ;; *) return 1 ;; esac
 }
 
 # Kirjoittaa ikkunan odottavat viestit. Tilarivi kutsuu tätä, kun istunnon tila vaihtuu.
@@ -377,29 +380,31 @@ toimita() ( # oma alikuori: lukko vapautuu aina
   nimi="${1:-}"; lukko="$viestit/$nimi/lukko"
   case "$nimi" in ''|*[!A-Za-z0-9-]*) virhe "toimita vaatii ikkunan nimen" ;; esac
   compgen -G "$viestit/$nimi/*.txt" >/dev/null || return 0
-  if ! { on_kaynnissa && ikkuna_on "$nimi"; }; then echo "Viesti jonossa: istunto $nimi ei ole käynnissä."; return 0; fi
+  # Sulkeutuneen agentin ruudussa on komentorivi, joka ajaisi viestin komentoina.
+  if ! { on_kaynnissa && ikkuna_on "$nimi" && ! sulkeutunut "$nimi"; }; then echo "Viesti jonossa: istunto $nimi ei ole käynnissä."; return 0; fi
+  read -r ruutu _ < <(agentin_ruutu "$nimi")
   if ! mkdir "$lukko" 2>/dev/null; then
     [ "$(ika_s "$lukko")" -ge 60 ] || { echo "Viesti jonossa: edellistä kirjoitetaan."; return 0; }
   fi
   trap 'rmdir "$lukko" 2>/dev/null || true' EXIT
   for f in "$viestit/$nimi"/*.txt; do
     [ -f "$f" ] || continue
-    if ! syottorivi_vapaa "$nimi"; then
+    if ! syottorivi_vapaa "$ruutu"; then
       sleep 1.5
-      syottorivi_vapaa "$nimi" || { echo "Viesti jonossa: $nimi ei voi vastaanottaa juuri nyt. Se toimitetaan, kun istunto vapautuu."; return 0; }
+      syottorivi_vapaa "$ruutu" || { echo "Viesti jonossa: $nimi ei voi vastaanottaa juuri nyt. Se toimitetaan, kun istunto vapautuu."; return 0; }
     fi
     tmux load-buffer -b "tiimi-$$" - < <(printf '%s' "$(cat "$f")")
-    tmux paste-buffer -p -d -b "tiimi-$$" -t "=$istunto:=$nimi"
-    sleep 0.5; tmux send-keys -t "=$istunto:=$nimi" Enter; sleep 0.5
+    tmux paste-buffer -p -d -b "tiimi-$$" -t "$ruutu"
+    sleep 0.5; tmux send-keys -t "$ruutu" Enter; sleep 0.5
     rm -f "$f"
   done
   echo "Viesti toimitettu: $nimi."
 )
 
-# lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
 tarvitsee_flockin() { command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"; }
 lukittuna_jos_voi() { if [ -w "$tilakansio" ]; then lukittuna "$@"; else "${@:2}"; fi; } # pelkkä luku onnistuu myös kirjoitussuojatussa repossa
 tarvitsee_kirjoitusoikeuden() { [ -w "$tilakansio" ] || virhe "tiimin tietoihin ei voi kirjoittaa: $tilakansio"; }
+# lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
 lukittuna() {
   tarvitsee_flockin; tarvitsee_kirjoitusoikeuden
   ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
@@ -573,6 +578,9 @@ viesti_ajolle() {
 }
 # Tämä komento, sen kutsujat ja niiden istunnot. Ajo, jonka sisällä komento on, on yksi niistä, vaikka välistä olisi kuollut kutsuja.
 kutsujat() { ps -eo pid=,ppid=,sid= | awk -v p="$$" '{ vanhempi[$1] = $2; istunto[$1] = $3 } END { while (p > 1 && (p in vanhempi)) { print p; print istunto[p]; p = vanhempi[p] } }'; }
+sisalla() { grep -Fxq -- "${1:--}" <<<"$(kutsujat)"; } # sisalla <pid>
+ajon_sisalla() { local f; for f in "$ajot"/kaynnissa/*; do if [ -f "$f" ] && sisalla "$(basename "$f")"; then return 0; fi; done; return 1; }
+hiljaisen_sisalla() { [ -d "$hiljaisuus" ] && sisalla "$(cat "$hiljaisuus/pid" 2>/dev/null)"; }
 viesti_ajoille() { # viesti_ajoille STOP|CONT
   local f omat; omat="$(kutsujat)"
   for f in "$ajot"/kaynnissa/*; do
@@ -638,12 +646,11 @@ ajo() {
   local koneessa; koneessa="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)"
   # Ajo, joka ei voi koskaan alkaa, tukkisi jonon.
   [ "${koneessa:-0}" = 0 ] || [ "$raja" -lt "$koneessa" ] || virhe "ajo vaatii muistia $raja Mt, mutta koneessa on yhteensä $koneessa Mt"
-  if [ -d "$hiljaisuus" ] && grep -Fxq "$(cat "$hiljaisuus/pid" 2>/dev/null || echo -)" <<<"$(kutsujat)"; then
-    virhe "ajo ei ala hiljaisen hetken sisällä, koska jono on tauolla. Aja komento suoraan"
-  fi
+  if hiljaisen_sisalla; then virhe "ajo ei ala hiljaisen hetken sisällä, koska jono on tauolla. Aja komento suoraan"; fi
   ajo_pid=""
   trap ajo_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   tarkista_ajot # vanhat jäljet pois ennen omaa merkintää
+  if ajon_sisalla; then exec "$@"; fi # ulompi ajo vie jo paikan: sisempi odottaisi sitä loputtomiin
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tarkeys" "$(nyt)" "$$" "$(yksi_rivi "$nimi")" "$raja" "$(yksi_rivi "$*")" > "$ajot/jono/$$"
   while [ -z "$ajo_pid" ]; do
     kirjanpito_kiinni; ajot_siivoa
@@ -693,6 +700,7 @@ hiljaa() {
   local nimi="${1:-}"; istunnon_nimella "$nimi" hiljaa; shift
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || virhe "hiljaa vaatii komennon: tiimi hiljaa \"<nimi>\" -- <komento>"
+  if hiljaisen_sisalla; then exec "$@"; fi # hiljainen hetki on jo oma
   trap hiljaa_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   local saatu=0
   while [ "$saatu" = 0 ]; do
@@ -826,9 +834,13 @@ siivoa_yksi() {
     case "$muu" in "worktree $polku/"*) if [ -d "${muu#worktree }" ]; then echo "Ohitettu: $polku sisältää toisen työpuun"; return 1; fi ;; esac
   done < <(git worktree list --porcelain)
   if [ "$poista" = 1 ]; then
-    git worktree remove "$polku" || { echo "  ei poistettu: $polku" >&2; return 1; }
+    local tulos=Poistettu
+    if ! git worktree remove "$polku"; then
+      if grep -Fxq -- "worktree $polku" <<<"$(git worktree list --porcelain)"; then echo "  ei poistettu: $polku" >&2; return 1; fi
+      tulos="Poistettu gitistä, mutta kansio jäi. Poista se itse" # siinä on tiedosto, johon ei ole oikeutta
+    fi
     if [ -n "$haara" ]; then git branch -d "$haara" >/dev/null 2>&1 || echo "  haara jäi: $haara" >&2; fi
-    echo "Poistettu: $polku${haara:+ ($haara)}"
+    echo "$tulos: $polku${haara:+ ($haara)}"
   else
     echo "Siivottava: $polku  ${haara:-irrallinen}  koskematon $tunteja h"
   fi
@@ -1046,11 +1058,10 @@ kaynnista() {
   if [ "$liity" = 1 ]; then liity_istuntoon; else echo "Liity: tiimi liity"; fi
 }
 
-# Agentin ohjelma on sulkeutunut, ja ikkunassa on jäljellä pelkkä komentorivi, jossa ei ole mitään käynnissä.
+# Agentin ohjelma on sulkeutunut, ja sen ruudussa on jäljellä pelkkä komentorivi, jossa ei ole mitään käynnissä.
 sulkeutunut() {
-  [ "$(tmux display-message -p -t "=$istunto:=$1" '#{pane_current_command}' 2>/dev/null)" = "bash" ] || return 1
-  local pid; pid="$(tmux display-message -p -t "=$istunto:=$1" '#{pane_pid}')"
-  [ -z "$(ps -o pid= --ppid "$pid")" ]
+  local pid komento; read -r _ pid komento < <(agentin_ruutu "$1") || return 1
+  [ "$komento" = "bash" ] && [ -z "$(ps -o pid= --ppid "$pid")" ]
 }
 
 # /clear vaihtaa Claude-istunnon tunnisteen. Jatketaan uusimmasta keskustelusta, joka on tallessa, eikä siitä, jolla ikkuna avattiin.
@@ -1073,7 +1084,7 @@ jatka() {
   tarvitsee_tmuxin
   [ "$kuiva" = 1 ] || kaynnistysvuoro
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
-  local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit
+  local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit ruutu
   if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
   else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"; rm -f "$tilakansio/lopetettu"; fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
@@ -1084,7 +1095,7 @@ jatka() {
     if [ "$kuiva" = 1 ]; then echo "[$nimi] $tapa: (cd $juuri && $ajo)"; continue; fi
     echo "  $nimi $tapa."
     [ "$(ohjelma)" = claude ] || gemini_uudestaan "$nimi"
-    if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$TYOKANSIO" bash -c "$(lyhyena "$nimi" "$ajo")"
+    if on_kaynnissa && ikkuna_on "$nimi"; then read -r ruutu _ < <(agentin_ruutu "$nimi"); tmux respawn-pane -k -t "$ruutu" -c "$TYOKANSIO" bash -c "$(lyhyena "$nimi" "$ajo")"
     else avaa_ikkuna "$nimi" "$ajo"; fi
     avattu=$((avattu + 1))
   done <<<"$rivit"

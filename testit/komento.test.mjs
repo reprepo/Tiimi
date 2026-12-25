@@ -238,6 +238,15 @@ test('hiljaa ajon sisällä mittaa eikä pysäytä itseään, ja ajo hiljaisen h
   const q = await Promise.race([b.loppu, nuku(10e3)]); assert.ok(q, 'ajo jäi odottamaan'); assert.equal(q.koodi, 1); assert.match(q.ulos, /hiljaisen hetken sisällä/)
 })
 
+test('sisäkkäinen ajo ja sisäkkäinen hiljainen hetki eivät jää odottamaan itseään', async t => {
+  const y = ymparisto(t); y.ok('ajo', 'raja', '1')
+  for (const laji of ['ajo', 'hiljaa']) {
+    const r = await Promise.race([y.taustalle(laji, 'a', '--', KOMENTO, laji, 'b', '--', 'sh', '-c', 'echo sisempi; exit 3').loppu, nuku(8e3)])
+    assert.ok(r, `${laji} jäi jumiin`); assert.equal(r.koodi, 3); assert.match(r.ulos, /sisempi/)
+  }
+  assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/1, jonossa 0\.\n$/)
+})
+
 test('ajon lapset eivät jää tauolle, jos ajon oma prosessi kuolee tauon aikana', async t => {
   const y = ymparisto(t), pidit = join(y.juuri, 'pidit')
   const a = y.taustalle('ajo', 'a', '--', 'bash', '-c', `'${SLEEP}' 30 >/dev/null 2>&1 & echo $$ $! > '${pidit}.uusi'; mv '${pidit}.uusi' '${pidit}'; wait`)
@@ -311,6 +320,14 @@ test('siivoa poistaa vain mergetyt, puhtaat ja vanhat työpuut', t => {
   assert.match(y.ok('siivoa', '--poista'), /^Poistettu: .*Koe-valmis \(feat\/valmis\)\n$/)
   assert.equal(existsSync(polku('valmis')), false); assert.deepEqual(nykyiset(), ['feat/keski', 'feat/likainen', 'feat/mergeamaton', 'feat/tuore'])
   assert.match(y.ok('siivoa', '--poista', '--ika', '2'), /Koe-keski/); assert.match(y.ok('siivoa'), /Ei siivottavaa/)
+})
+
+test('siivoa kertoo, jos työpuu irtosi gitistä mutta kansio jäi', { skip: process.getuid() === 0 }, t => {
+  const y = ymparisto(t, { origin: true }), polku = join(y.juuri, 'Koe-a'), esto = join(polku, 'ohitettu')
+  y.git('worktree', 'add', '-q', polku, '-b', 'feat/a', 'origin/main'); writeFileSync(join(y.repo, '.git/info/exclude'), 'ohitettu\n')
+  mkdirSync(esto); writeFileSync(join(esto, 'x'), ''); chmodSync(esto, 0o555); t.after(() => { if (existsSync(esto)) chmodSync(esto, 0o755) })
+  try { assert.match(y.ok('siivoa', '--poista', '--ika', '0'), /Poistettu gitistä, mutta kansio jäi\. Poista se itse: .*Koe-a \(feat\/a\)/) } finally { chmodSync(esto, 0o755) }
+  assert.equal(y.git('for-each-ref', 'refs/heads/feat'), '')
 })
 
 test('siivoa: pelkkä tarkistus ei tee työpuusta tuoretta', t => {
@@ -393,6 +410,8 @@ test('auki oleva näkymä löytää tiimin, vaikka istunnon nimi vaihtuu käynni
   assert.equal(kaynnissa(), true); y.ok('lopeta', '--kylla'); assert.equal(kaynnissa(), true)
   const PATH = `${join(y.juuri, 'estetty')}:${y.env.PATH}`; mkdirSync(join(y.juuri, 'estetty')); writeFileSync(join(y.juuri, 'estetty/tmux'), '#!/bin/sh\nexit 1\n'); chmodSync(join(y.juuri, 'estetty/tmux'), 0o755)
   y.ok('polku', { cwd, env: { PATH } }); assert.equal(kaynnissa(), true) // komento, joka ei pääse tmuxiin, ei vaihda nimeä
+  // Suljetun tiimin nimen saa myöhemmin toinen repo: sen ikkunat eivät ole omia.
+  y.ok('lopeta', '--kylla', { cwd }); writeFileSync(join(tilakansio, 'istunto'), `${y.istunto}\n`); y.ok(...YKSI); assert.equal(kaynnissa(), false)
 })
 
 test('lukukomento toimii, vaikka tilakansioon ei voi kirjoittaa', { skip: process.getuid() === 0 }, t => {
@@ -559,6 +578,33 @@ test('jatka palauttaa vain päättyneet ja kadonneet istunnot', async t => {
   await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1', 'lisays-2']); assert.equal(y.kutsut().length, 5)
 })
 
+test('jatka: istunto kaatuu heti /clear-komennon jälkeen, eikä kukaan ehdi lukea tilaa', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
+  const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
+  process.kill(s.pid, 'SIGKILL'); writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi' })); writeFileSync(join(y.koti, '.claude/projects/p/uusi.jsonl'), '')
+  await odota(() => /jatkaa/.test(y.ok('jatka', '--kuiva')), 'istunto päättyy'); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa()
+  assert.equal(valinta(y.kutsut().at(-1), '--resume'), 'uusi')
+})
+
+test('jaettu ikkuna: jatka ei sulje työssä olevaa agenttia eikä käyttäjän omaa ruutua', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
+  const ikkuna = `=${y.istunto}:=lisays-1`, ruudut = () => rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id} #{pane_pid}')), [agentti] = ruudut()
+  y.tmux('split-window', '-t', ikkuna, '/bin/bash --norc'); assert.equal(ruudut().length, 2)
+  assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.equal(ruudut()[0], agentti)
+  // Agentti päättyy, kun käyttäjän ruudussa on ohjelma käynnissä.
+  y.tmux('send-keys', '-t', ikkuna, `'${SLEEP}' 60`, 'Enter'); y.tmux('send-keys', '-t', agentti.split(' ')[0], 'sulje', 'Enter')
+  await odota(() => y.agentit()['lisays-1'] === 'kaatunut', 'agentti päättyy')
+  const oma = ruudut()[1]; assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 jatkaa keskustelua/); await y.kaikkiElossa(); assert.equal(ruudut()[1], oma)
+})
+
+test('viesti sulkeutuneelle agentille jää jonoon eikä mene komentotulkille', async t => {
+  const y = ymparisto(t); writeFileSync(join(y.koti, '.bashrc'), "PS1='> '\n"); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); await y.sulje('lisays-1')
+  writeFileSync(join(y.tila, 'ohjelma'), 'gemini\n') // viestit ovat Gemini-tiimissä
+  await odota(() => /^> *$/m.test(y.tmux('capture-pane', '-p', '-t', `=${y.istunto}:=lisays-1`)), 'komentorivi')
+  assert.match(y.ok('viesti', 'lisays-1', 'rivi\ntouch ajettu\n'), /Viesti jonossa: istunto lisays-1 ei ole käynnissä/)
+  await nuku(300); assert.equal(existsSync(join(y.repo, 'ajettu')), false)
+})
+
 test('lopeta <ikkuna> sulkee yhden agentin, eikä jatka palauta sitä', async t => {
   const y = ymparisto(t); await y.kaynnista('2')
   y.tmux('new-session', '-d', '-s', `${y.istunto}-katselu-1`, '-t', `=${y.istunto}`) // katselu ei saa pitää ikkunaa hengissä
@@ -614,7 +660,7 @@ test('lopeta <ikkuna> kertoo istunnolle jääneistä lukoista mutta ei vapauta n
 })
 
 test('lopeta <ikkuna> päättää sen katselun eikä vaihda katselijaa toiseen agenttiin', async t => {
-  const y = ymparisto(t); await y.kaynnista('1')
+  const y = ymparisto(t); await y.kaynnista('1'); y.tmux('set-option', '-g', 'detach-on-destroy', 'off') // käyttäjän oma asetus
   const katselut = () => rivit(y.tmux('list-sessions', '-F', '#{session_attached} #{window_name} #{session_name}')).filter(r => r.includes('-katselu-')).map(r => r.split(' ').slice(0, 2).join(' ')).sort()
   // script antaa katselijalle oikean päätteen
   const katso = nimi => {
@@ -622,7 +668,7 @@ test('lopeta <ikkuna> päättää sen katselun eikä vaihda katselijaa toiseen a
     let ulos = ''; l.stdout.on('data', d => { ulos += d }); l.stdin.on('error', () => {})
     l.loppu = new Promise(r => l.on('close', koodi => r({ koodi, ulos }))); t.after(() => { l.kill() }); return l
   }
-  const suljettava = katso('lisays-1'); katso('katselmus')
+  const suljettava = katso(`'Koe repo.v1: lisays-1'`); katso('katselmus')
   await odota(() => katselut().join() === '1 katselmus,1 lisays-1', 'katselut aukeavat')
   y.ok('lopeta', 'lisays-1', '--kylla')
   const r = await Promise.race([suljettava.loppu, nuku(5000)]); assert.ok(r, 'katselu ei päättynyt')
