@@ -165,15 +165,34 @@ VUORO_VANHENEE_MIN="${TIIMI_VUORO_VANHENEE_MIN:-180}"
 
 # --- Repo ja tilakansio -------------------------------------------------------------------------
 
+unset CDPATH # muuten cd tulostaisi polun
 git rev-parse --git-dir >/dev/null 2>&1 || virhe "tämä hakemisto ei ole git-repo"
 # Pääkopio on git worktree listin ensimmäinen rivi, vaikka komento ajettaisiin työpuussa.
 juuri="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+yhteinen="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+# Alimoduulin rivillä on sen git-hakemisto. Oikea kansio on asetuksissa.
+if tyokansio="$(git config --file "$yhteinen/config" core.worktree)"; then juuri="$(cd "$yhteinen" && cd "$tyokansio" && pwd || true)"; fi
 [ -d "$juuri" ] || virhe "pääkopiota ei löytynyt"
 repo="$(basename "$juuri")"
-tilakansio="$(cd "$(git rev-parse --git-common-dir)" && pwd)/tiimi"
+tilakansio="$yhteinen/tiimi"
 mkdir -p "$tilakansio"
-# tmux ei salli istunnon nimessä pisteitä eikä kaksoispisteitä.
-istunto="tiimi-$(printf '%s' "$repo" | tr '.:' '--')"
+
+# tmux ei salli istunnon nimessä pisteitä eikä kaksoispisteitä, ja # aloittaa muotoilun. Toisessa kansiossa voi olla käynnissä
+# samannimisen repon tiimi: silloin nimen perään tulee polusta laskettu tunnus.
+istunnon_nimi() {
+  local nimi="tiimi-${repo//[.:#]/-}" oma rivi rivit
+  oma="$nimi-$(printf '%s' "$juuri" | cksum | cut -d' ' -f1)"
+  rivit="$(tmux -u list-sessions -F '#{session_name}|#{session_path}' 2>/dev/null || true)"
+  while IFS= read -r rivi; do
+    case "$rivi" in
+      "$oma|"*) nimi="$oma"; break ;;
+      "$nimi|$juuri") ;;
+      "$nimi|"*) if [ -d "${rivi#"$nimi|"}" ]; then nimi="$oma"; break; fi ;; # siirretyn repon vanha polku ei haittaa
+    esac
+  done <<<"$rivit"
+  printf '%s' "$nimi"
+}
+istunto="$(istunnon_nimi)"
 
 kokoonpano="$tilakansio/kokoonpano.tsv"
 paatokset="$tilakansio/paatokset.tsv"
@@ -212,13 +231,15 @@ liity_istuntoon() {
   if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$istunto"; else terminaalissa; tmux attach-session -t "=$istunto"; fi
 }
 
+TYOKANSIO="${juuri//#/##}" # tmux tulkitsee kansion muotoiluna
+
 # avaa_ikkuna <nimi> <komentorivi>: ensimmäinen ikkuna luo tmux-istunnon, muut liittyvät siihen.
 avaa_ikkuna() {
   if on_kaynnissa; then
-    tmux new-window -d -t "=$istunto:" -n "$1" -c "$juuri" "$2" 8>&-
+    tmux new-window -d -t "=$istunto:" -n "$1" -c "$TYOKANSIO" "$2" 8>&-
     sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
   else
-    tmux new-session -d -s "$istunto" -n "$1" -c "$juuri" "$2" 8>&- # palvelin jäisi pitämään käynnistysvuoroa
+    tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" "$2" 8>&- # palvelin jäisi pitämään käynnistysvuoroa
   fi
 }
 
@@ -354,6 +375,7 @@ kaynnistysvuoro() {
   command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
   exec 8>"$tilakansio/kaynnistys.flock"
   flock -n 8 || { echo "Odotetaan, että toinen käynnistys tai sulkeminen valmistuu."; flock 8; }
+  istunto="$(istunnon_nimi)" # odottaessa on voinut käynnistyä samannimisen repon tiimi
 }
 
 # Merge-vuoro ja selain ovat kansioita, joissa on haltijan nimi (kuka) ja ottoaika (alku). Kesken jäänyt lukko näkyy vanhana.
@@ -676,6 +698,7 @@ siivoa() {
       *) virhe "tuntematon valinta: $1" ;;
     esac; shift
   done
+  local lahto="$PWD"; cd "$juuri" # poistettavasta kansiosta ei voi ajaa git-komentoja
   git fetch -q origin 2>/dev/null || echo "Huom: git fetch ei onnistunut, vertailu tehdään paikalliseen tietoon." >&2
   local paa; paa="$(paahaara)"
   local polku="" haara="" loytyi=0
@@ -686,7 +709,7 @@ siivoa() {
       "branch "*) haara="${rivi#branch refs/heads/}" ;;
       "")
         if [ -n "$polku" ] && [ "$polku" != "$juuri" ] && [ -d "$polku" ]; then
-          siivoa_yksi "$polku" "$haara" "$paa" "$ika" "$poista" && loytyi=$((loytyi + 1))
+          siivoa_yksi "$polku" "$haara" "$paa" "$ika" "$poista" "$lahto" && loytyi=$((loytyi + 1))
         fi
         polku="" ;;
     esac
@@ -698,10 +721,10 @@ siivoa() {
 
 # Paluuarvo 0, jos työpuu on siivottava (ja poistettu, jos poista=1).
 siivoa_yksi() {
-  local polku="$1" haara="$2" paa="$3" ika="$4" poista="$5"
+  local polku="$1" haara="$2" paa="$3" ika="$4" poista="$5" lahto="$6"
   local karki; karki="$(git -C "$polku" rev-parse HEAD 2>/dev/null)" || return 1
   git merge-base --is-ancestor "$karki" "$paa" 2>/dev/null || return 1           # ei vielä päähaarassa
-  [ -z "$(git --no-optional-locks -C "$polku" status --porcelain 2>/dev/null)" ] || return 1 # commitoimattomia muutoksia
+  [ -z "$(git --no-optional-locks -C "$polku" status --porcelain --untracked-files=normal 2>/dev/null)" ] || return 1 # commitoimattomia muutoksia
   # Viimeisin toiminta: työpuun git-hakemiston tuorein tiedosto. Juuri luotu, vielä tyhjä työpuu näyttää
   # mergetyltä, joten tuoreisiin ei kosketa. (Siksi yllä --no-optional-locks: status päivittäisi indeksin ja tekisi työpuusta tuoreen.)
   local gitdir tuorein
@@ -710,6 +733,11 @@ siivoa_yksi() {
   [ -n "$tuorein" ] || tuorein=0
   local tunteja=$(( ($(nyt) - tuorein) / 3600 ))
   [ "$tunteja" -ge "$ika" ] || return 1
+  local kesken; for kesken in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do [ ! -e "$gitdir/$kesken" ] || return 1; done
+  if [ -e "$gitdir/locked" ]; then echo "Ohitettu: $polku on lukittu (git worktree unlock)"; return 1; fi
+  if { printf '%s\n' "$lahto"; find /proc/[0-9]*/cwd -maxdepth 0 -printf '%l\n' 2>/dev/null || true; } | awk -v p="$polku/" 'index($0 "/", p) == 1 { on = 1 } END { exit !on }'; then
+    echo "Ohitettu: $polku on jonkin ohjelman työkansio"; return 1
+  fi
   if [ "$poista" = 1 ]; then
     git worktree remove "$polku" || { echo "  ei poistettu: $polku" >&2; return 1; }
     if [ -n "$haara" ]; then git branch -d "$haara" >/dev/null 2>&1 || echo "  haara jäi: $haara" >&2; fi
@@ -945,7 +973,7 @@ jatka() {
     if [ "$kuiva" = 1 ]; then echo "[$nimi] $tapa: (cd $juuri && $ajo)"; continue; fi
     echo "  $nimi $tapa."
     [ "$(ohjelma)" = claude ] || gemini_uudestaan "$nimi"
-    if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$juuri" "$ajo"
+    if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$TYOKANSIO" "$ajo"
     else avaa_ikkuna "$nimi" "$ajo"; fi
     avattu=$((avattu + 1))
   done < "$kokoonpano"

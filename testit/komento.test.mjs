@@ -257,7 +257,61 @@ test('siivoa: pelkkä tarkistus ei tee työpuusta tuoretta', t => {
   assert.match(y.ok('siivoa'), /Koe-a/); assert.match(y.ok('siivoa'), /Koe-a/)
 })
 
+test('siivoa ei poista työpuuta, jossa on työ kesken', async t => {
+  const y = ymparisto(t, { origin: true }), polku = n => join(y.juuri, `Koe-${n}`)
+  const nimet = ['piilossa', 'rebase', 'lukittu', 'ohjelma', 'oma']
+  for (const n of nimet) y.git('worktree', 'add', '-q', polku(n), '-b', `feat/${n}`, 'origin/main')
+  // Käyttäjän asetus piilottaa seuraamattomat tiedostot myös git worktree removelta.
+  y.git('config', 'status.showUntrackedFiles', 'no'); writeFileSync(join(polku('piilossa'), 'uusi.txt'), 'x')
+  y.git('-C', polku('rebase'), 'commit', '-q', '--allow-empty', '-m', 'kesken')
+  assert.throws(() => execFileSync('git', ['-C', polku('rebase'), 'rebase', '-q', '--force-rebase', '--exec', 'false', 'HEAD~1'], { env: y.env, stdio: 'ignore' }))
+  y.git('-C', polku('rebase'), 'reset', '-q', '--hard', 'origin/main')
+  y.git('worktree', 'lock', polku('lukittu'))
+  const ohjelma = spawn(SLEEP, ['60'], { cwd: polku('ohjelma'), stdio: 'ignore' }); t.after(() => ohjelma.kill())
+  const vanha = new Date(Date.now() - 8 * 3600e3)
+  for (const f of execFileSync('find', [join(y.repo, '.git/worktrees'), '-type', 'f'], { encoding: 'utf8' }).trim().split('\n')) utimesSync(f, vanha, vanha)
+  const ulos = y.ok('siivoa', '--poista', { cwd: polku('oma') })
+  for (const n of nimet) assert.equal(existsSync(polku(n)), true, `${n}: ${ulos}`)
+  assert.match(ulos, /Koe-lukittu on lukittu/); assert.match(ulos, /Koe-ohjelma on jonkin ohjelman työkansio/); assert.match(ulos, /Koe-oma on jonkin/)
+  assert.match(ulos, /Ei siivottavaa/)
+  assert.match(y.ok('siivoa', '--poista'), /Poistettu: .*Koe-oma/) // pääkopiosta ajettuna se on vapaa
+})
+
 // --- Käynnistys ---------------------------------------------------------------------------------
+
+// Toinen repo samaan ympäristöön. Palauttaa sen kansion.
+function toinenRepo(y, ...polku) {
+  const kansio = join(y.juuri, ...polku); mkdirSync(kansio, { recursive: true })
+  for (const a of [['init', '-q', '-b', 'main'], ['commit', '-q', '--allow-empty', '-m', 'alku']]) execFileSync('git', a, { cwd: kansio, env: y.env })
+  return kansio
+}
+const YKSI = ['--ei-liity', '--ei-katselmusta', '--ei-jahtia', '1']
+
+test('samannimisillä repoilla on omat tiimit', t => {
+  const y = ymparisto(t), cwd = toinenRepo(y, 'toinen', 'Koe repo-v1') // piste ja viiva ovat tmuxissa sama merkki
+  y.ok(...YKSI); assert.deepEqual(y.ikkunat(), ['lisays-1'])
+  assert.match(y.ok('tila', { cwd }), /Tiimi ei ole käynnissä/)
+  y.ok(...YKSI, '--rooli', 'x', { cwd: (mkdirSync(join(y.koti, '.claude/skills/x'), { recursive: true }), writeFileSync(join(y.koti, '.claude/skills/x/SKILL.md'), ''), cwd) })
+  assert.deepEqual(y.ikkunat(), ['lisays-1']); assert.match(y.ok('tila', { cwd }), /^0: lisays-1.*\n1: x/)
+  assert.equal(rivit(y.tmux('list-sessions')).length, 2)
+  // Ensimmäinen suljetaan: toinen löytyy yhä omalla nimellään, eikä ensimmäisen uusi käynnistys osu siihen.
+  y.ok('lopeta', '--kylla'); assert.match(y.ok('tila', { cwd }), /1: x/)
+  y.ok('jatka', '--ei-liity'); y.ok('lopeta', '--kylla', { cwd })
+  assert.deepEqual(y.ikkunat(), ['lisays-1']); assert.match(y.ok('tila', { cwd }), /Tiimi ei ole käynnissä/)
+})
+
+test('repon nimessä ja polussa voi olla #', t => {
+  const y = ymparisto(t), cwd = toinenRepo(y, 'a#{pid}', 'C#Demo')
+  y.ok(...YKSI, { cwd })
+  assert.equal(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{pane_current_path}'), `tiimi-C-Demo|${cwd}`)
+  assert.match(y.ok('tila', { cwd }), /^0: lisays-1/)
+})
+
+test('alimoduulin tiimi käynnistyy alimoduulin kansioon', t => {
+  const y = ymparisto(t), lahde = toinenRepo(y, 'lahde')
+  y.git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', lahde, 'osa')
+  assert.match(y.ok('--kuiva', { cwd: join(y.repo, 'osa') }), new RegExp(`\\(cd ${join(y.repo, 'osa')} `))
+})
 
 test('--kuiva näyttää käynnistyksen eikä muuta mitään', t => {
   const y = ymparisto(t)
