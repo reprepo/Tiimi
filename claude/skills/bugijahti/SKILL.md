@@ -34,7 +34,7 @@ Toimeksianto: $ARGUMENTS
    tyypillä `metsastaja` (enintään projektin sallima määrä, oletus 2) taustalle. Toimeksiannossa: työpuun
    polku, alueet, projektin testikomento yhdelle tiedostolle, tunnetut ja tarkoitukselliset asiat, joita
    ei raportoida.
-4. Ajasta päähaaran tarkistus 20 minuutin välein.
+4. Ajasta päähaaran tarkistus 20 minuutin välein, jos sitä ei ole jo ajastettu (sääntöjen kohta 7).
 
 ## Kierros
 

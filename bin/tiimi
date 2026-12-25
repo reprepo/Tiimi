@@ -1273,7 +1273,7 @@ keskustelu_on() {
   else grep -qs '"type":"assistant"' "$KESKUSTELUT"/*/"$2.jsonl"; fi
 }
 
-JATKOKEHOTE="Istunto katkesi ja käynnistettiin uudelleen. Jatka siitä, mihin jäit: tarkista ensin työpuidesi ja haarojesi tila, luo ajastukset uudelleen (ne katosivat istunnon mukana), vapauta mahdollisesti sinulle jäänyt merge-vuoro, jos et ole mergeämässä, ja jatka sitten toimeksiantoasi."
+JATKOKEHOTE="Istunto katkesi ja käynnistettiin uudelleen. Jatka siitä, mihin jäit: tarkista ensin työpuidesi ja haarojesi tila, listaa ajastuksesi (CronList tai vastaava työkalu; ne ovat voineet palautua istunnon mukana), luo vain puuttuvat ja poista kaksoiskappaleet, vapauta mahdollisesti sinulle jäänyt merge-vuoro, jos et ole mergeämässä, ja jatka sitten toimeksiantoasi."
 
 # Keskustelua ei ole tallessa: rooli alkaa alusta, ja sana Jatko kertoo sille, että työ on jo aloitettu.
 jatkon_kehote() { local rooli="${1%% *}"; printf '%s Jatko.%s' "$rooli" "${1#"$rooli"}"; }

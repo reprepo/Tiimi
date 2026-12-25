@@ -209,7 +209,8 @@ Kokoa yksi raportti koko tiimin työstä käynnistyksestä (tai edellisestä rap
 ## `jatka`
 
 1. `tiimi jatka --ei-liity`. Se käynnistää puuttuvat istunnot uudelleen ja jatkaa niiden keskusteluja.
-2. Tarkista `tiimi tila` ja esittäydy istunnoille. Luo vahdin ja takarajan ajastukset uudestaan.
+2. Tarkista `tiimi tila` ja esittäydy istunnoille. Listaa ajastuksesi (sääntöjen kohta 7): luo vahti ja
+   takarajan raportti vain, jos ne puuttuvat, ja poista kaksoiskappaleet.
 3. Pyydä jokaiselta istunnolta tilanne ja kerro käyttäjälle, mihin kukin jäi.
 
 ## `siivoa`

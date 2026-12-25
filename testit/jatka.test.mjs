@@ -18,7 +18,7 @@ test('jatka palauttaa suljetun tiimin ja jatkaa keskusteluja', async t => {
   const ennen = y.kutsut().length
   assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 2 istuntoa/); await y.kaikkiElossa()
   const [k, l] = y.kutsut().slice(ennen).sort((a, b) => valinta(a, '-n') < valinta(b, '-n') ? -1 : 1)
-  assert.equal(valinta(k, '--resume'), alussa[0][1]); assert.match(k.at(-1), /^Istunto katkesi/)
+  assert.equal(valinta(k, '--resume'), alussa[0][1]); assert.match(k.at(-1), /^Istunto katkesi.*luo vain puuttuvat ja poista kaksoiskappaleet/) // Claude palauttaa ajastukset itse
   assert.equal(valinta(l, '--session-id'), lisaysSid); assert.equal(l.at(-1), '/lisays Jatko. Tee yksi')
   assert.deepEqual(y.kokoonpano(), alussa); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1'])
 })
