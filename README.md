@@ -52,6 +52,7 @@ Avaa projektisi kansio (sen pitää olla git-repo), käynnistä `claude` tai `ag
 | `/tiimi päätökset` | kysyy sinulta valinnat, jotka agentit jättivät odottamaan |
 | `/tiimi siivoa` | poistaa valmiit työpuut luvallasi |
 | `/tiimi lopeta` | sulkee tiimin; keskeneräinen työ jää talteen |
+| `/tiimi lopeta bugijahti` | sulkee yhden agentin, eikä `/tiimi jatka` palauta sitä |
 | `/agentit` | avaa ja tiivistää agenttilistan (vain Claude Code) |
 | `/tiimi-tila` | näyttää työpuut, haarat ja istunnot |
 

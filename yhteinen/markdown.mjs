@@ -46,7 +46,8 @@ const solut = r => r.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(s => 
 const onErotin = r => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(r) && r.includes('|')
 
 function taulukko(rivit, leveys) {
-  const data = rivit.filter(r => !onErotin(r)).map(solut), n = Math.max(...data.map(r => r.length))
+  // Vain toinen rivi on otsikon alaviiva: muut viivat ovat sisältöä, esimerkiksi puuttuvia arvoja.
+  const data = rivit.filter((_, i) => i !== 1).map(solut), n = Math.max(...data.map(r => r.length))
   const levein = Array.from({ length: n }, (_, i) => Math.max(1, ...data.map(r => leveysOn(r[i] ?? []))))
   // Liian leveä taulukko: levein sarake kapenee, kunnes rivi mahtuu.
   const tilaa = leveys - 3 * (n - 1)

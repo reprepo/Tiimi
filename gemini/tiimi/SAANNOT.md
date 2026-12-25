@@ -140,6 +140,8 @@ yhtäaikaiseen testiajoon ja kahden mergen osumisen päällekkäin.
 - Käyttäjä lukee raportteja agenttilistasta, jossa näkyy kierroksen viimeinen viesti ja sen ensimmäinen rivi.
   Kirjoita tulos siihen viestiin ja tärkein asia ensimmäiselle riville.
 - Jos käyttäjä antaa ohjeen suoraan sinun istunnossasi, noudata sitä ja kerro siitä johtajalle viestillä.
+- Istunnon sulkee vain johtaja käyttäjän pyynnöstä (`tiimi lopeta <ikkuna>`). Kun johtaja kertoo sulkevansa istuntosi, committaa
+  kesken oleva työ omaan haaraasi, vapauta merge-vuoro ja selain ja vastaa, mitkä haarat ja työpuut jäävät ja mitä niissä on kesken.
 - Kun johtaja pyytää tilannetta tai yhteenvetoa, vastaa lyhyesti samalla rakenteella: mergetty
   (commitit), työn alla, jätetty pois, auki, päätösjonoon viety.
 - Auki jääneet kohdat kirjataan projektin avointen asioiden listaan, jos projektilla on sellainen.
