@@ -737,6 +737,12 @@ test('lopeta sulkee agentin, jonka ikkunan käyttäjä on liittänyt omaan tmux-
   y.ok('lopeta', '--kylla'); assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}')), ['oma|'])
 })
 
+test('lopeta sulkee siirretynkin agentin, kun se ajetaan tiimin omasta tmux-ikkunasta', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-session', '-d', '-s', 'muu', `'${SLEEP}' 60`); y.tmux('join-pane', '-d', '-s', `=${y.istunto}:=lisays-1`, '-t', '=muu:')
+  y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', '-c', y.repo, `'${KOMENTO}' lopeta --kylla`)
+  await odota(() => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}')).join() === 'muu|', 'siirretty agentti sulkeutuu')
+})
+
 test('uusi tiimi käynnistyy, vaikka tmux-istunnossa on enää käyttäjän oma ruutu, eikä se kuulu ajoon', async t => {
   const y = ymparisto(t); y.ok('ajo', 'u', '--', 'sh', '-c', `'${join(y.juuri, 'bin/tmux')}' new-session -d -s oma "'${SLEEP}' 60"`) // palvelin syntyy ajon sisällä
   await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'); const ymparistossa = () => readFileSync(`/proc/${y.tmux('list-panes', '-t', `=${y.istunto}:=lisays-1`, '-F', '#{pane_pid}').split('\n')[0]}/environ`, 'utf8')
