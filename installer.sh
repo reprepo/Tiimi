@@ -91,7 +91,8 @@ ohjelmat() {
 }
 
 # Ohjelma, johon on jo asennettu, päivitetään, vaikka sen komento ei juuri nyt löytyisi polusta.
-asennettu_kansioon() { [ -f "$LUETTELO" ] && cut -c67- "$LUETTELO" | grep -q "^$1/"; }
+# Ei grep -q: se katkaisisi putken kesken pitkän luettelon, ja vastaus olisi väärä (pipefail).
+asennettu_kansioon() { [ -f "$LUETTELO" ] && cut -c67- "$LUETTELO" | grep "^$1/" >/dev/null; }
 
 kohteet() {
   export PATH="$HOME/.local/bin:$PATH"
