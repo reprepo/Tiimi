@@ -567,6 +567,14 @@ test('lopeta <ikkuna> päättää sen katselun eikä vaihda katselijaa toiseen a
   assert.equal(r.koodi, 0); assert.match(r.ulos, /lisays-1 suljettiin\./); assert.deepEqual(katselut(), ['1 katselmus']) // muut katselut jatkuvat
 })
 
+test('tiimi katso: suljetun agentin raportti jää auki, ja tilana on suljettu', async t => {
+  const y = ymparisto(t); await y.kaynnista('1')
+  y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `'${KOMENTO}' katso`)
+  const ruutu = teksti => odota(() => y.tmux('capture-pane', '-p', '-t', '=oma:').split('\n').some(r => teksti.test(r)), String(teksti))
+  await ruutu(/lisays-1/); y.tmux('send-keys', '-t', '=oma:', 'Down', 'Down', 'Enter'); await ruutu(/^lisays-1 {2}○ odottaa/)
+  y.ok('lopeta', 'lisays-1', '--kylla'); await ruutu(/^lisays-1 {2}- suljettu/)
+})
+
 test('uusi samanniminen istunto ei peri edellisen lukkoja, mutta jatkettu pitää omansa', async t => {
   const y = ymparisto(t), nimi = 'Koe repo.v1: lisays-1'; await y.kaynnista('1')
   y.ok('vuoro', 'ota', nimi); y.ok('selain', 'ota', nimi)
