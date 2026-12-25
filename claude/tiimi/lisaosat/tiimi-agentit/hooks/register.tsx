@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agentti, Loki, Nakyma, Tiimi, Valinta } from '../types'
-import { MERKKI, NIMI, VARI, ika, jarjesta, kello, listassa, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
+import { MERKKI, NIMI, VARI, aliagentteja, ika, jarjesta, kello, listassa, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
 
 const PANEELI = 'tiimi-agentti'
 const VALI_MS = 5000
@@ -119,11 +119,22 @@ const avaaNakyma = async ($: EngineInterface, valinta: Valinta) => {
   // Paneeli saa näppäimistön vain syöttöriviltä. Kun lista on hetken piirtämättä, näppäimistö palaa sinne.
   await update($, vaihtuu, () => true)
   try {
-    await $.clock.sleep(80)
-    await $.ui.open({ id: PANEELI, title: valinta.kuvaus || valinta.nimi, focus: true, closeOnEscape: true, placement: 'full' })
+    for (const odotus of [80, 200, 500]) { // hitaalla koneella näppäimistö ei ehdi palata heti, ja a menisi syöttöriville
+      await $.clock.sleep(odotus)
+      await $.ui.open({ id: PANEELI, title: valinta.kuvaus || valinta.nimi, focus: true, closeOnEscape: true, placement: 'full' })
+      if ((await $.ui.panes()).find(p => p.id === PANEELI)?.isFocused !== false) break
+    }
   } finally {
     await update($, vaihtuu, () => false)
   }
+  await haeLoki($)
+}
+
+// Agentin näkymästä sen aliagenttiin ja takaisin: paneeli on jo auki.
+const vaihdaNakyma = async ($: EngineInterface, valinta: Valinta) => {
+  await update($, nakyma, () => ({ ...TYHJA, valinta }))
+  await update($, uudet, u => u.filter(a => a !== avainOf(valinta)))
+  await alkuun($)
   await haeLoki($)
 }
 
@@ -173,7 +184,7 @@ export const register: Register = on => {
     const t = await read($, tiimi)
     const text = !t ? `Tiimin tilaa ei voitu lukea: ${viimeisinVirhe || 'haku on kesken'}. Kokeile: tiimi agentit`
       : !t.agentit.length ? 'Tiimiä ei ole käynnistetty tässä projektissa. Käynnistä se komennolla /tiimi.'
-      : (await read($, auki)) ? 'Agenttilista on auki syöttörivin yläpuolella. Siirry siihen: ctrl+x tab. Tab valitsee agentin ja Enter avaa sen.' : 'Agenttilista on tiiviinä.'
+      : (await read($, auki)) ? 'Agenttilista on auki syöttörivin yläpuolella. Siirry siihen: ctrl+x tab. Nuolet tai Tab valitsevat agentin ja Enter avaa sen.' : 'Agenttilista on tiiviinä.'
     return { text, isTextDisplayOnly: true }
   })
 
@@ -185,23 +196,19 @@ export const register: Register = on => {
     if (e.props.hasSurvey || (await read($, vaihtuu)) || !t || t.agentit.length === 0 || (t.lopetettu && !isAuki)) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const leveys = Math.max(30, e.props.bodyColumns)
-    const rivi = (avain: string, valinta: Valinta, vari: 'success' | 'warning' | 'error' | undefined, alku: string, loppu: string) => (
-      <Button key={avain} plain onPress={() => avaaNakyma($, valinta)}>
-        <Text color={vari}>{lyhenna(alku, leveys - 1)}</Text>
-        <Text dimColor>{lyhenna(loppu, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
-      </Button>
-    )
     const s = sarakkeet(t.agentit)
-    const agentinRivit = (a: Agentti) => {
-      const uusi = uusia.includes(a.sid) ? 'uusi raportti · ' : ''
-      return [
-        rivi(a.nimi, { nimi: a.nimi, sid: a.sid, ali: null, kuvaus: a.nimi }, VARI[a.tila],
-          `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${lyhenna(tilanNimi(a), s.tila).padEnd(s.tila)}  `, `${ika(t.aika, a.toimintaAika).padEnd(6)}  ${uusi}${toiminta(a)}`),
-        ...a.alit.map(x => rivi(`${a.nimi}/${x.id}`, { nimi: a.nimi, sid: a.sid, ali: x.id, kuvaus: x.kuvaus }, VARI[x.tila],
-          `${'  '.repeat(x.syvyys)}└ ${MERKKI[x.tila]} ${lyhenna(x.kuvaus, Math.max(20, Math.floor(leveys * 0.45)))} `,
-          `${NIMI[x.tila]} ${ika(t.aika, x.aika)} · ${uusia.includes(`${a.sid}/${x.id}`) ? 'uusi raportti · ' : ''}${x.tila === 'toissa' ? x.toiminta : x.raportti?.otsikko ?? ''}`)),
-      ]
+    const agentinRivi = (a: Agentti) => {
+      const uusi = uusia.some(u => u === a.sid || u.startsWith(`${a.sid}/`)) ? 'uusi raportti · ' : ''
+      const alku = `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${lyhenna(tilanNimi(a), s.tila).padEnd(s.tila)}  `
+      return (
+        <Button key={a.nimi} plain onPress={() => avaaNakyma($, { nimi: a.nimi, sid: a.sid, ali: null, kuvaus: a.nimi })}>
+          <Text color={VARI[a.tila]}>{lyhenna(alku, leveys - 1)}</Text>
+          <Text dimColor>{lyhenna(`${ika(t.aika, a.toimintaAika).padEnd(6)}  ${uusi}${aliagentteja(a)}${toiminta(a)}`, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
+        </Button>
+      )
     }
+    // Korkeampaa listaa nuolet vierittävät eivätkä valitse.
+    const mahtuu = !isAuki || 1 + Number(isVanhentunut) + Number(t.paatokset.length > 0) + t.agentit.length <= e.props.maxRows
     return (
       <Box flexDirection="column">
         <Box gap={1}>
@@ -212,11 +219,11 @@ export const register: Register = on => {
             ))}
           </Text>
           <Button key="nayta" autoFocus label={isAuki ? 'Piilota' : 'Näytä'} onPress={() => update($, auki, a => !a)} />
-          <Box flexShrink={0}><Text dimColor>{e.props.isFocused ? 'Tab, Enter' : 'ctrl+x tab'}</Text></Box>
+          <Box flexShrink={0}><Text dimColor>{e.props.isFocused ? (mahtuu ? '↑↓ Enter' : 'Tab, Enter') : 'ctrl+x tab'}</Text></Box>
         </Box>
         {isVanhentunut && <Text color="warning">{lyhenna(`Tilaa ei saada luettua: tiedot ovat klo ${kello(t.aika)}. Kokeile: tiimi agentit`, leveys - 1)}</Text>}
         {isAuki && t.paatokset[0] && <Text color="warning">{lyhenna(`? Vastaa komennolla /tiimi päätökset: ${t.paatokset[0].kysymys}`, leveys - 1)}</Text>}
-        {isAuki && jarjesta(t.agentit).flatMap(agentinRivit)}
+        {isAuki && jarjesta(t.agentit).map(agentinRivi)}
       </Box>
     )
   })
@@ -225,6 +232,7 @@ export const register: Register = on => {
     const { Box, Button, Markdown, Text } = $.ui.resolve(e)
     const n = await read($, nakyma)
     const t = await read($, tiimi)
+    const uusia = await read($, uudet)
     const v = n.valinta
     if (!v) return <Text dimColor>Valitse agentti listasta.</Text>
     const a = t?.agentit.find(x => x.nimi === v.nimi)
@@ -254,9 +262,19 @@ export const register: Register = on => {
           {n.valilehti === 'raportit' && i + 1 < raportit.length && <Button key="vanhempi" hotkey="v" label="v Vanhempi" onPress={nayta(i + 1)} />}
           {n.valilehti === 'raportit' && i > 0 && <Button key="uudempi" hotkey="u" label="u Uudempi" onPress={nayta(i - 1)} />}
           <Button key="istunto" hotkey="a" label={v.ali ? `a Avaa ${v.nimi}` : 'a Avaa istunto'} onPress={() => avaaIstunto($, v.nimi)} />
+          {v.ali && <Button key="palaa" hotkey="p" label="p Palaa" onPress={() => vaihdaNakyma($, { nimi: v.nimi, sid: a?.sid || v.sid, ali: null, kuvaus: v.nimi })} />}
           <Button key="sulje" hotkey="q" role="dismiss" label="q Sulje" onPress={() => $.ui.close({ id: PANEELI })} />
         </Box>
         <Text dimColor>{e.props.isFocused ? 'nuolet vierittävät · Esc sulkee' : 'ctrl+x tab: siirry tähän näkymään'}</Text>
+        {!v.ali && a?.alit.map(x => {
+          const leveys = Math.max(30, e.props.bodyColumns), alku = `${'  '.repeat(x.syvyys - 1)}└ ${MERKKI[x.tila]} ${lyhenna(x.kuvaus, Math.max(20, Math.floor(leveys * 0.45)))}  `
+          return (
+            <Button key={`ali-${x.id}`} plain onPress={() => vaihdaNakyma($, { nimi: a.nimi, sid: a.sid, ali: x.id, kuvaus: x.kuvaus })}>
+              <Text color={VARI[x.tila]}>{alku}</Text>
+              <Text dimColor>{lyhenna(`${NIMI[x.tila]} ${ika(t?.aika ?? x.aika, x.aika)} · ${uusia.includes(`${a.sid}/${x.id}`) ? 'uusi raportti · ' : ''}${x.tila === 'toissa' ? x.toiminta : x.raportti?.otsikko ?? ''}`, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
+            </Button>
+          )
+        })}
         {n.ilmoitus && <Text color="warning">{n.ilmoitus}</Text>}
         {n.virhe && <Text color="warning">{lyhenna(`Lokia ei voitu lukea: ${n.virhe}`, Math.max(30, e.props.bodyColumns) - 1)}</Text>}
         {!n.loki && !n.virhe && <Text dimColor>Luetaan lokia…</Text>}

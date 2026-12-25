@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { sarakkeet, tapahtumat, yhteenveto } from '../hooks/tila'
+import { aliagentteja, sarakkeet, tapahtumat, yhteenveto } from '../hooks/tila'
 import type { Agentti, Tiimi } from '../types'
 
 const agentti = (nimi: string, muut: Partial<Agentti> = {}): Agentti => ({
@@ -69,7 +69,7 @@ test('lista avautuu, agentin raportti näkyy ja istunto avataan terminaaliin', a
   await $.command.run({ command: 'agentit', args: '' } as never)
 
   const lista = await $.ui.mount({ ...BAND, requestId: 'band' } as never)
-  expect(await lista.find({ key: 'bugijahti/a1' })).toBeDefined()
+  expect((await lista.findAll({ type: 'Text' })).map((x: any) => x.text).join('|')).toContain('1 aliagentti · ')
   await lista.press({ key: 'katselmus' })
   expect(paneelit).toEqual(['tiimi-agentti'])
   expect(ajot).toContain('tiimi lue sid-katselmus')
@@ -85,6 +85,19 @@ test('lista avautuu, agentin raportti näkyy ja istunto avataan terminaaliin', a
   expect(await paneeli.find({ type: 'Text', text: /ajoi testit/ })).toBeDefined()
   await paneeli.press({ key: 'istunto' })
   expect(ajot).toContain('tiimi avaa katselmus [terminaali]')
+
+  // Aliagentin raportti avataan agentin näkymästä, ja siitä pääsee takaisin.
+  await lista.press({ key: 'bugijahti' }); await paneeli.press({ key: 'ali-a1' })
+  expect(ajot).toContain('tiimi lue sid-bugijahti a1'); expect(await paneeli.find({ type: 'Text', text: /bugijahti › Verkkopelin metsästys/ })).toBeDefined()
+  expect(await paneeli.find({ key: 'ali-a1' })).toBeUndefined()
+  await paneeli.press({ key: 'palaa' }); expect(await paneeli.find({ key: 'ali-a1' })).toBeDefined()
+})
+
+test('agentin rivi kertoo aliagenttien määrän', () => {
+  const ali = (id: string, tila: 'toissa' | 'valmis') => ({ id, kuvaus: id, tyyppi: '', syvyys: 1, tila, aika: 1, toiminta: '', toimintaAika: 1, raportti: null })
+  expect(aliagentteja(agentti('a'))).toBe('')
+  expect(aliagentteja(agentti('a', { alit: [ali('x', 'valmis')] }))).toBe('1 aliagentti · ')
+  expect(aliagentteja(agentti('a', { alit: [ali('x', 'valmis'), ali('y', 'toissa')] }))).toBe('2 aliagenttia · ')
 })
 
 test('muussa istunnossa lista ei näy eikä mitään seurata', async ($, on) => {
@@ -101,7 +114,7 @@ test('muussa istunnossa lista ei näy eikä mitään seurata', async ($, on) => 
 
 // Johtajan istunto, jonka tila ja kello ovat testin hallinnassa.
 const johtaja = async ($: any, on: any, alku: Tiimi, koodi = 0) => {
-  const y = { nyt: alku, koodi, lukukoodi: 0, avaus: 0, luetut: [] as string[], paneelit: [] as { id: string }[], toastit: [] as string[], loki: [] as string[], kello: mock.clock(on) }
+  const y = { nyt: alku, koodi, lukukoodi: 0, avaus: 0, luetut: [] as string[], paneelit: [] as { id: string; isFocused?: boolean }[], toastit: [] as string[], loki: [] as string[], kello: mock.clock(on) }
   on('command.register', () => ({ value: { command: 'agentit' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 's1' }))
@@ -199,6 +212,14 @@ const avattuNakyma = async ($: any, on: any) => {
   const teksti = async () => (await paneeli.findAll({ type: 'Text' })).map((x: any) => x.text).join(' | ')
   return { ...y, paneeli, teksti }
 }
+
+test('näkymä avataan uudestaan, jos näppäimistö jäi syöttöriville', async ($, on) => {
+  let avauksia = 0
+  on('ui.open', () => { avauksia++; y.aseta({ paneelit: [{ id: 'tiimi-agentti', isFocused: avauksia > 1 }] }); return { value: { isPlaced: true } } })
+  const y = await johtaja($, on, tiimi([agentti('a')])), lista = await $.ui.mount({ ...BAND, requestId: 'band' } as never)
+  const painallus = lista.press({ key: 'a' }); await y.kello.advance(100); await y.kello.advance(300); await painallus
+  expect(avauksia).toBe(2)
+})
 
 test('kun katsottu agentti suljetaan, siitä kerrotaan näkymässä', async ($, on) => {
   const { aseta, paneeli, teksti } = await avattuNakyma($, on)

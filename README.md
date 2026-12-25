@@ -75,22 +75,22 @@ Yhden roolin voi käynnistää myös yksin kirjoittamalla sen komennon.
 
 ## Agenttilista Claude Codessa
 
-Johtajan istunnossa syöttörivin yläpuolella on rivi, josta näet tiimin tilan. Avattuna se näyttää kaikki istunnot ja niiden
-aliagentit:
+Johtajan istunnossa syöttörivin yläpuolella on rivi, josta näet tiimin tilan. Avattuna se näyttää jokaisen
+istunnon omalla rivillään:
 
 ```
 Tiimi lisays-2 odottaa sinua · 1 päätös sinulle · 2 töissä · 1 odottaa · 1 aliagentti  [ Piilota ]
 ? Vastaa komennolla /tiimi päätökset: Pitäisikö ostoskorin tyhjentyä uloskirjautuessa?
 ! lisays-2      odottaa sinua: lupapyyntö  2 min   muokkasi tiedostoa kauppa.ts
 ● katselmus     töissä                     nyt     Vertaa kahta korjausta
-● bugijahti     töissä                     1 min   käynnisti aliagentin: Verkkopelin metsästys
-  └ ● Verkkopelin metsästys töissä nyt · ajaa testiä
+● bugijahti     töissä                     1 min   1 aliagentti · käynnisti aliagentin: Verkkopelin metsästys
 ○ dokumentoija  odottaa                    8 min   Dokumentit ovat ajan tasalla
 ```
 
 | Näppäin | Mitä tapahtuu |
 | --- | --- |
-| `ctrl+x tab` | siirtyy listaan: `Tab` valitsee seuraavan agentin, `Shift+Tab` edellisen ja `Enter` avaa sen |
+| `ctrl+x tab` | siirtyy listaan: nuolet valitsevat agentin ja `Enter` avaa sen. Jos lista ei mahdu kokonaan näkyviin, valitse näppäimillä `Tab` ja `Shift+Tab` |
+| `Tab`, `Enter` | agentin näkymässä: valitsee ja avaa sen aliagentin. `p` palaa agenttiin |
 | `r` / `t` | agentin raportit / työvaiheet |
 | `v` / `u` | vanhempi / uudempi raportti |
 | `a` | avaa agentin oman istunnon, jossa voit lukea ja kirjoittaa |
