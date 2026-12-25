@@ -388,8 +388,8 @@ merkitse_vanhat() {
     [ -n "$(tmux show-options -pqv -t "$ruutu" @tiimi_tila)" ] || merkitse_ruutu "$ruutu" "$nimi"
   done
 }
-# elossa_ruudutta <nimi>: agentin viimeksi nähty prosessi, jos se on yhä elossa. Juuri suljetun ruudun prosessi ehtii päättyä odottaessa.
-elossa_ruudutta() { # elossa_ruudutta <nimi> <takaraja>
+# elossa_ruudutta <nimi> <takaraja>: agentin viimeksi nähty prosessi, jos se on yhä elossa. Juuri suljetun ruudun prosessi ehtii päättyä odottaessa.
+elossa_ruudutta() {
   local yritys pid
   for yritys in 1 2 3 4 5 6 7 8 9 10; do
     pid="$(node "$OSAT/agentit.mjs" prosessi "$tilakansio" "$1" 2>/dev/null || true)"; [ -n "$pid" ] || return 1
@@ -426,9 +426,6 @@ avaa_agentti() {
   merkitse_ruutu "$ruutu" "$1"
 }
 
-# avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.
-# Katselu suljetaan vasta irrotuksen jälkeen, ja agentin istunto jatkuu. Asetusta destroy-unattached ei saa käyttää:
-# tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
 # avaa_valilehteen <nimi>: istunto Windows Terminalin uuteen välilehteen. wt.exe jakaa komentorivinsä puolipisteistä ja tulkitsee
 # lainaukset omalla tavallaan, joten polut ja nimet eivät kulje siinä: ne ovat bashille lainattuina tiedostossa, jonka nimi on
 # aina turvallinen. Välilehti poistaa tiedoston käynnistyessään, ja siitä tiedetään, että se todella avautui.
@@ -451,6 +448,9 @@ avaa_valilehteen() {
   rm -f -- "$tiedosto"; virhe "uusi välilehti ei avautunut"
 }
 
+# avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.
+# Katselu suljetaan vasta irrotuksen jälkeen, ja agentin istunto jatkuu. Asetusta destroy-unattached ei saa käyttää:
+# tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
 avaa() {
   local valilehti=0; if [ "${1:-}" = --valilehti ]; then valilehti=1; shift; fi
   local nimi="${1:-}" tulos=0; nimi="${nimi#"$repo: "}"
