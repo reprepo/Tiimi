@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process'
 import readline from 'node:readline'
 import { lue, tila } from './agentit.mjs'
-import { ika, jarjesta, kello, lyhenna, lyhennaOsat, MERKKI, nappainrivi, NIMI, sarakkeet, sarakkeita, tapahtumat, tayta, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
+import { ika, jarjesta, kello, listanTila, lyhenna, lyhennaOsat, MERKKI, nappainrivi, NIMI, sarakkeet, sarakkeita, tapahtumat, tayta, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
 import { kappale, markdown } from './markdown.mjs'
 
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
@@ -26,7 +26,7 @@ const rivit = () => jarjesta(t.agentit).flatMap(a => [{ avain: a.nimi, sid: a.si
 function listanRivi(r, leveys, s) {
   const a = r.a, alku = r.syvyys
     ? `${'  '.repeat(r.syvyys)}└ ${MERKKI[a.tila]} ${lyhenna(r.otsikko, Math.max(20, Math.floor(leveys * 0.45)))}  ${NIMI[a.tila]} ${ika(t.aika, a.toimintaAika)}`
-    : `${MERKKI[a.tila]} ${tayta(a.nimi, s.nimi)}  ${tayta(tilanNimi(a), s.tila)}  ${ika(t.aika, a.toimintaAika).padEnd(6)}`
+    : `${MERKKI[a.tila]} ${tayta(a.nimi, s.nimi)}  ${tayta(listanTila(a), s.tila)}  ${ika(t.aika, a.toimintaAika).padEnd(6)}`
   const loppu = lyhenna(`${r.syvyys ? ' · ' : '  '}${toiminta(a)}`, Math.max(0, leveys - sarakkeita(alku)))
   if (r.avain === n.valittu) return vari(7, tayta(`${alku}${loppu}`, leveys))
   return `${vari(tilanVari(a.tila), lyhenna(alku, leveys))}${vari(2, loppu)}`

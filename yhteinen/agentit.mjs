@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ika, jarjesta, NIMI, sarakkeet, tilanNimi, toiminta } from './esitys.mjs'
+import { ika, jarjesta, listanTila, NIMI, sarakkeet, toiminta } from './esitys.mjs'
 import * as gemini from './gemini.mjs'
 import { elossa, HILJAA_ENINTAAN_MS, ikkunanProsessi, joukossaToissa, KAYNNISTYS_KESTAA_MS, kaynnistyshetki, komentorivilla, listaa, loppurivit, lueJson, lueTeksti, rajaaAliagentit, rivina, siisti, tiedot, VALMIS_NAKYY_MS, vanhempi } from './perus.mjs'
 
@@ -379,7 +379,7 @@ function main([komento, ...arvot]) {
     else {
       const s = sarakkeet(t.agentit)
       for (const a of jarjesta(t.agentit)) {
-        console.log(`${a.nimi.padEnd(s.nimi)}  ${tilanNimi(a).padEnd(s.tila)}  ${ika(t.aika, a.toimintaAika).padEnd(6)}  ${rivina(toiminta(a), 90)}`.trimEnd())
+        console.log(`${a.nimi.padEnd(s.nimi)}  ${listanTila(a).padEnd(s.tila)}  ${ika(t.aika, a.toimintaAika).padEnd(6)}  ${rivina(toiminta(a), 90)}`.trimEnd())
         for (const x of a.alit) console.log(`${'  '.repeat(x.syvyys)}└ ${x.kuvaus}: ${NIMI[x.tila]}${x.tila === 'toissa' ? ` · ${rivina(x.toiminta, 60)}` : ''}`)
       }
       if (!t.agentit.length) console.log('Tiimiä ei ole käynnistetty.')

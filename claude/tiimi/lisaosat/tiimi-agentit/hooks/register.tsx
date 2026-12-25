@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agentti, Loki, Nakyma, Tiimi, Valinta } from '../types'
-import { MERKKI, NIMI, VARI, aliagentteja, ika, jarjesta, kello, listassa, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
+import { MERKKI, NIMI, VARI, aliagentteja, ika, jarjesta, kello, listanTila, listassa, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
 
 const PANEELI = 'tiimi-agentti'
 const VALI_MS = 5000
@@ -101,9 +101,9 @@ const paivita = async ($: EngineInterface) => {
 
 // Käynnistää seurannan, jos tämä istunto on merkitty johtajaksi (tiimi johtaja).
 const tarkista = async ($: EngineInterface) => {
-  if (ajastin) return true
+  if (ajastin) return
   const r = await $.process.run(['tiimi', 'johtaja', '--onko', await $.session.id()], { cwd: hakemisto, timeoutMs: 10_000 }).catch(() => null)
-  if (!r || r.exitCode !== 0 || ajastin) return Boolean(ajastin)
+  if (!r || r.exitCode !== 0 || ajastin) return
   juuri = r.stdout.trim()
   ajastin = $.clock.every(VALI_MS, async () => {
     kierros += 1
@@ -111,12 +111,16 @@ const tarkista = async ($: EngineInterface) => {
     if (tarkka || kierros % 2 === 0) await paivitaTaiKerro($)
   })
   await paivitaTaiKerro($)
-  return true
+}
+
+// Näkymä alkaa alusta, ja sen raportti on nyt luettu.
+const valitse = async ($: EngineInterface, valinta: Valinta) => {
+  await update($, nakyma, () => ({ ...TYHJA, valinta }))
+  await update($, uudet, u => u.filter(a => a !== avainOf(valinta)))
 }
 
 const avaaNakyma = async ($: EngineInterface, valinta: Valinta) => {
-  await update($, nakyma, () => ({ ...TYHJA, valinta }))
-  await update($, uudet, u => u.filter(a => a !== avainOf(valinta)))
+  await valitse($, valinta)
   // Paneeli saa näppäimistön vain syöttöriviltä. Kun lista on hetken piirtämättä, näppäimistö palaa sinne.
   await update($, vaihtuu, () => true)
   try {
@@ -133,8 +137,7 @@ const avaaNakyma = async ($: EngineInterface, valinta: Valinta) => {
 
 // Agentin näkymästä sen aliagenttiin ja takaisin: paneeli on jo auki.
 const vaihdaNakyma = async ($: EngineInterface, valinta: Valinta) => {
-  await update($, nakyma, () => ({ ...TYHJA, valinta }))
-  await update($, uudet, u => u.filter(a => a !== avainOf(valinta)))
+  await valitse($, valinta)
   await alkuun($)
   await haeLoki($)
 }
@@ -212,7 +215,7 @@ export const register: Register = on => {
     const s = sarakkeet(t.agentit)
     const agentinRivi = (a: Agentti) => {
       const uusi = uusia.some(u => u === a.sid || u.startsWith(`${a.sid}/`)) ? 'uusi raportti · ' : ''
-      const alku = `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${lyhenna(tilanNimi(a), s.tila).padEnd(s.tila)}  `
+      const alku = `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${listanTila(a).padEnd(s.tila)}  `
       return (
         <Button key={a.nimi} plain onPress={() => avaaNakyma($, { nimi: a.nimi, sid: a.sid, ali: null, kuvaus: a.nimi })}>
           <Text color={VARI[a.tila]}>{lyhenna(alku, leveys - 1)}</Text>
@@ -248,6 +251,7 @@ export const register: Register = on => {
     const uusia = await read($, uudet)
     const v = n.valinta
     if (!v) return <Text dimColor>Valitse agentti listasta.</Text>
+    const leveys = Math.max(30, e.props.bodyColumns)
     const a = t?.agentit.find(x => x.nimi === v.nimi)
     const kohde = v.ali ? a?.alit.find(x => x.id === v.ali) : a
     const raportit = n.loki?.raportit ?? []
@@ -266,7 +270,7 @@ export const register: Register = on => {
       <Box flexDirection="column">
         <Text wrap="truncate-end">
           <Text bold>{v.ali ? `${v.nimi} › ${v.kuvaus}` : v.nimi}</Text>
-          {kohde && <Text color={VARI[kohde.tila]}>{`  ${MERKKI[kohde.tila]} ${NIMI[kohde.tila]}`}</Text>}
+          {kohde && <Text color={VARI[kohde.tila]}>{`  ${MERKKI[kohde.tila]} ${tilanNimi(kohde)}`}</Text>}
           {kohde && t && <Text dimColor>{`  viimeksi ${ika(t.aika, kohde.toimintaAika)}`}</Text>}
         </Text>
         {/* Avaamista ei jäädä odottamaan: katselu kestää kauan, ja Claude Code antaa painallukselle vain 10 sekuntia. */}
@@ -281,16 +285,16 @@ export const register: Register = on => {
         </Box>
         <Text dimColor>{e.props.isFocused ? 'nuolet vierittävät · Esc sulkee' : 'ctrl+x tab: siirry tähän näkymään'}</Text>
         {!v.ali && a?.alit.map(x => {
-          const leveys = Math.max(30, e.props.bodyColumns), alku = `${'  '.repeat(x.syvyys - 1)}└ ${MERKKI[x.tila]} ${lyhenna(x.kuvaus, Math.max(20, Math.floor(leveys * 0.45)))}  `
+          const alku = `${'  '.repeat(x.syvyys - 1)}└ ${MERKKI[x.tila]} ${lyhenna(x.kuvaus, Math.max(20, Math.floor(leveys * 0.45)))}  `
           return (
             <Button key={`ali-${x.id}`} plain onPress={() => vaihdaNakyma($, { nimi: a.nimi, sid: a.sid, ali: x.id, kuvaus: x.kuvaus })}>
               <Text color={VARI[x.tila]}>{alku}</Text>
-              <Text dimColor>{lyhenna(`${NIMI[x.tila]} ${ika(t?.aika ?? x.aika, x.aika)} · ${uusia.includes(`${a.sid}/${x.id}`) ? 'uusi raportti · ' : ''}${x.tila === 'toissa' ? x.toiminta : x.raportti?.otsikko ?? ''}`, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
+              <Text dimColor>{lyhenna(`${NIMI[x.tila]} ${ika(t?.aika ?? x.toimintaAika, x.toimintaAika)} · ${uusia.includes(`${a.sid}/${x.id}`) ? 'uusi raportti · ' : ''}${x.tila === 'toissa' ? x.toiminta : x.raportti?.otsikko ?? ''}`, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
             </Button>
           )
         })}
         {n.ilmoitus && <Text color="warning">{n.ilmoitus}</Text>}
-        {n.virhe && <Text color="warning">{lyhenna(`Lokia ei voitu lukea: ${n.virhe}`, Math.max(30, e.props.bodyColumns) - 1)}</Text>}
+        {n.virhe && <Text color="warning">{lyhenna(`Lokia ei voitu lukea: ${n.virhe}`, leveys - 1)}</Text>}
         {!n.loki && !n.virhe && <Text dimColor>Luetaan lokia…</Text>}
         {n.loki && n.valilehti === 'raportit' && !r && <Text dimColor>Ei vielä raportteja. Työvaiheet näkyvät painikkeesta t.</Text>}
         {n.loki && n.valilehti === 'raportit' && r && (

@@ -2,14 +2,14 @@
 import type { AgentinTila, Agentti, Tiimi } from '../types'
 import * as esitys from './esitys.mjs'
 
-export { ika, jarjesta, kello, lyhenna, MERKKI, NIMI, sarakkeet, sarakkeita, tilanNimi } from './esitys.mjs'
+export { ika, jarjesta, kello, listanTila, lyhenna, MERKKI, NIMI, sarakkeet, sarakkeita, tilanNimi } from './esitys.mjs'
 const { AVAIN } = esitys
 
 export const VARI: Partial<Record<AgentinTila, 'success' | 'warning' | 'error'>> = {
   toissa: 'success', tarvitsee: 'warning', kaatunut: 'error', keskeytynyt: 'error',
 }
 /** Aliagentit näkyvät listassa vain lukumääränä, jotta lista mahtuu näkyviin ja nuolet valitsevat. Rivit ovat agentin näkymässä. */
-export const aliagentteja = ({ alit }: Agentti): string => alit.length ? `${alit.length} aliagentti${alit.length > 1 ? 'a' : ''} · ` : ''
+export const aliagentteja = ({ alit }: Agentti): string => alit.length ? `${esitys.aliagentteja(alit.length)} · ` : ''
 export const toiminta = (a: Agentti): string => esitys.toiminta(a, '/tiimi jatka')
 
 type Osa = { teksti: string; huomio: boolean }
