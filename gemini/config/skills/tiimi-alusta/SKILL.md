@@ -61,7 +61,7 @@ Sinä ajat komennot. Käyttäjä vain katsoo listan, vastaa kysymyksiin ja antaa
 `git init`, `git add` tai `git commit` äläkä muokkaa tiedostoa `.gitignore`.
 
 1. Aja `tiimi repo tarkista`. Se ei muuta mitään. Jos se kieltäytyy, kerro syy ja sen neuvo ja lopeta. Älä kierrä kieltoa.
-2. Näytä käyttäjälle koko tuloste ja kerro selkokielellä: nämä tallennetaan, nämä jäävät pois ja miksi, nämä rivit lisätään tiedostoon
+2. Näytä käyttäjälle koko tuloste ennen kuin kysyt mitään, myös ennen kohdan 3 kysymyksiä, ja kerro selkokielellä: nämä tallennetaan, nämä jäävät pois ja miksi, nämä rivit lisätään tiedostoon
    `.gitignore`. Pois jätetyt tiedostot säilyvät kansiossa, mutta agentit eivät näe niitä. Sano myös, että haku ei löydä kaikkia
    salaisuuksia: jos listalla on jotain, mitä ei saa tallentaa, käyttäjän pitää sanoa se nyt.
 3. Jos pois jäi projektin oma koodi- tai asetustiedosto, koska siinä on salaisuus ("sisältää: ..."), sovellus ei luultavasti toimi
@@ -70,9 +70,12 @@ Sinä ajat komennot. Käyttäjä vain katsoo listan, vastaa kysymyksiin ja antaa
      tässä keskustelussa." Kun käyttäjä valitsee tämän, älä avaa kooditiedostoa etkä `.env`-tiedostoa, vaan aja
      `tiimi repo siirra-env <tiedosto> <NIMI> --tilalle '<koodi>'`. Koodi on se, millä tiedoston kieli lukee ympäristömuuttujan,
      esimerkiksi `process.env.NIMI` tai `os.environ["NIMI"]`. Komento lisää rivin, tarkistaa, ettei nimi ole jo käytössä, ja kertoo, onko
-     tiedostossa vielä muita salaisuuksia: siirrä nekin samalla tavalla. Jos komento kieltäytyy, käyttäjä siirtää salaisuuden itse.
-     Kun muita ei ole, voit avata kooditiedoston ja tarkistaa, että sovellus lukee `.env`-tiedoston. Käynnistä tarkistus uudestaan ilman
-     valintaa `--ota`: tiedosto on nyt tallennettavien listalla.
+     tiedostossa vielä muita salaisuuksia: siirrä nekin samalla tavalla. Jos komento kieltäytyy, käyttäjä siirtää salaisuuden itse:
+     välitä komennon neuvo sellaisenaan.
+     Kun muita ei ole, avaa siirretty kooditiedosto ja tarkista, lataako sovellus `.env`-tiedoston käynnistyessään. Kerro tulos aina
+     käyttäjälle. Jos se ei lataa tai et saa sitä selville, sano, että sovellus voi lakata toimimasta, ja neuvo, miten lataus lisätään
+     (esimerkiksi `node --env-file=.env <tiedosto>` tai Pythonissa `python-dotenv`). Älä muuta käynnistystä kysymättä.
+     Käynnistä tarkistus uudestaan ilman valintaa `--ota`: tiedosto on nyt tallennettavien listalla.
    - **Jätetään tiedosto pois**: "Agentit eivät näe tiedostoa eivätkä voi muuttaa sitä."
    - **Otetaan tiedosto mukaan**: "Salaisuus jää repon historiaan, vaikka se myöhemmin poistettaisiin tiedostosta. Jos repo joskus
      viedään verkkoon, salaisuus menee mukana." Valinta: `--ota <polku>`.
@@ -126,6 +129,8 @@ Yksi ask_question-kierros. Kerro kysymyksessä, mitä löysit, ja ehdota sitä o
 - **Avointen asioiden lista**: olemassa oleva tiedosto, uusi `docs/AVOIMET.md` tai ei listaa.
 - **Vienti repoon**: commit ja push päähaaraan / commit omaan haaraan / jätä commitoimatta. Jos etärepoa ei ole, ensimmäinen
   vaihtoehto on "tallenna versioksi kansioosi" ja suositus: agentit näkevät osion vasta, kun se on päähaarassa.
+  Selite: "Alustuksen tiedostot tulevat kansioosi heti, eikä niistä kysytä enää erikseen." Vastaus on lupa vain alustuksen omiin
+  tiedostoihin (`AGENTS.md` ja avointen asioiden lista), myös kun testejä ei ole.
 
 ## 4. Kirjoita
 
