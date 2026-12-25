@@ -87,6 +87,17 @@ test('avaa näyttää agentin siitä ikkunasta, johon sen ruutu on siirretty', a
   await odota(() => rivit(y.tmux('list-sessions', '-F', '#{session_name} #{session_attached} #{window_name} #{pane_id}')).some(r => r.includes('-katselu-') && r.endsWith(` 1 lisays-1 ${omaId}`)), 'ikkunan oma agentti valitaan')
 })
 
+test('avaa neuvoo paluunäppäimen myös, kun johtaja on itse tmuxissa', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const palvelin = y.tmux('display-message', '-p', '-t', `=${y.istunto}:`, '#{socket_path}').trim()
+  const neuvo = async env => {
+    const l = spawn('script', ['-qec', `stty cols 80 rows 14; '${KOMENTO}' avaa katselmus`, '/dev/null'], { cwd: y.repo, env: { ...y.env, ...env } }); l.stdin.on('error', () => {}); t.after(() => { l.kill() })
+    const katselu = () => rivit(y.tmux('list-sessions', '-F', '#{session_name}')).find(r => r.includes('-katselu-'))
+    await odota(() => katselu() && y.tmux('show-options', '-t', `=${katselu()}:`, 'status-right').includes('johtajan'), 'katselu aukeaa')
+    const teksti = y.tmux('show-options', '-t', `=${katselu()}:`, 'status-right'); y.tmux('kill-session', '-t', `=${katselu()}`); return teksti
+  }
+  assert.match(await neuvo({}), /" Ctrl-b d: takaisin/); assert.match(await neuvo({ TMUX: `${palvelin},1,0` }), /" Ctrl-b Ctrl-b d: takaisin/)
+})
+
 test('käyttäjän oma ruutu ei näy agenttina, kun agentin ruutu on suljettu', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
   const ikkuna = `=${y.istunto}:=lisays-1`, ruudut = () => rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id} #{pane_pid}')), [agentti] = ruudut()
