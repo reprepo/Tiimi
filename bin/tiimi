@@ -178,7 +178,8 @@ if [ -n "$tyokansio" ]; then juuri="$(cd "$yhteinen" && cd "$tyokansio" && pwd |
 elif [ ! -e "$juuri/.git" ]; then
   # Git-hakemisto on erillään (git init --separate-git-dir). Pääkopion tietää vain siinä ajettu komento, joten se kirjataan muistiin.
   if [ "$(cd "$(git rev-parse --git-dir)" && pwd)" = "$yhteinen" ] && tyokansio="$(git rev-parse --show-toplevel 2>/dev/null)"; then
-    juuri="$tyokansio"; printf '%s\n' "$juuri" > "$tilakansio/juuri"
+    juuri="$tyokansio"
+    [ "$(cat "$tilakansio/juuri" 2>/dev/null)" = "$juuri" ] || { printf '%s\n' "$juuri" > "$tilakansio/juuri"; } 2>/dev/null || true
   elif [ -s "$tilakansio/juuri" ]; then juuri="$(cat "$tilakansio/juuri")"; fi
 fi
 [ -d "$juuri" ] || virhe "pääkopiota ei löytynyt"
@@ -199,12 +200,7 @@ istunnon_nimi() {
   done <<<"$rivit"
   printf '%s' "$nimi"
 }
-# Nimi kirjataan, koska tiimi katso, tiimi seuraa ja johtajan tilarivi ovat auki, vaikka nimi vaihtuisi.
-valitse_istunto() {
-  istunto="$(istunnon_nimi)"
-  [ "$(cat "$tilakansio/istunto" 2>/dev/null)" = "$istunto" ] || printf '%s\n' "$istunto" > "$tilakansio/istunto"
-}
-valitse_istunto
+istunto="$(istunnon_nimi)"
 
 kokoonpano="$tilakansio/kokoonpano.tsv"
 paatokset="$tilakansio/paatokset.tsv"
@@ -266,9 +262,13 @@ avaa_ikkuna() {
       sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
       return 0
     fi
-    valitse_istunto
+    istunto="$(istunnon_nimi)"
     # 8>&-: palvelin jäisi pitämään käynnistysvuoroa
-    if ilmoitus="$(tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)"; then return 0; fi
+    if ilmoitus="$(tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)"; then
+      # tiimi katso, tiimi seuraa ja johtajan tilarivi ovat auki, vaikka nimi vaihtuisi. Kirjataan vain täällä: muu komento voi
+      # päätellä nimen väärin, jos se ei pääse tmuxiin (hiekkalaatikko).
+      printf '%s\n' "$istunto" > "$tilakansio/istunto"; return 0
+    fi
   done
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
@@ -406,7 +406,7 @@ kaynnistysvuoro() {
   tarvitsee_flockin
   exec 8>"$tilakansio/kaynnistys.flock"
   flock -n 8 || { echo "Odotetaan, että toinen käynnistys tai sulkeminen valmistuu."; flock 8; }
-  valitse_istunto # odottaessa on voinut käynnistyä samannimisen repon tiimi
+  istunto="$(istunnon_nimi)" # odottaessa on voinut käynnistyä samannimisen repon tiimi
 }
 
 # Merge-vuoro ja selain ovat kansioita, joissa on haltijan nimi (kuka) ja ottoaika (alku). Kesken jäänyt lukko näkyy vanhana.
