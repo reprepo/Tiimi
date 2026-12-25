@@ -821,6 +821,11 @@ test('toiseen tmux-istuntoon siirretty agentti ei käynnisty toiseen kertaan ja 
   y.tmux('new-session', '-d', '-s', 'muu', `'${SLEEP}' 60`); y.tmux('join-pane', '-d', '-s', `=${y.istunto}:=lisays-1`, '-t', '=muu:')
   assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.equal(y.kutsut().length, kutsuja)
   assert.match(y.aja('avaa', 'lisays-1').virhe, /lisays-1 on siirretty toiseen tmux-istuntoon: muu/)
+  assert.match(y.ok('tila'), /^lisays-1 \(toisessa tmux-istunnossa\)$/m)
+  // tiimi katso näyttää avaamisen syyn: komennon oma tuloste jää näkymän alle.
+  y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `'${KOMENTO}' katso`); const kuva = () => y.tmux('capture-pane', '-p', '-t', '=oma:')
+  await odota(() => kuva().includes('q lopeta'), 'näkymä'); y.tmux('send-keys', '-t', '=oma:', 'Down', 'Down', 'Down', 'a')
+  await odota(() => /^lisays-1 on siirretty toiseen tmux-istuntoon: muu$/m.test(kuva()), 'syy'); y.tmux('kill-session', '-t', '=oma')
   // Tiimin oma istunto on poissa: uusi tiimi ei aloita elossa olevan agentin rinnalla.
   y.tmux('kill-session', '-t', `=${y.istunto}`); const r = y.aja('--ei-liity'); assert.equal(r.koodi, 1); assert.match(r.virhe, /toisessa tmux-istunnossa: lisays-1/); assert.deepEqual(y.kokoonpano(), alussa)
   assert.match(y.ok('jatka', '--ei-liity'), /katselmus jatkaa[^]*lisays-1 on käynnissä/); await y.kaikkiElossa()

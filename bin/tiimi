@@ -1345,6 +1345,7 @@ case "${1:-}" in
       echo "Tiimi ei ole käynnissä ($istunto)."
       [ -s "$kokoonpano" ] && echo "Tallennettu kokoonpano: $(cut -f1 "$kokoonpano" | tr '\n' ' ') (tiimi jatka)"
     fi
+    muualla | sed 's/^\([^ ]*\) .*/\1 (toisessa tmux-istunnossa)/'
     vuoro_tila
     selain_tila
     ajo_tila
