@@ -3,7 +3,7 @@
 // verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -566,6 +566,18 @@ test('tiimi katso: suljetun agentin raportti jää auki, ja tilana on suljettu',
   const ruutu = teksti => odota(() => y.tmux('capture-pane', '-p', '-t', '=oma:').split('\n').some(r => teksti.test(r)), String(teksti))
   await ruutu(/lisays-1/); y.tmux('send-keys', '-t', '=oma:', 'Down', 'Down', 'Enter'); await ruutu(/^lisays-1 {2}○ odottaa/)
   y.ok('lopeta', 'lisays-1', '--kylla'); await ruutu(/^lisays-1 {2}- suljettu/)
+})
+
+test('tiimi katso: avoin raportti seuraa istuntoa, kun /clear vaihtaa sen tunnisteen', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
+  const loki = (sid, teksti) => writeFileSync(join(y.koti, `.claude/projects/p/${sid}.jsonl`), [{ type: 'assistant', uuid: sid, timestamp: '2026-01-01T10:00:00Z', message: { id: sid, content: [{ type: 'text', text: teksti }] } }, { type: 'system', subtype: 'turn_duration', timestamp: '2026-01-01T10:00:00Z' }].map(o => `${JSON.stringify(o)}\n`).join(''))
+  loki(y.kokoonpano()[0][1], 'Vanha raportti')
+  y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `'${KOMENTO}' katso`)
+  const ruutu = teksti => odota(() => y.tmux('capture-pane', '-p', '-t', '=oma:').includes(teksti), teksti)
+  await ruutu('lisays-1'); y.tmux('send-keys', '-t', '=oma:', 'Enter'); await ruutu('Vanha raportti')
+  loki('uusi-sid', 'Uusi raportti')
+  const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio).filter(f => f.endsWith('.json')), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
+  writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi-sid' })); await ruutu('Uusi raportti')
 })
 
 test('uusi samanniminen istunto ei peri edellisen lukkoja, mutta jatkettu pitää omansa', async t => {
