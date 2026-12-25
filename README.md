@@ -127,7 +127,8 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
   projekteissa, joissa se sopii sinulle.
 - Agentit pushaavat vain projektin ohjetiedostoon kirjatun pushsäännön mukaan.
 - Jos projektilla ei ole etärepoa, mitään ei lähetetä verkkoon. Valmis työ siirtyy omaan kansioosi, kun testit ovat vihreät. Jos
-  testejä ei ole, hyväksyt jokaisen erän itse. Tallentamattomia muutoksiasi ei korvata: agentti kysyy ensin, mitä niille tehdään.
+  testejä ei ole tai niitä ei saa ajettua, hyväksyt jokaisen erän itse. Tallentamattomia muutoksiasi ei korvata: agentti kysyy
+  ensin, mitä niille tehdään.
 
 ### Tiimi ja oma tmuxisi
 
