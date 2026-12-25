@@ -41,6 +41,8 @@ test('kaatumisesta kerrotaan vasta toisella peräkkäisellä havainnolla', () =>
   const ennen = tiimi([agentti('a')]), kaatunut = tiimi([agentti('a', { tila: 'kaatunut' })])
   expect(tapahtumat(ennen, kaatunut)).toEqual([])
   expect(tapahtumat(kaatunut, kaatunut).map(i => i.laji)).toEqual(['kaatunut'])
+  const taustalla = tiimi([agentti('a', { tila: 'kaatunut', ehkaTaustalla: 'ty' })]) // tiimi jatka ei avaisi sitä
+  expect(tapahtumat(taustalla, taustalla).map(i => i.teksti)).toEqual(['a on suljettu, mutta sen keskustelu jatkuu taustalla: claude agents'])
 })
 
 test('lyhyestä kuittauksesta ei tule raportti-ilmoitusta', () => {

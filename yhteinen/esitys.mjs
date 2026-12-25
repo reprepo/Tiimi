@@ -54,9 +54,12 @@ export const tilanNimi = a => a.syy ? `${NIMI[a.tila]}: ${a.syy}` : NIMI[a.tila]
 const LEVEIN_TILA = 26
 /** Tila listan sarakkeessa. Pitkä syy katkeaisi siinä, joten se on toiminnan alussa. */
 export const listanTila = a => sarakkeita(tilanNimi(a)) > LEVEIN_TILA ? NIMI[a.tila] : tilanNimi(a)
+/** Miten kaatuneen saa takaisin. Jos sen keskustelu on käynnissä taustalla, tiimi jatka ei avaa sitä, ennen kuin käyttäjä on pysäyttänyt taustaistunnon. */
+export const TAUSTALLA = 'jatkuu taustalla: claude agents'
+export const neuvo = (a, palautus = 'tiimi jatka') => a.ehkaTaustalla ? TAUSTALLA : `palauta: ${palautus}`
 /** Mitä agentti tekee. Ensin kerrotaan, miten kaatuneen saa takaisin, ja syy, joka ei mahtunut tilan sarakkeeseen. */
 export const toiminta = (a, palautus = 'tiimi jatka') =>
-  [a.tila === 'kaatunut' && `palauta: ${palautus}`, listanTila(a) !== tilanNimi(a) && a.syy, a.toiminta].filter(Boolean).join(' · ')
+  [a.tila === 'kaatunut' && neuvo(a, palautus), listanTila(a) !== tilanNimi(a) && a.syy, a.toiminta].filter(Boolean).join(' · ')
 /** Istuntorivien sarakkeet: pisimmän tekstin mukaan, jotta toiminnalle jää tilaa kapeassakin ikkunassa. */
 export const sarakkeet = agentit => ({
   nimi: Math.min(24, Math.max(8, ...agentit.map(a => sarakkeita(a.nimi)))),
@@ -95,7 +98,7 @@ export function tapahtumat(t, ketka = 'käyttäjää') {
   const ulos = []
   for (const a of t.agentit) {
     if (a.tila === 'tarvitsee') ulos.push({ laji: 'tarvitsee', avain: AVAIN.tarvitsee(a), teksti: `${a.nimi} odottaa ${ketka}: ${a.syy}` })
-    if (a.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: AVAIN.kaatunut(a), teksti: `${a.nimi} on kaatunut` })
+    if (a.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: AVAIN.kaatunut(a), teksti: a.ehkaTaustalla ? `${a.nimi} on suljettu, mutta sen keskustelu ${TAUSTALLA}` : `${a.nimi} on kaatunut` })
     if (a.raportti?.pitka) ulos.push({ laji: 'raportti', avain: `r:${a.raportti.id}`, teksti: `${a.nimi}: ${a.raportti.otsikko}` })
   }
   for (const p of t.paatokset) ulos.push({ laji: 'paatos', avain: `p:${p.id}`, teksti: `uusi kysymys päätösjonossa (${p.kuka}): ${p.kysymys}` })
