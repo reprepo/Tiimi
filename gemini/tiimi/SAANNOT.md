@@ -37,6 +37,9 @@ merge-vuorossa, päätösjonossa ja viesteissä muille istunnoille.
 - Älä koskaan muokkaa pääkopiota (hakemistoa, jossa päähaara on auki). Se pysyy puhtaana.
 - Ensimmäinen askel jokaisessa muutostyössä on oma työpuu tuoreesta päähaarasta:
   `git fetch origin && git worktree add ../<repo>-<nimi> -b feat/<nimi> origin/<päähaara>`
+- **Jos etärepoa ei ole** (`git remote` ei tulosta mitään), päähaara on paikallinen: jätä `git fetch origin` väliin ja käytä kaikissa
+  ohjeissa muodon `origin/<päähaara>` tilalla `<päähaara>`. Mitään ei pushata. Pushin tilalla julkaisija vie yhdistetyn ja testatun
+  haaran päähaaraan: `git -C <pääkopio> merge --ff-only <haara>`. Muuten pääkopioon ei kosketa.
 - Linkitä riippuvuudet niin kuin projekti ohjeistaa (esim. `ln -s ../<repo>/node_modules node_modules`).
 - Kerro käyttäjälle työpuun polku ja haara heti, kun olet luonut ne.
 

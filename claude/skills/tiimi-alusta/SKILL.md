@@ -21,6 +21,7 @@ Muuten selvitä syy muuttamatta mitään ja toimi täsmälleen näin. Puhu käyt
 | --- | --- |
 | `git` puuttuu | Kerro asennuskomento (esim. `sudo apt install git`) ja lopeta. Käyttäjä asentaa sen itse. |
 | git ei avaa repoa (esim. "dubious ownership") | Näytä gitin oma viesti ja sen neuvoma komento ja lopeta. Älä muuta gitin asetuksia. |
+| "not a git repository: <polku>" | Kansio on työpuu, jonka pääkopio on siirretty tai poistettu. Kerro se ja lopeta. Siirretyn korjaa `git worktree repair`, joka ajetaan pääkopion uudessa kansiossa. |
 | `git rev-parse --git-dir` onnistuu, mutta committeja ei ole | Kysy alla oleva kysymys ilman vaihtoehtoa 2. |
 | Kansio ei ole git-repo | Etsi projektit alikansioista: `find . -maxdepth 3 -name .git -prune`. Kysy sitten alla oleva kysymys. |
 
@@ -87,7 +88,7 @@ Yksi AskUserQuestion-kierros. Kerro kysymyksessä, mitä löysit, ja ehdota sit�
 
 - **Pushsääntö**: kaikki roolit saavat pushata, kun testit ovat vihreät / vain korjaukset (bugijahti ja
   katselmus) / aina kysytään. Jos push laukaisee julkaisun, sano se kysymyksessä. Jos etärepoa ei ole, älä kysy
-  tätä: kirjaa osioon, että etärepoa ei ole eikä mitään pushata.
+  tätä: kirjaa osioon, että etärepoa ei ole eikä mitään pushata, ja jätä työpuun komennosta pois etuliite `origin/`.
 - **Agenttien enimmäismäärä**: ehdota koneen muistin perusteella.
 - **Avointen asioiden lista**: olemassa oleva tiedosto, uusi `docs/AVOIMET.md` tai ei listaa.
 - **Vienti repoon**: commit ja push päähaaraan / commit omaan haaraan / jätä commitoimatta.
