@@ -36,7 +36,7 @@ test('lopeta pysäyttää myös taustalle siirtyneen agentin, ja jatka avaa sen 
 test('uusi tiimi ei käynnisty, kun edellisen agentti työskentelee taustalla: sitä ei enää löytäisi mikään', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t), uusi = () => y.aja('--ei-liity', '--ei-katselmusta', '--ei-jahtia', '1'); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); const alussa = y.kokoonpano()
   y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto'); y.tmux('kill-session', '-t', `=${y.istunto}`)
-  const r = uusi(); assert.equal(r.koodi, 1); assert.match(r.virhe, /taustalla: lisays-1\. Katso ne: claude agents\. Sulje ne: tiimi lopeta/); assert.deepEqual(y.kokoonpano(), alussa); assert.equal(y.kutsut().length, 1)
+  const r = uusi(); assert.equal(r.koodi, 1); assert.match(r.virhe, /taustalla: lisays-1\.\n  Katso ne: claude agents\n  Sulje ne: tiimi lopeta\n/); assert.deepEqual(y.kokoonpano(), alussa); assert.equal(y.kutsut().length, 1)
   assert.match(y.ok('lopeta', '--kylla'), /lisays-1 \(taustalla\)/); assert.equal(uusi().koodi, 0)
 })
 

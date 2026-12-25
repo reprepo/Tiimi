@@ -114,7 +114,9 @@ asetuskansio() {
     k="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).env?.CLAUDE_CONFIG_DIR ?? ""' "$OLETUS/settings.json" 2>/dev/null || true)"
   fi
   [ -n "$k" ] || return 0
-  case "$k" in /*[!/]*) ;; *) virhe "CLAUDE_CONFIG_DIR ei ole täysi polku: $k. Claude Code ei laajenna merkkiä ~. Aseta esimerkiksi: export CLAUDE_CONFIG_DIR=\"\$HOME/.claude-tyo\"" ;; esac
+  case "$k" in /*[!/]*) ;; *) virhe "CLAUDE_CONFIG_DIR ei ole täysi polku: $k
+  Claude Code ei laajenna merkkiä ~. Aseta esimerkiksi:
+  export CLAUDE_CONFIG_DIR=\"\$HOME/.claude-tyo\"" ;; esac
   while [ "$k" != "${k%/}" ]; do k="${k%/}"; done
   CLAUDEN="$k"; ASETETTU=1
 }
@@ -242,8 +244,11 @@ lisaosa() { # lisaosa <asetuskansio>
   if { claudella "$1" plugin marketplace add "$1/tiimi/lisaosat" && claudella "$1" plugin install tiimi-agentit@tiimi --scope user; } >"$TMP/lisaosa" 2>&1 </dev/null; then
     sano "Agenttilista asennettu$missa."
   else
-    sano "Huom: agenttilistaa ei voitu asentaa$missa. Muu tiimi toimii ilman sitä. Claude Coden viesti:"; tail -n 3 "$TMP/lisaosa"
-    sano "Yritä uudestaan: ${alku}claude plugin marketplace add $(printf %q "$1/tiimi/lisaosat") && ${alku}claude plugin install tiimi-agentit@tiimi"
+    sano "Huom: agenttilistaa ei voitu asentaa$missa."
+    sano "Muu tiimi toimii ilman sitä. Claude Coden viesti:"; tail -n 3 "$TMP/lisaosa"
+    sano "Yritä uudestaan:"
+    sano "  ${alku}claude plugin marketplace add $(printf %q "$1/tiimi/lisaosat")"
+    sano "  ${alku}claude plugin install tiimi-agentit@tiimi"
   fi
 }
 
@@ -290,7 +295,7 @@ poista() {
 kerro_kansiot() {
   if [ "${#KANSIOT[@]}" -gt 1 ]; then
     sano "Claude Coden roolit ovat näissä asetuskansioissa:"; printf '  %s\n' "${KANSIOT[@]}"
-    sano "Päivitys pitää ne kaikki ajan tasalla, ja tiimi paivita --poista poistaa roolit niistä kaikista."
+    sano "Päivitys pitää ne kaikki ajan tasalla. Poisto niistä kaikista:"; sano "  tiimi paivita --poista"
   elif [ "${KANSIOT[0]}" != "$OLETUS" ]; then sano "Claude Coden roolit ovat asetuskansiossa ${KANSIOT[0]}."; fi
 }
 

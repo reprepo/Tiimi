@@ -155,7 +155,7 @@ testi_asetuskansio() {
 }
 testi_asetuskansio_vaihtuu() {
   local k u; k="$(koti vaihtuu)"; aja "$k" >/dev/null; echo lisäys >> "$k/.claude/skills/lisays/SKILL.md"; u="$(CLAUDE_CONFIG_DIR="$k/.claude-tyo" aja "$k")"
-  ok "kansio vaihtuu asennuksen jälkeen: roolit molempiin, ja se kerrotaan" '[ -f $k/.claude/tiimi/SAANNOT.md ] && [ -f $k/.claude-tyo/tiimi/SAANNOT.md ] && grep -qx "  $k/.claude" <<<"$u" && grep -qx "  $k/.claude-tyo" <<<"$u" && grep -q "poistaa roolit niistä kaikista" <<<"$u" && grep -q "Muokkaamasi tiedostot" <<<"$u" && tail -1 $k/.local/share/tiimi/varmuuskopiot/*/.claude/skills/lisays/SKILL.md | grep -qx lisäys' || { echo "$u"; return 1; }
+  ok "kansio vaihtuu asennuksen jälkeen: roolit molempiin, ja se kerrotaan" '[ -f $k/.claude/tiimi/SAANNOT.md ] && [ -f $k/.claude-tyo/tiimi/SAANNOT.md ] && grep -qx "  $k/.claude" <<<"$u" && grep -qx "  $k/.claude-tyo" <<<"$u" && grep -qx "  tiimi paivita --poista" <<<"$u" && grep -q "Muokkaamasi tiedostot" <<<"$u" && tail -1 $k/.local/share/tiimi/varmuuskopiot/*/.claude/skills/lisays/SKILL.md | grep -qx lisäys' || { echo "$u"; return 1; }
   ok "kaksi kansiota: kummankin ohjeet osoittavat omaan kansioon" 'cmp -s $k/.claude/skills/lisays/SKILL.md $REPO/claude/skills/lisays/SKILL.md && grep -qF "~/.claude-tyo/tiimi/SAANNOT.md" $k/.claude-tyo/skills/lisays/SKILL.md' || return 1
   echo vanha > "$k/.claude/tiimi/SAANNOT.md"; echo vanha > "$k/.claude-tyo/tiimi/SAANNOT.md"; aja "$k" >/dev/null
   ok "kaksi kansiota: päivitys korjaa molemmat" 'cmp -s $k/.claude/tiimi/SAANNOT.md $REPO/claude/tiimi/SAANNOT.md && cmp -s $k/.claude-tyo/tiimi/SAANNOT.md $REPO/claude/tiimi/SAANNOT.md' || return 1
@@ -165,7 +165,7 @@ testi_asetuskansio_vaihtuu() {
   k="$(koti kenoviiva)"; CLAUDE_CONFIG_DIR="$k/a\\b" aja "$k" >/dev/null; u="$(CLAUDE_CONFIG_DIR="$k/a\\b" aja "$k")"
   ok "kenoviiva kansion nimessä: toinen ajo ei muuta mitään" '[ -f "$k/a\\b/tiimi/SAANNOT.md" ] && grep -q "ajan tasalla" <<<"$u" && [ ! -e $k/.local/share/tiimi/varmuuskopiot ]' || { echo "$u"; return 1; }
   k="$(koti tilde)"; u="$(CLAUDE_CONFIG_DIR="~/.claude-tyo" aja "$k")"
-  ok "laajentamaton ~: syy kerrotaan eikä mitään asenneta" 'grep -q "ei ole täysi polku: ~/.claude-tyo" <<<"$u" && [ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude ]' || { echo "$u"; return 1; }
+  ok "laajentamaton ~: syy kerrotaan eikä mitään asenneta" 'grep -q "ei ole täysi polku: ~/.claude-tyo$" <<<"$u" && grep -q "^  export CLAUDE_CONFIG_DIR=" <<<"$u" && [ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude ]' || { echo "$u"; return 1; }
   k="$(koti asetuksissa)"; mkdir "$k/.claude"; printf '{"env":{"CLAUDE_CONFIG_DIR":"%s/muu"}}' "$k" > "$k/.claude/settings.json"; u="$(aja "$k")"
   ok "muuttuja tiedostossa ~/.claude/settings.json" '[ -f $k/muu/tiimi/SAANNOT.md ] && [ ! -e $k/.claude/skills ]' || { echo "$u"; return 1; }
 }
