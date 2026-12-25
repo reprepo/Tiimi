@@ -477,11 +477,11 @@ avaa() {
     nayta=(select-window -t "=$katselu:$ikkuna"); [ "$(tmux display-message -p -t "$ikkuna" '#{@tiimi}|#{window_name}')" = "|$nimi" ] || nayta+=(\; select-pane -t "$ruutu")
   fi
   # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
-  local paluu; paluu="$(irrotus): takaisin johtajan luo"; [ -z "${TIIMI_VALILEHTI:-}" ] || paluu="$(irrotus): sulje välilehti"
+  local paluu="takaisin johtajan luo"; [ -z "${TIIMI_VALILEHTI:-}" ] || paluu="sulje välilehti"
   local -a palvelin=(${PALVELIN[@]+"${PALVELIN[@]}"}); if [ "${#palvelin[@]}" = 0 ] && [ -n "${TMUX:-}" ]; then palvelin=(-S "${TMUX%%,*}"); fi
   env -u TMUX TMUX_TMPDIR="$TMUX_KANSIO" tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option detach-on-destroy on \; set-option status-right-length 60 \; \
-    set-option status-right " $paluu " \; "${nayta[@]}" || tulos=$?
+    set-option status-right " $(irrotus): $paluu " \; "${nayta[@]}" || tulos=$?
   if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>
   return "$tulos"
 }
