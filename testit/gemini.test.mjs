@@ -234,7 +234,9 @@ test('tiimi katso palauttaa terminaalin, kun se keskeytetään, eikä sulkeudu l
   const naytto = () => aja('capture-pane', '-p', '-t', 'koe'), loki = join(y.juuri, 'agy/brain/sid-a/.system_generated/logs/transcript.jsonl')
   aja('new-session', '-d', '-s', 'koe', '-x', '80', '-y', '24', `sh -c 'echo $$ > "${y.juuri}/pid"; exec "${process.execPath}" "${join(y.juuri, 'osat/katso.mjs')}" "${y.tiimi[0]}" Repo tiimi-Repo tiimi'; exec sleep 60`)
   try {
-    await odota(() => naytto().includes('q lopeta')); aja('send-keys', '-t', 'koe', 'Enter'); await odota(() => naytto().includes('Valmis raportti.'))
+    await odota(() => naytto().includes('q lopeta'))
+    // Raportin otsikko näkyy jo listassa: vasta alarivi kertoo, että raportti on auki.
+    aja('send-keys', '-t', 'koe', 'Enter'); await odota(() => /Valmis raportti\.[^]*Esc takaisin/.test(naytto()))
     rmSync(loki); mkdirSync(loki) // kansion lukeminen epäonnistuu
     await odota(() => naytto().includes('Lokia ei voitu lukea')); assert.match(naytto(), /Valmis raportti\./)
     process.kill(Number(readFileSync(join(y.juuri, 'pid'), 'utf8')), 'SIGINT')
