@@ -8,6 +8,7 @@ import { ika, jarjesta, kello, lyhenna, lyhennaOsat, MERKKI, nappainrivi, NIMI, 
 import { kappale, markdown } from './markdown.mjs'
 
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
+const VALI_MS = Number(process.env.TIIMI_KATSOVALI_MS) || 3000
 if (!process.stdin.isTTY || !process.stdout.isTTY) { console.error('tiimi katso tarvitsee terminaalin. Sama tekstinä: tiimi agentit'); process.exit(1) }
 
 const n = { valittu: '', avoinna: null, valilehti: 'raportit', raportti: 0, vieritys: 0, ilmoitus: '', ilmoitetut: [], virhe: '' } // virhe poistuu, kun luku taas onnistuu
@@ -128,7 +129,7 @@ function avaaIstunto() {
   if (!t.agentit.some(a => a.nimi === ikkuna)) { n.avoinna = null; n.ilmoitus = `${ikkuna} suljettiin`; piirra() }
 }
 
-function kaynnista() { paivita(); ajastin = setInterval(paivita, 3000) }
+function kaynnista() { paivita(); ajastin = setInterval(paivita, VALI_MS) }
 function lopeta() { clearInterval(ajastin); suljeNaytto(); process.exit(0) }
 
 function nappain(merkki, k = {}) {

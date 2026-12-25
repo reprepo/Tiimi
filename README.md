@@ -143,10 +143,13 @@ IP-osoitteesi niin kuin missä tahansa latauksessa. Tarkistuksen saa pois asetuk
 
 ```bash
 node --test testit/                                      # komento tiimi, agenttien tila, tilarivi ja seuranta
-node --test testit/komento.test.mjs                      # pelkkä komento: omat repot, kotihakemistot ja tmux-palvelin
+node --test testit/jatka.test.mjs                        # yksi aihe kerrallaan: tiedostot on nimetty aiheen mukaan
 bash testit/installer.test.sh                            # asennin tyhjissä kotihakemistoissa
 claude plugin test claude/tiimi/lisaosat/tiimi-agentit   # agenttilista
 ```
+
+Komennon `tiimi` testeillä on omat väliaikaiset repot, kotihakemistot ja tmux-palvelimet (`testit/ymparisto.mjs`), joten ne voi
+ajaa tiimin ollessa käynnissä.
 
 GitHub Actions ajaa samat testit jokaisesta pushista päähaaraan ja jokaisesta pull requestista Node.js:n versioilla 18 ja 24
 (`.github/workflows/testit.yml`). Agenttilistan testi ei vaadi kirjautumista Claudeen.
