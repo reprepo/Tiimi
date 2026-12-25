@@ -113,13 +113,17 @@ git -C <pääkopio> merge --ff-only --no-overwrite-ignore --no-autostash julkais
 ```
 
 1. Yhdistä haarat ja aja koko testisarja työpuussa `../<repo>-julkaisu`. Punaista erää ei siirretä.
-2. Jos projektissa ei ole testejä, näytä käyttäjälle, mitä erä muuttaa, ja siirrä se vasta, kun hän hyväksyy juuri sen erän.
-   Jos hän ei ole paikalla, vie kysymys päätösjonoon ja pidä erä haarassa `julkaisu`. Testien kanssa lupaa ei kysytä.
+2. Kun koko testisarja on ajettu ja vihreä, lupaa ei kysytä. Jos projektissa ei ole testejä, näytä käyttäjälle, mitä erä muuttaa,
+   ja siirrä se vasta, kun hän hyväksyy juuri sen erän. Jos hän ei ole paikalla, vie kysymys päätösjonoon ja pidä erä haarassa
+   `julkaisu`. Ajamatta jäänyt testi ei ole vihreä: jos testejä ei saa ajettua (esim. ohjelma puuttuu), kerro syy ja toimi samoin
+   kuin testejä ei olisi.
 3. Tarkista toisella komennolla, että pääkopiossa on auki päähaara. Jos siinä on muu haara, älä vaihda sitä, vaan kysy käyttäjältä.
    Tarkista työpuussa myös, lopettaako erä sellaisen tiedoston seurannan, joka on nyt `.gitignore`ssa (esim. `.env`):
-   `git diff --diff-filter=D --name-only <päähaara> julkaisu | git check-ignore --stdin`. Siirto poistaisi listatut tiedostot
-   käyttäjän kansiosta. Älä siirrä erää, vaan pyydä käyttäjää ajamaan ensin `git rm --cached <tiedosto>` ja committaamaan se:
-   silloin tiedosto säilyy. Yhdistä päähaara sitten haaraan `julkaisu`.
+   `git diff --no-renames --diff-filter=D --name-only <päähaara> julkaisu | git check-ignore --stdin`. Siirto poistaisi listatut
+   tiedostot käyttäjän kansiosta, myös silloin, kun erä vain nimeää ne uudelleen (`.env` → `.env.example`). Älä siirrä erää, vaan
+   pyydä käyttäjää ajamaan ensin `git rm --cached <tiedosto>` ja committaamaan se: silloin tiedosto säilyy. Yhdistä päähaara
+   sitten työpuussa: `git merge --no-edit -X no-renames <päähaara>` (ilman valintaa uudelleen nimetystä tiedostosta tulee
+   ristiriita), aja testit ja tee tarkistus uudestaan. Erän saa siirtää, kun se ei listaa mitään.
 4. Siirrä erä kolmannella komennolla. Älä jätä valintoja pois: ilman niitä git voi korvata käyttäjän tiedoston, joka on
    `.gitignore`ssa, tai sotkea hänen tallentamattomat muutoksensa. Kun siirto on valmis, poista työpuu ja haara
    `julkaisu` ja kerro käyttäjälle, mitkä tiedostot muuttuivat.
@@ -129,8 +133,9 @@ git -C <pääkopio> merge --ff-only --no-overwrite-ignore --no-autostash julkais
 **Käyttäjän omat muutokset.** Käyttäjä saa muokata kansiotaan milloin vain, mutta agentit näkevät vain tallennetut versiot.
 Katso `git -C <pääkopio> status --short` ennen tiimin käynnistystä ja ennen jokaista siirtoa. Jos muutoksia on, luettele tiedostot
 ja kysy, tallennetaanko ne versioksi. Luvan saatuasi committaa pääkopiossa vain ne tiedostot, jotka hän hyväksyi. Tallennus ja
-siirto ovat ainoat poikkeukset kohtaan 2. Älä koskaan aja pääkopiossa komentoja `git stash`, `git reset`, `git checkout`, `git restore` tai `git clean`,
-äläkä siirrä, poista tai korvaa käyttäjän tiedostoa, jotta siirto onnistuisi.
+siirto ovat ainoat poikkeukset kohtaan 2. Älä koskaan aja pääkopiossa komentoja `git stash`, `git reset`, `git checkout`,
+`git restore` tai `git clean`, äläkä siirrä, poista tai korvaa käyttäjän tiedostoa, jotta siirto onnistuisi. Älä tarjoa sitä edes
+vaihtoehtona, älä varmuuskopionkaan kanssa. Vaihtoehdot ovat: muutokset tallennetaan versioksi, tai erä odottaa haarassa `julkaisu`.
 
 **Peruminen.** Kun käyttäjä haluaa perua erän muutoksen, tee kumoava commit (`git revert -m 1 <merge-commit>`) samanlaisessa
 työpuussa, aja testit ja siirrä se samalla tavalla. Historiaa ei poisteta.
