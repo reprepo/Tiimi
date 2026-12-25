@@ -3,7 +3,7 @@
 // verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -52,11 +52,17 @@ done
 
 export function ymparisto(t, { origin = false, nimi = 'Koe repo.v1' } = {}) {
   const juuri = realpathSync(mkdtempSync(join(tmpdir(), 'tiimi-komento-')))
-  const koti = join(juuri, 'koti'), repo = join(juuri, nimi), kaareet = join(juuri, 'bin'), pistoke = join(juuri, 'tmux.sock')
-  for (const d of [koti, repo, kaareet]) mkdirSync(d)
+  const koti = join(juuri, 'koti'), repo = join(juuri, nimi), kaareet = join(juuri, 'bin'), sokat = join(juuri, `tmux-${process.getuid()}`), pistoke = join(sokat, 'tiimi'), oletus = join(sokat, 'default')
+  for (const d of [koti, repo, kaareet, sokat]) mkdirSync(d)
   const kaare = (nimi, sisalto) => { writeFileSync(join(kaareet, nimi), sisalto); chmodSync(join(kaareet, nimi), 0o755) }
   // Tiedosto katkaise: komento, jonka jälkeen sen ajanut tiimi-komento tapetaan.
-  kaare('tmux', `#!/bin/sh\n[ "$1" = "$(cat '${juuri}/katkaise' 2>/dev/null)" ] || exec '${TMUX}' -f /dev/null -S '${pistoke}' "$@"\nrm '${juuri}/katkaise'; '${TMUX}' -S '${pistoke}' "$@"
+  // Palvelin on aina testin omassa kansiossa: muu polku on virhe, joten testi ei voi osua oikeaan tiimiin eikä käyttäjän tmuxiin.
+  kaare('tmux', `#!/bin/sh
+d="\${TMUX_TMPDIR:-${juuri}}/tmux-$(id -u)"
+case "$1" in -S) p="$2"; shift 2 ;; -L) p="$d/$2"; shift 2 ;; *) p="\${TMUX%%,*}"; p="\${p:-$d/default}" ;; esac
+case "$p" in '${juuri}'/*) ;; *) echo "tmux-kääre: vieras palvelin $p" | tee -a '${juuri}/vieras' >&2; exit 97 ;; esac
+[ ! -e '${juuri}/ei-yhteytta' ] || { echo "error connecting to $p (Operation not permitted)" >&2; exit 1; }
+k="$(cat '${juuri}/katkaise' 2>/dev/null)"; case " $* " in *" \${k:-ei mitään} "*) ;; *) exec '${TMUX}' -f /dev/null -S "$p" "$@" ;; esac\nrm '${juuri}/katkaise'; '${TMUX}' -S "$p" "$@"
 yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" || yla=; kill -9 $yla $PPID\n`)
   kaare('claude', CLAUDE)
   kaare('sleep', `#!/bin/sh\nexec '${SLEEP}' 0.05\n`) // komennon odotukset ovat sekunteja, testien ei tarvitse
@@ -71,7 +77,7 @@ yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" 
   t.after(async () => {
     for (const l of lapset) if (l.exitCode === null && l.signalCode === null) l.kill('SIGTERM')
     await Promise.all([...lapset].map(l => l.loppu))
-    spawnSync(TMUX, ['-S', pistoke, 'kill-server'], { env })
+    for (const p of [pistoke, oletus]) if (existsSync(p)) spawnSync(TMUX, ['-S', p, 'kill-server'], { env })
     rmSync(juuri, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
   const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -85,6 +91,8 @@ yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" 
   const y = {
     juuri, koti, repo, env, git, muisti, kaare, istunto: `tiimi-${nimi.replace(/[.:#]/g, '-')}`, tila: join(repo, '.git/tiimi'),
     aja: (...a) => { const v = typeof a.at(-1) === 'object' ? a.pop() : {}; return tulos(spawnSync(KOMENTO, a, { ...valinnat(v), input: v.syote ?? '', encoding: 'utf8', timeout: 60e3 })) },
+    // Ajaa funktion niin, ettei mikään komento pääse tmuxiin. Agentit jäävät eloon.
+    ilmanTmuxia: f => { const este = join(juuri, 'ei-yhteytta'); writeFileSync(este, ''); try { return f() } finally { rmSync(este) } },
     // Onnistunut ajo: palauttaa tulosteen.
     ok: (...a) => { const r = y.aja(...a); assert.equal(r.koodi, 0, `tiimi ${a.filter(x => typeof x === 'string').join(' ')}: ${r.kaikki}`); return r.ulos },
     // Taustalle jäävä ajo; loppu täyttyy, kun se päättyy.
@@ -95,7 +103,9 @@ yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" 
       l.loppu = new Promise(r => l.on('close', (koodi, signaali) => r({ koodi, signaali, ulos })))
       return l
     },
+    pistoke, agentinTmux: { TMUX_TMPDIR: join(sokat, 'agentit') }, // jälkimmäinen on agentin ympäristö
     tmux: (...a) => spawnSync(TMUX, ['-S', pistoke, ...a], { env, encoding: 'utf8' }).stdout.trimEnd(),
+    kayttajanTmux: (...a) => spawnSync(TMUX, ['-f', '/dev/null', '-S', oletus, ...a], { env, encoding: 'utf8' }).stdout.trimEnd(),
     ikkunat: () => rivit(y.tmux('list-windows', '-t', `=${y.istunto}`, '-F', '#{window_name}')),
     lue: polku => { try { return readFileSync(join(y.tila, polku), 'utf8') } catch { return '' } },
     kokoonpano: () => rivit(y.lue('kokoonpano.tsv')).map(r => r.split('\t')),

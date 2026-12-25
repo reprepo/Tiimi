@@ -33,10 +33,10 @@ for (const [mika, riisu] of [['jonka ruutu on merkitty', ''], ['jonka ruutua ei 
   test(`samannimisen repon tiimi, ${mika}, saa tmux-istunnon nimen kesken käynnistyksen: kumpikin agentti saa oman ikkunan`, t => {
     const y = ymparisto(t), cwd = toinenRepo(y, 'b', 'Koe repo.v1'), estetty = join(y.juuri, 'estetty'), tmux = join(y.juuri, 'bin/tmux'), alussa = join(y.juuri, 'alussa'); mkdirSync(estetty)
     // Toinen tiimi käynnistyy juuri ennen kuin ensimmäinen etsii agenttinsa ruutua.
-    writeFileSync(join(estetty, 'tmux'), `#!/bin/bash\nif [ "$1" = set-environment ] && mkdir '${y.juuri}/kerran' 2>/dev/null; then
+    writeFileSync(join(estetty, 'tmux'), `#!/bin/bash\nif [[ " $* " = *" set-environment "* ]] && mkdir '${y.juuri}/kerran' 2>/dev/null; then
   (cd '${cwd}' && PATH='${y.env.PATH}' '${KOMENTO}' ${YKSI.join(' ')}) >/dev/null 2>&1
-  ${riisu && `'${tmux}' ${riisu.replaceAll('lisays-1', `'=${y.istunto}:=lisays-1'`).replaceAll(' ; ', " ';' ")}`}
-  '${tmux}' list-panes -a -F '#{session_path} #{pane_pid}' > '${alussa}'\nfi\nexec '${tmux}' "$@"\n`); chmodSync(join(estetty, 'tmux'), 0o755)
+  ${riisu && `'${tmux}' -L tiimi ${riisu.replaceAll('lisays-1', `'=${y.istunto}:=lisays-1'`).replaceAll(' ; ', " ';' ")}`}
+  '${tmux}' -L tiimi list-panes -a -F '#{session_path} #{pane_pid}' > '${alussa}'\nfi\nexec '${tmux}' "$@"\n`); chmodSync(join(estetty, 'tmux'), 0o755)
     y.ok(...YKSI, { env: { PATH: `${estetty}:${y.env.PATH}` } })
     const ruudut = rivit(y.tmux('list-panes', '-a', '-F', '#{session_path} #{pane_pid}')), toisen = rivit(readFileSync(alussa, 'utf8'))
     assert.equal(toisen.length, 1); assert.ok(ruudut.includes(toisen[0]), 'toisen repon agentti sulkeutui'); assert.deepEqual(ruudut.map(r => r.replace(/ \d+$/, '')).sort(), [y.repo, cwd].sort())
