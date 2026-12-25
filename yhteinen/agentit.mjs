@@ -221,7 +221,7 @@ export function tiiminIkkunat(istunto, tilakansio) {
   let vastasi = false
   const lue = (...mista) => {
     let rivit = []
-    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{m/r:^bash -c .*( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=|/tiimi/komennot/),#{pane_start_command}}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
+    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{m/r:( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=|/tiimi/komennot/),#{pane_start_command}}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
     return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', avattu, nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, avattu, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
   }
   let tassa = lue('-s', '-t', `=${istunto}:`)

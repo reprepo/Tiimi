@@ -818,6 +818,13 @@ test('osittain merkityn vanhan tiimin agentit eivät käynnisty toiseen kertaan'
   assert.equal(y.tmux('show-options', '-pqv', '-t', ruutu, '@tiimi'), 'lisays-1')
 })
 
+test('vanhimpien versioiden agentti, joka avattiin ilman bash -c -alkua, ei käynnisty toiseen kertaan', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`)
+  y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'lisays-1', '-c', y.repo, `'${join(y.juuri, 'bin/claude')}' --resume ${y.kokoonpano()[1][1]} -n Koe\\ repo.v1:\\ lisays-1 --permission-mode auto jatka ; exec bash`)
+  await odota(() => y.kutsut().length === 3, 'vanha agentti'); await y.kaikkiElossa(); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.equal(y.kutsut().length, 3)
+  y.ok('lopeta', '--kylla'); assert.equal(y.tmux('list-panes', '-a'), '')
+})
+
 test('ilman tmuxia luettu /clear säilyy, kun agentti kaatuu', async t => {
   const y = ymparisto(t); y.ok('--ei-liity', '--ei-jahtia', '1'); await odota(() => y.kutsut().length === 2, 'käynnistyminen'); rmSync(join(y.tila, 'agentit.json'), { force: true })
   const ilman = f => { renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa')); try { return f() } finally { renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock')) } }
