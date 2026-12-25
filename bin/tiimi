@@ -942,12 +942,13 @@ siivoa() {
 # Gitin ohittamat tiedostot (.gitignore) eivät estä poistoa, mutta ne katoavat työpuun mukana eikä niistä ole muuta kopiota.
 # Ohitettu kansio, kuten node_modules, on yksi rivi. matching: muiden kansioiden ohitetut tiedostot luetellaan. Tiedostot .env* ja
 # *.env näytetään aina ja ensimmäisinä, myös ohitetun kansion sisältä: niissä on yleensä jotain, mitä ei saa takaisin asentamalla.
+# LC_ALL=C: muuten grep lopettaisi nimeen, joka ei ole UTF-8:aa.
 siivoa_ohitetut() {
   local -a tarkeat=() muut=(); local f
   mapfile -t tarkeat < <(cd "$1" && find . \( -name node_modules -o -name .git \) -prune -o \( -name '.env*' -o -name '*.env' \) ! -type d -printf '%P\0' 2>/dev/null \
     | git check-ignore -z --stdin 2>/dev/null | nimet_riveittain | sort)
   mapfile -t muut < <(git --no-optional-locks -C "$1" status --porcelain -z --ignored=matching --untracked-files=normal 2>/dev/null \
-    | sed -zn 's/^!! //p' | nimet_riveittain | grep -Fxv -f <(printf '%s\n' ${tarkeat[@]+"${tarkeat[@]}"}))
+    | sed -zn 's/^!! //p' | nimet_riveittain | LC_ALL=C grep -Fxv -f <(printf '%s\n' ${tarkeat[@]+"${tarkeat[@]}"}))
   [ $((${#tarkeat[@]} + ${#muut[@]})) -gt 0 ] || return 0
   echo "  Poistuu samalla, ei ole gitissä:"
   for f in ${tarkeat[@]+"${tarkeat[@]}"} ${muut[@]+"${muut[@]:0:20}"}; do echo "    $f"; done
