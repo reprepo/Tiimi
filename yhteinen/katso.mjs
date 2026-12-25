@@ -100,7 +100,9 @@ function paivita() {
   if (uudet.length) { n.ilmoitus = `${uudet.length > 1 ? `(${uudet.length}) ` : ''}${uudet.at(-1).teksti}`; kirjoita('\x07') }
   if (n.avoinna) {
     const luettava = sisalto.raportit[n.raportti]?.id
-    n.avoinna = rivit().find(r => r.avain === n.avoinna.avain) ?? n.avoinna // /clear vaihtaa istunnon tunnisteen
+    const nyt = rivit().find(r => r.avain === n.avoinna.avain)
+    // Tila on uusi, ja /clear vaihtaa tunnisteenkin. Alusta aloitetulla Gemini-istunnolla sitä ei vielä ole.
+    if (nyt) n.avoinna = { ...nyt, sid: nyt.sid || n.avoinna.sid }
     lueSisalto(n.avoinna)
     n.raportti = Math.max(0, sisalto.raportit.findIndex(r => r.id === luettava)) // uusi raportti ei vaihda luettavaa
     if (n.seuraa) n.vieritys = Infinity
