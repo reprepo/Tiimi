@@ -198,7 +198,8 @@ mkdir -p "$tilakansio"
 paakopion_asetus() { git config --file "$yhteinen/config" "$1" || git config --file "$yhteinen/config.worktree" "$1" 2>/dev/null || true; }
 # Alimoduulin rivillä on sen git-hakemisto. Oikea kansio on asetuksissa.
 tyokansio="$(paakopion_asetus core.worktree)"
-paljas="$([ -n "$tyokansio" ] || git worktree list --porcelain | sed -n '/^$/q; /^bare$/p')" # paljas repo työpuineen: pääkopiota ei ole
+# Paljas repo työpuineen: pääkopiota ei ole. Asetus eikä listan rivi "bare": git 2.43 jättää sen pois, jos asetus on siirtynyt työpuille.
+paljas=""; if [ -z "$tyokansio" ] && [ "$(paakopion_asetus core.bare)" = true ]; then paljas=1; fi
 if [ -n "$tyokansio" ]; then juuri="$(cd "$yhteinen" && cd "$tyokansio" && pwd || true)"
 elif [ -n "$paljas" ]; then : # työkansio selviää alempana, kun päähaara tunnetaan
 elif [ ! -e "$juuri/.git" ]; then
@@ -253,13 +254,14 @@ paahaara() {
 tyopuut=""
 if [ -n "$paljas" ]; then
   tyopuut="$(git worktree list --porcelain)"
-  tyokansio="$(PAA="branch refs/heads/$(h="$(paahaara 2>/dev/null)" && printf '%s' "${h#origin/}")" awk '/^worktree / { polku = substr($0, 10) } $0 == ENVIRON["PAA"] { print polku; exit }' <<<"$tyopuut")"
+  tyokansio="$(PAA="branch refs/heads/$(h="$(paahaara 2>/dev/null)" && printf '%s' "${h#origin/}")" awk '/^$/ { n++ } /^worktree / { polku = substr($0, 10) } n && $0 == ENVIRON["PAA"] { print polku; exit }' <<<"$tyopuut")"
   if [ -n "$tyokansio" ] && [ -d "$tyokansio" ]; then juuri="$tyokansio"; fi
 fi
 # Agentit eivät voi toimia git-hakemistossa: siellä ei ole tiedostoja eikä projektin ohjetta. Muut komennot toimivat ilman työpuutakin.
 vaadi_tyokansio() {
   [ -n "$paljas" ] && [ "$juuri" = "$runko" ] || return 0
   local h; h="$(paahaara)"; h="${h#origin/}"
+  [ -z "$tyokansio" ] || virhe "päähaaran $h työpuu on poistettu: $tyokansio. Agentit käynnistyvät siihen. Luo se uudestaan: git worktree prune && git worktree add <kansio> $h"
   virhe "tämä on paljas repo ($runko), eikä missään työpuussa ole päähaaraa $h. Agentit käynnistyvät siihen työpuuhun. Luo se: git worktree add <kansio> $h"
 }
 

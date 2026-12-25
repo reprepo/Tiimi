@@ -122,6 +122,7 @@ test('paljas repo ilman päähaaran työpuuta: käynnistys pysähtyy, muut komen
   const y = ymparisto(t), p = paljas(y), x = p.lisaa('x', '-b', 'x')
   for (const a of [YKSI, ['--kuiva']]) { const r = y.aja(...a, { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /eikä missään työpuussa ole päähaaraa main/) }
   y.ok('tila', { cwd: x }); assert.equal(y.ok('polku', { cwd: x }), `${p.tila}\n`); y.ok('siivoa', { cwd: x }); assert.equal(y.tmux('list-panes', '-a'), '')
+  const pois = p.lisaa('pois', 'main'); rmSync(pois, { recursive: true }); const r = y.aja('--kuiva', { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työpuu on poistettu: [^]*git worktree prune/); y.git('-C', p.git, 'worktree', 'prune')
   const paa = p.lisaa('paa', 'main'); assert.doesNotMatch(y.ok('siivoa', '--ika', '0', { cwd: p.git }), new RegExp(`Siivottava: ${paa} `)); assert.match(y.ok('siivoa', '--ika', '0', { cwd: p.git }), new RegExp(`Siivottava: ${x} `))
 })
 
@@ -193,4 +194,9 @@ test('käynnistys avaa jokaisen roolin omaan ikkunaan toimeksiantoineen', async 
   const ulos = await y.kaynnista('--lisays', 'Uusi työ', '--katselmus', 'x')
   assert.match(ulos, /katselmus on jo käynnissä, ohitetaan/); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1', 'testaaja', 'lisays-2'])
   assert.deepEqual(y.kokoonpano().map(k => k[0]), ['katselmus', 'lisays-1', 'testaaja', 'lisays-2'])
+})
+
+test('monta työpuuta: gitin pitkä lista ei katkaise komentoa', t => {
+  const y = ymparisto(t); for (let i = 0; i < 30; i++) y.git('worktree', 'add', '-q', '--detach', join(y.juuri, `${i}-${'pitkä'.repeat(35)}`))
+  assert.ok(y.git('worktree', 'list', '--porcelain').length > 6000); for (let i = 0; i < 12; i++) assert.equal(y.aja('polku').koodi, 0, `kerta ${i}`)
 })
