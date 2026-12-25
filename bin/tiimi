@@ -93,6 +93,15 @@ Raskaat ajot:
                                 nopeustesti: jonon ajot pysähtyvät komennon
                                 ajaksi ja jatkuvat sen jälkeen
 
+Git-repo kansioon, jossa sitä ei ole (vain tälle koneelle, ei verkkoon):
+  tiimi repo tarkista [--ota <polku>] [--jata <polku>] [--kaikki]
+                                näytä, mitä ensimmäiseen versioon tallennetaan
+                                ja mitä jää pois; ei muuta mitään. --ota
+                                tallentaa pois jätettävän, --jata jättää pois
+  tiimi repo luo <tunnus> [samat valinnat] [--nimi <nimi>]
+                                luo repo täsmälleen näytetyllä listalla; tunnus
+                                on tarkistuksen lopussa
+
 Muut:
   tiimi muisti [<raja Mt>]      käytettävissä oleva muisti; paluuarvo 1, jos
                                 alle rajan
@@ -170,6 +179,7 @@ case "${1:-}" in
   # Nämä toimivat myös git-repon ulkopuolella.
   paivita) shift; paivita "$@"; exit ;;
   muisti) shift; muisti "$@"; exit ;;
+  repo) shift; exec node "$OSAT/repo.mjs" "$@" ;;
   lue) shift; node "$OSAT/agentit.mjs" lue "$@"; exit ;; # agenttilistan lukunäkymälle
 esac
 
@@ -1021,7 +1031,7 @@ siivoa() {
     esac; shift
   done
   local lahto="$PWD"; cd "$juuri" # poistettavasta kansiosta ei voi ajaa git-komentoja
-  git fetch -q origin 2>/dev/null || echo "Huom: git fetch ei onnistunut, vertailu tehdään paikalliseen tietoon." >&2
+  [ -z "$(git remote)" ] || git fetch -q origin 2>/dev/null || echo "Huom: git fetch ei onnistunut, vertailu tehdään paikalliseen tietoon." >&2
   local paa; paa="$(paahaara)"
   local polku="" haara="" loytyi=0 paakopio=1 # listan ensimmäinen; alimoduulilla sen polku on git-hakemisto eikä $juuri
   # Porcelain-tuloste: lohkot erotettu tyhjällä rivillä; viimeinen lohko käsitellään lopun tyhjällä rivillä.

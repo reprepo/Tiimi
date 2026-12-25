@@ -43,7 +43,8 @@ bash installer.sh
 ## Käyttö
 
 Avaa projektisi kansio, käynnistä `claude` tai `agy` ja kirjoita alla oleva komento. Kansion pitää olla git-repo: jos se ei ole,
-`/tiimi` ja `/tiimi-alusta` kertovat, mitä voit tehdä. Mitään ei luoda kysymättä. GitHubia tai muuta etärepoa ei tarvita.
+`/tiimi` ja `/tiimi-alusta` luovat sen puolestasi. Näet ensin, mitkä tiedostot tallennetaan ja mitkä jäävät pois (esimerkiksi
+salaisuudet ja isot tiedostot), ja repo luodaan vasta, kun hyväksyt listan. Se on vain omalla koneellasi: GitHubia ei tarvita.
 
 | Komento | Mitä se tekee |
 | --- | --- |
