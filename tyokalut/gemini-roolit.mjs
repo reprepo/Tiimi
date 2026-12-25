@@ -4,8 +4,9 @@
 //   node tyokalut/gemini-roolit.mjs --tarkista  paluuarvo 1, jos gemini/ ei ole ajan tasalla
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const REPO = join(import.meta.dirname, '..')
+const REPO = fileURLToPath(new URL('..', import.meta.url))
 const KOHDE = join(REPO, 'gemini')
 
 // Järjestyksessä: tarkat lauseet ensin, yleiset sanat viimeisenä.

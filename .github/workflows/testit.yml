@@ -1,0 +1,58 @@
+# Ajaa testisarjan jokaisesta pushista päähaaraan ja jokaisesta pull requestista.
+# Vain lukuoikeus repoon eikä salaisuuksia: pull requestin koodi ei voi muuttaa eikä vuotaa mitään.
+name: Testit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Saman haaran vanhentunut ajo keskeytyy. Päähaarassa jokainen push ajetaan loppuun.
+concurrency:
+  group: testit-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  testit:
+    name: Testit (Node.js ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 24] # vanhin luvattu ja nykyinen pitkän tuen versio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - name: tmux
+        run: command -v tmux || { sudo apt-get update && sudo apt-get install -y tmux; }
+      - name: Bash-tiedostojen syntaksi
+        run: for f in bin/tiimi installer.sh testit/*.sh; do bash -n "$f"; done
+      - name: Agenttien tila, tilarivi ja seuranta
+        run: node --test testit/*.test.mjs
+      - name: Asennin tyhjissä kotihakemistoissa
+        run: bash testit/installer.test.sh
+
+  lisaosa:
+    name: Agenttilistan lisäosa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Lisäosan testi ei vaadi kirjautumista. Versio on kiinnitetty, jotta tulos riippuu vain tämän repon muutoksista.
+      - name: Claude Code
+        run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - name: Lisäosan testit
+        run: claude plugin test claude/tiimi/lisaosat/tiimi-agentit
+        env:
+          DISABLE_AUTOUPDATER: 1
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
