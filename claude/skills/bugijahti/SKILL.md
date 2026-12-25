@@ -22,7 +22,7 @@ Toimeksianto: $ARGUMENTS
      toimeksiannossa.
    - **Mitä korjataan**: kaatumiset, sääntö- ja logiikkavirheet, käyttöliittymä, suorituskyky, tasapaino.
    - **Takaraja**: mihin mennessä metsästys loppuu ja milloin viimeinen merge tehdään.
-   - **Push**, vain jos projektin pushsääntö ei kata tätä roolia.
+   - **Push**, vain jos tiimillä ei ole johtajaa eikä projektin pushsääntö kata tätä roolia.
 
 ## Pystytys
 
@@ -56,6 +56,9 @@ Toimeksianto: $ARGUMENTS
 ## Lopetus
 
 Lopeta, kun metsästäjät eivät löydä kierroksella uutta tai takaraja tulee.
+
+Jos tiimillä on johtaja, kohtien 1 ja 2 merge ja push kuuluvat hänelle: luovuta haara (sääntöjen kohta 5) ja poista työpuu ja haara
+vasta, kun hän kertoo niiden olevan päähaarassa.
 
 1. Odota, että metsästäjät ovat pysähtyneet. Ota merge-vuoro, aja koko testisarja ja tyyppitarkistus.
 2. Tee merge-commit ja pushaa projektin pushsäännön mukaan. Jätä pois korjaukset, jotka rikkovat

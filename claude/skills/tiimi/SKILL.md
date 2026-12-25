@@ -61,7 +61,8 @@ Kierros 2, vain valituille rooleille:
 - **Bugijahdin alueet** (monivalinta): projektin rakenteesta johdetut alueet.
 - **Designerin näkymät** (monivalinta): projektin näkymät.
 
-Pushista ei kysytä, jos projektin pushsääntö kattaa roolit. Seuraajaroolit jatkavat omasta viitteestään
+Pushista ei kysytä: sinä kokoat kaikkien työt ja pushaat ne kerralla. Jos projektiin ei ole kirjattu pushsääntöä, kerro tämä ennen
+käynnistystä yhdellä rivillä ja sano samalla, jos push laukaisee julkaisun. Kirjattu tiukempi sääntö voittaa. Seuraajaroolit jatkavat omasta viitteestään
 (`refs/tiimi/...`), tai viimeisen vuorokauden commiteista, jos viitettä ei ole.
 
 #### Lisäysistuntojen määrä
@@ -174,7 +175,8 @@ kohdan 5 osiota "Kun projektilla ei ole etärepoa". Katso sen mukaan myös käyt
 3. Ristiriidan ratkaisee haaran tekijä: jätä haara pois erästä ja kerro hänelle, minkä haaran kanssa se on ristiriidassa.
 4. Aja koko testisarja, tyyppitarkistus ja projektin nopeustesti yhdistetylle versiolle. Jos testi on punainen, selvitä, mikä haara
    sen aiheuttaa, palauta haara tekijälle ja aja testit uudestaan ilman sitä. Punaista erää ei pushata.
-5. Jos päähaara on liikkunut, yhdistä se ja aja testit uudestaan. Pushaa projektin pushsäännön mukaan, ei koskaan force-pushia.
+5. Jos päähaara on liikkunut, yhdistä se ja aja testit uudestaan. Pushaa koko erä yhdellä pushilla sääntöjen
+   kohdan 5 pushsäännön mukaan, ei koskaan force-pushia.
 6. Vapauta vuoro, varmista julkaisun onnistuminen, kerro istunnoille mainissa olevat haarat ja käyttäjälle, mikä muuttui.
 
 ## Uudet tehtävät
