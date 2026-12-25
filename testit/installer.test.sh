@@ -11,7 +11,7 @@ tar czf "$T/paketti.tar.gz" -C "$T/paketti" Tiimi-main
 # koti <nimi>: tyhjä koti ja claude-jäljitelmä, joka kirjaa kutsut. Koneen omat claude ja agy eivät näy polussa.
 koti() {
   local k="$T/$1" o; mkdir -p "$k/.local/bin" "$k/ohjelmat"
-  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rm rmdir dirname basename uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
+  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rm rmdir dirname basename readlink uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
   printf '#!/bin/bash\n[ "$1" = --version ] && { echo "2.1.358 (Claude Code)"; exit; }\necho "$*" >> "%s/claude.loki"\n' "$k" > "$k/.local/bin/claude"; chmod +x "$k/.local/bin/claude"
   echo "$k"
 }
@@ -83,7 +83,34 @@ testi_paivita() {
   (cd "$k/muualla" && HOME="$k" PATH="$k/.local/bin:$k/ohjelmat" TIIMI_ASENNIN="file://$REPO/installer.sh" TIIMI_PAKETTI="file://$T/paketti.tar.gz" tiimi paivita >"$k/ulos" 2>&1)
   ok "tiimi paivita toimii git-repon ulkopuolella" '[ -f $k/.local/share/tiimi/agentit.mjs ] && grep -q Valmis $k/ulos' || { cat "$k/ulos"; return 1; }
 }
+testi_klooni() {
+  local k; k="$(koti klooni)"; mkdir "$k/klooni"; cp -r "$T/paketti/Tiimi-main/." "$k/klooni"; echo '# vanha klooni' >> "$k/klooni/bin/tiimi"
+  (cd "$k/klooni" && aja "$k" >/dev/null)
+  ok "putkesta ajettu asennin lataa uusimman myös Tiimin kloonissa" 'cmp -s $REPO/bin/tiimi $k/.local/bin/tiimi' || return 1
+  HOME="$k" PATH="$k/.local/bin:$k/ohjelmat" bash "$k/klooni/installer.sh" >/dev/null 2>&1 </dev/null
+  ok "kloonista ajettu asennin asentaa kloonin tiedostot" 'grep -qx "# vanha klooni" $k/.local/bin/tiimi'
+}
+testi_erikoiset() {
+  local k u; k="$(koti erikoiset)"; mkdir -p "$k/dot" "$k/.claude/tiimi"
+  echo oma > "$k/dot/ohje"; ln -s "$k/dot/ohje" "$k/.claude/tiimi/SAANNOT.md"; aja "$k" >/dev/null
+  ok "linkki säilyy linkkinä, ja oma sisältö menee talteen" '[ -L $k/.claude/tiimi/SAANNOT.md ] && cmp -s $k/dot/ohje $REPO/claude/tiimi/SAANNOT.md && grep -qx oma $k/.local/share/tiimi/varmuuskopiot/*/.claude/tiimi/SAANNOT.md' || return 1
+  chmod -x "$k/.local/bin/tiimi"; aja "$k" >/dev/null; ok "kadonnut suoritusoikeus palautuu" '[ -x $k/.local/bin/tiimi ]' || return 1
+  # Kello seisoo: kaksi asennusta samalla sekunnilla.
+  rm "$k/ohjelmat/date"; printf '#!/bin/bash\necho 20260101-000000\n' > "$k/ohjelmat/date"; chmod +x "$k/ohjelmat/date"
+  for u in eka toka; do echo "$u" > "$k/.claude/skills/katselmus/SKILL.md"; aja "$k" >/dev/null; done
+  ok "varmuuskopio ei korvaa edellistä" '[ "$(cat $k/.local/share/tiimi/varmuuskopiot/20260101-*/.claude/skills/katselmus/SKILL.md | sort | paste -sd,)" = eka,toka ]' || return 1
+  k="$(koti kansio)"; mkdir -p "$k/.claude/tiimi/SAANNOT.md"; u="$(aja "$k")"
+  ok "kansio tiedoston paikalla: syy kerrotaan eikä mitään asenneta" 'grep -q "paikalla on kansio: $k/.claude/tiimi/SAANNOT.md" <<<"$u" && [ ! -e $k/.local/share/tiimi/agentit.mjs ]' || { echo "$u"; return 1; }
+}
+testi_keskeytynyt() {
+  local k mv; k="$(koti keskeytynyt)"; mv="$(readlink "$k/ohjelmat/mv")"; rm "$k/ohjelmat/mv"
+  printf '#!/bin/bash\n[ "${@: -1}" = "%s/.claude/tiimi/SAANNOT.md" ] && { kill -TERM $PPID; exit 1; }\nexec %s "$@"\n' "$k" "$mv" > "$k/ohjelmat/mv"; chmod +x "$k/ohjelmat/mv"
+  aja "$k" >/dev/null
+  ok "keskeytynyt asennus ei jätä väliaikaisia tiedostoja" '[ -e $k/.local/share/tiimi/agentit.mjs ] && [ ! -e $k/.local/bin/tiimi ] && [ -z "$(find $k -name "*.uusi.*")" ]' || return 1
+  rm "$k/ohjelmat/mv"; ln -s "$mv" "$k/ohjelmat/mv"; aja "$k" --poista --kylla >/dev/null
+  ok "keskeytyneen asennuksen voi poistaa" '[ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude/skills ]' || { find "$k/.claude" "$k/.local"; return 1; }
+}
 
-pidit=(); for t in uusi muokattu puuttuvat gemini vanha_versio katkennut paivita; do "testi_$t" & pidit+=($!); done
+pidit=(); for t in uusi muokattu puuttuvat gemini vanha_versio katkennut paivita klooni erikoiset keskeytynyt; do "testi_$t" & pidit+=($!); done
 viat=0; for p in "${pidit[@]}"; do wait "$p" || viat=$((viat + 1)); done
 [ "$viat" = 0 ] && echo "Kaikki läpi." || { echo "Epäonnistuneita ryhmiä: $viat"; exit 1; }
