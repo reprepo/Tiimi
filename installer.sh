@@ -75,7 +75,7 @@ ohjelmat() {
   local -a puuttuu=()
   local o
   for o in git tmux node curl tar; do on "$o" || puuttuu+=("$([ "$o" = node ] && echo nodejs || echo "$o")"); done
-  { on ps && on free && on pkill; } || puuttuu+=("$(case "$(paketinhallinta)" in apt-get|zypper) echo procps ;; *) echo procps-ng ;; esac)")
+  { on ps && on free; } || puuttuu+=("$(case "$(paketinhallinta)" in apt-get|zypper) echo procps ;; *) echo procps-ng ;; esac)")
   { on flock && on setsid; } || puuttuu+=(util-linux)
   if [ "${#puuttuu[@]}" -gt 0 ]; then
     local p k; p="$(paketinhallinta)"
@@ -146,6 +146,7 @@ kerro_varmuuskopiot() { [ -z "$VARMUUS" ] || sano "Muokkaamasi tiedostot on tall
 poista_asennettu() {
   local kohde="${1:66}"
   [ -e "$kohde" ] || return 0
+  if [ -d "$kohde" ]; then sano "Huom: tiedoston paikalla on kansio, jätetään: $kohde"; return 0; fi
   muokkaamaton "$kohde" || varmuuskopioi "$kohde"
   rm -f "$kohde"
 }
@@ -157,6 +158,8 @@ asenna_tiedostot() {
   : > "$uusi_luettelo"
   while IFS=$'\t' read -r lahde kohde; do
     [ ! -d "$kohde" ] || virhe "tiedoston paikalla on kansio: $kohde. Siirrä se muualle ja aja asennin uudestaan."
+    paikka="${kohde%/*}"; while [ ! -e "$paikka" ]; do paikka="${paikka%/*}"; done
+    [ -d "$paikka" ] || virhe "kansion paikalla on tiedosto: $paikka. Siirrä se muualle ja aja asennin uudestaan."
   done < <(tiedostolista "$1")
   while IFS=$'\t' read -r lahde kohde; do
     uusi="$(summa "$lahde")"; vanha=""; paikka="$kohde"
