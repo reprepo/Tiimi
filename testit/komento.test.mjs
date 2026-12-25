@@ -787,6 +787,22 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
   y.tmux('set-option', '-p', '-t', kats.id, '@tiimi', 'katselmus'); sama('käyttäjän ikkuna merkityn agentin rinnalla', K)
 })
 
+test('käyttäjän tmux-istunto, jolla on tiimin nimi, ei ole tiimi eikä sulkeudu', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.ok('lopeta', '--kylla')
+  y.tmux('new-session', '-d', '-s', y.istunto, '-n', 'lisays-1', `'${SLEEP}' 60`); const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{@tiimi}|#{pane_pid}')), oma = ruudut(); assert.equal(oma.length, 1)
+  assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/); assert.deepEqual(ruudut(), oma)
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 2 istuntoa/); await y.kaikkiElossa(); assert.ok(ruudut().includes(oma[0])); assert.equal(ruudut().length, 3)
+  y.ok('lopeta', '--kylla'); y.tmux('new-session', '-d', '-s', y.istunto, '-n', 'oma', `'${SLEEP}' 60`)
+  assert.match(await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'), /Käynnistetty 1 istunto/); assert.equal(ruudut().length, 2)
+})
+
+test('tiimi, jonka ruudut on suljettu yksitellen, käynnistyy alusta lopeta-komennon jälkeen', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', `'${SLEEP}' 60`)
+  for (const n of ['katselmus', 'lisays-1']) y.tmux('kill-window', '-t', `=${y.istunto}:=${n}`)
+  assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/); assert.deepEqual(y.ikkunat(), ['oma'])
+  assert.match(await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'), /Käynnistetty 1 istunto/); assert.deepEqual(y.ikkunat().sort(), ['lisays-1', 'oma'])
+})
+
 test('jatka ja lopeta eivät koske käyttäjän ikkunaan, jolla on agentin nimi', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'lisays-1', `'${SLEEP}' 60`)
   const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}:`, '-F', '#{@tiimi}|#{window_name}|#{pane_pid}')), oma = ruudut().find(r => r.startsWith('|lisays-1|')); assert.ok(oma)
@@ -897,7 +913,7 @@ test('jatka palauttaa agentin oman keskustelun, vaikka käyttäjä kävi sen ruu
   const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); const alussa = y.kokoonpano(), ruutu = `=${y.istunto}:=lisays-1`; await y.sulje('lisays-1')
   y.tmux('send-keys', '-t', ruutu, 'exec bash -l', 'Enter'); await nuku(300) // ei ole agentin käynnistyskomento, vaikka komentorivillä on valinta
   y.tmux('send-keys', '-t', ruutu, `'${join(y.juuri, 'bin/claude')}' --session-id oma-sid -n muu`, 'Enter'); await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma Claude')
-  assert.notEqual(y.agentit()['lisays-1'], 'odottaa'); y.tmux('send-keys', '-t', ruutu, 'sulje', 'Enter'); await nuku(300); y.agentit()
+  assert.match(y.ok('agentit'), /lisays-1 +odottaa sinua: sulje ruudun toinen Claude ja aja tiimi jatka/); y.tmux('send-keys', '-t', ruutu, 'sulje', 'Enter'); await nuku(300); y.agentit()
   y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.equal(valinta(y.kutsut().at(-1), '--resume'), alussa[0][1]); assert.deepEqual(y.kokoonpano(), alussa)
 })
 

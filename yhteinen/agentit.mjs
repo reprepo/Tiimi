@@ -252,11 +252,11 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
   return (nimi, tunniste, viimeisin, prosessi) => {
     // /clear vaihtaa istunnon tunnisteen, ja käyttäjä voi vaihtaa nimen. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
     const sama = s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki, nimetty = s => s.name === `${repo}: ${nimi}` && omaRepo(s)
-    let istunto
+    let istunto, vieras = false
     if (ruudutNakyvat(nimi)) {
       istunto = ikkunat.has(nimi) ? ruudussa.get(nimi)?.istunto : muut.find(s => sama(s) && omaRepo(s)) // merkitsemätön ruutu on voitu siirtää
       // Agentin sulkeuduttua ruudussa on komentorivi. Siinä käynnistetty Claude on agentti vain, jos käyttäjä jatkoi sen keskustelua.
-      if (istunto && komentorivilla(ikkunat.get(nimi)) && !sama(istunto) && ![tunniste, viimeisin].includes(istunto.sessionId) && !nimetty(istunto)) istunto = undefined
+      if (istunto && komentorivilla(ikkunat.get(nimi)) && !sama(istunto) && ![tunniste, viimeisin].includes(istunto.sessionId) && !nimetty(istunto)) { istunto = undefined; vieras = true }
     // Agentin prosessi on päättynyt (esim. kone käynnistettiin uudelleen): saman keskustelun voi olla avannut käyttäjä.
     } else if (!lopetettu && (!prosessi || elossa(prosessi.pid, prosessi.hetki))) istunto = muut.find(s => sama(s) && omaRepo(s)) ?? muut.find(s => s.sessionId === tunniste) ?? muut.find(nimetty)
     // Kaatuneen istunnon tiedosto jää: siitä näkee tunnisteen, vaikka kukaan ei olisi lukenut tilaa vaihdon jälkeen.
@@ -268,7 +268,7 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
     if (istunto?.status === 'waiting') tila = ['tarvitsee', odotuksenSyy(String(istunto.waitingFor ?? ''))]
     else if (istunto?.status === 'busy' || alit.some(x => x.tila === 'toissa')) tila = ['toissa', '']
     else if (istunto?.status === 'shell') tila = ['tausta', '']
-    return { sid, elossa: Boolean(istunto), arvattu: !ikkunat.vastasi && istunto && !sama(istunto) && { pid: istunto.pid, hetki: istunto.procStart }, prosessi: istunto && (ikkunat.has(nimi) || sama(istunto)) && { pid: istunto.pid, hetki: istunto.procStart }, alkoi: istunto?.statusUpdatedAt ?? 0, kerta: istunto?.startedAt, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
+    return { sid, vieras, elossa: Boolean(istunto), arvattu: !ikkunat.vastasi && istunto && !sama(istunto) && { pid: istunto.pid, hetki: istunto.procStart }, prosessi: istunto && (ikkunat.has(nimi) || sama(istunto)) && { pid: istunto.pid, hetki: istunto.procStart }, alkoi: istunto?.statusUpdatedAt ?? 0, kerta: istunto?.startedAt, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
   }
 }
 
@@ -311,7 +311,7 @@ export function tila(tilakansio, repo, tmuxIstunto) {
     const [nimi, tunniste] = rivi.split('\t')
     if (!nimi || !tunniste) continue
     const vaihtunut = vanha.vaihtuneet?.[nimi]?.[tunniste]
-    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi, arvattu } = lahde(nimi, tunniste, vaihtunut, vanha.prosessit?.[nimi]?.[tunniste])
+    const { sid, vieras, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi, arvattu } = lahde(nimi, tunniste, vaihtunut, vanha.prosessit?.[nimi]?.[tunniste])
     const vanhat = vanha.prosessit?.[nimi] ?? {}, nahtyProsessi = prosessi || vanhat[tunniste]
     // Prosessin kaikki tunnisteet: tiimi jatka voi vaihtaa kokoonpanoon niistä minkä tahansa.
     if (nahtyProsessi) uusi.prosessit[nimi] = { ...Object.fromEntries(Object.entries(vanhat).filter(([, p]) => p.pid === nahtyProsessi.pid && p.hetki === nahtyProsessi.hetki)), [tunniste]: nahtyProsessi, [sid]: nahtyProsessi }
@@ -332,7 +332,7 @@ export function tila(tilakansio, repo, tmuxIstunto) {
       a.yritys = yritys
       a.alkoi ||= uusi.kerrat[nimi] ?? 0 // jatkettu istunto säilyttää tunnisteensa: käynnistyshetki erottaa kaatumiset
       const avautuu = kaynnistyy || vanha.nahty?.[nimi] !== tunniste
-      ;[a.tila, a.syy] = lopetettu ? ['suljettu', ''] : sammuneenTila(ikkuna && ikkunanProsessi(ikkunat.get(nimi)), nyt, uusi.kerrat[nimi], avautuu, jumissa)
+      ;[a.tila, a.syy] = lopetettu ? ['suljettu', ''] : vieras ? ['tarvitsee', 'sulje ruudun toinen Claude ja aja tiimi jatka'] : sammuneenTila(ikkuna && ikkunanProsessi(ikkunat.get(nimi)), nyt, uusi.kerrat[nimi], avautuu, jumissa)
     }
     agentit.push(a)
   }

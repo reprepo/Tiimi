@@ -326,6 +326,8 @@ kerro_elossa() { echo "  $1 on elossa (prosessi $2), mutta sen ruutua ei löydy 
 agentti_kaynnissa() { agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
 tiimin_ruutu() { tmux list-panes -s -t "=$istunto:" -F '#{pane_id}' 2>/dev/null | grep -Fxq -- "$1"; } # onko ruutu tiimin omassa tmux-istunnossa?
 tiimin_agentteja() { tmux list-panes -s -t "=$istunto:" -F '#{@tiimi}|#{@tiimi_tila}' 2>/dev/null | awk -F'|' -v tila="$(tilan_tunnus)" '$1 != "" && ($2 == "" || $2 == tila) { on = 1 } END { exit !on }'; } # onko istunnossa yhtään agentin ruutua?
+# Pelkkä tmux-istunto ei ole tiimi: siinä voi olla vain käyttäjän omia ruutuja, tai hän on luonut samannimisen istunnon itse.
+tiimi_auki() { on_kaynnissa && { tiimin_agentteja || { [ -s "$kokoonpano" ] && [ ! -e "$tilakansio/lopetettu" ]; }; }; }
 muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
   local nimi ruutu
   { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
@@ -1091,8 +1093,7 @@ kaynnista() {
   [ "$kuiva" = 1 ] || kaynnistysvuoro
 
   # Käynnissä olevan tiimin ohjelma ei vaihdu: samaan tiimiin ei sekoiteta kahta ohjelmaa.
-  # Pelkkä käyttäjän oma ruutu tmux-istunnossa ei ole tiimi: silloin käynnistetään uusi tiimi samaan tmux-istuntoon.
-  local tiimi_auki=0; if on_kaynnissa && { [ -s "$kokoonpano" ] || tiimin_agentteja; }; then tiimi_auki=1; fi
+  local tiimi_auki=0; if tiimi_auki; then tiimi_auki=1; fi # muuten uusi tiimi käynnistyy käyttäjän ruutujen rinnalle
   if [ "$tiimi_auki" = 1 ]; then
     [ -z "$valittu" ] || [ "$valittu" = "$(ohjelma)" ] || virhe "tässä repossa on jo käynnissä $(ohjelma)-tiimi. Sulje se ensin: tiimi lopeta"
     valittu="$(ohjelma)"
@@ -1239,7 +1240,10 @@ jatka() {
   local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit prosessi takaraja
   takaraja=$(( $(nyt) + 10 )) # näin kauan odotetaan yhteensä sulkeutuvia agentteja
   if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
-  else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"; rm -f "$tilakansio/lopetettu"; merkitse_vanhat; fi
+  else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"
+    if tiimi_auki; then merkitse_vanhat; else merkitse_kayttajan_ikkunat; fi
+    rm -f "$tilakansio/lopetettu"
+  fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
     if agentti_kaynnissa "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
@@ -1280,9 +1284,13 @@ lopeta() {
     esac; shift
   done
   if [ -n "$nimi" ]; then lopeta_yksi "${nimi#"$repo: "}" "$kylla"; return; fi
-  local siirretyt ruutu; siirretyt="$(muualla)"
-  if on_kaynnissa; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
-  elif [ -z "$siirretyt" ]; then echo "Tiimi ei ole käynnissä ($istunto)."; return 0; fi
+  local siirretyt ruutu; if tiimi_auki; then merkitse_vanhat; fi
+  siirretyt="$(muualla)"
+  if on_kaynnissa && tiimin_agentteja; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
+  elif [ -z "$siirretyt" ]; then
+    if tiimi_auki; then : > "$tilakansio/lopetettu"; fi # agenttien ruudut on suljettu yksitellen: tiimi voi nyt käynnistyä alusta
+    echo "Tiimi ei ole käynnissä ($istunto)."; return 0
+  fi
   if [ -n "$siirretyt" ]; then sed 's/^\([^ ]*\) .*/  \1 (toisessa tmux-istunnossa)/' <<<"$siirretyt"; fi
   if [ "$kylla" = 0 ]; then
     read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
@@ -1293,8 +1301,7 @@ lopeta() {
   : > "$tilakansio/lopetettu" # agenttilista ei ilmoita näitä kaatuneiksi
   # Katseluistunnot pitäisivät ikkunat hengissä, joten ne suljetaan ensin.
   sulje_katselut
-  merkitse_vanhat
-  if on_kaynnissa; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
+  if on_kaynnissa && tiimin_agentteja; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
   # Muualle siirretyt sekä ikkunat, jotka käyttäjä on liittänyt omaan tmux-istuntoonsa.
   muualla | while read -r nimi ruutu; do tmux kill-pane -t "$ruutu" 2>/dev/null || true; done
   echo "Suljettu."
