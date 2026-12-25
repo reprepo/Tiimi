@@ -76,3 +76,16 @@ test('tapettu odottaja ei jää kirjanpitoon', async t => {
   process.kill(+pid, 'SIGKILL'); await odota(() => !/odottaa: /.test(tila()), 'merkintä poistuu')
   avaa('kiinni'); await u.loppu; await tyhjana()
 })
+
+test('toisistaan riippumattomat pitkät ajot eivät kerry rajan yli', async t => {
+  const { y, skripti, loki, lue, portti, avaa, tila, tyhjana } = apurit(t, 2)
+  const kuusi = skripti('kuusi', `for i in 1 2 3 4 5 6; do '${KOMENTO}' ajo s$i -- bash -c "printf s >> '${loki}'; ${portti('auki')}" & done; wait`)
+  const u = y.taustalle('ajo', 'u', '--', kuusi, { env: NOPEA }); await odota(() => lue() === 'sss', 'yksi ylitys'); assert.match(tila(), /käynnissä 3\/2[^]*rajan yli/)
+  await nuku(4500); assert.equal(lue(), 'sss'); avaa('auki'); await valmis(u, 'kuusi ajoa'); assert.equal(lue(), 'ssssss'); await tyhjana()
+})
+
+test('kaksi palvelinta ja testit rajalla 1 eivät jää jumiin', async t => {
+  const { y, skripti, loki, lue, portti, tyhjana } = apurit(t, 1), palvelin = n => `'${KOMENTO}' ajo p${n} -- bash -c "touch '${y.juuri}/auki${n}'; ${portti('kiinni')}" & ${portti(`auki${n}`)}`
+  const r = await valmis(y.taustalle('ajo', 'u', '--', skripti('kaikki', `${palvelin(1)}\n${palvelin(2)}\n'${KOMENTO}' ajo testit -- sh -c "printf testit >> '${loki}'"; touch '${y.juuri}/kiinni'; wait`), { env: NOPEA }), 'kaksi palvelinta')
+  assert.equal(lue(), 'testit'); assert.match(r.ulos, /"testit" alkaa, vaikka käynnissä on jo 2\/1\.[^\n]*päättynyt 10 sekuntiin/); await tyhjana()
+})
