@@ -1,0 +1,325 @@
+// Komennon bin/tiimi testit. Aja: node --test testit/komento.test.mjs
+// Jokainen testi saa oman kotihakemiston, repon ja tmux-palvelimen väliaikaiseen kansioon. Oikeaan tiimiin, kotihakemistoon ja
+// verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
+import assert from 'node:assert/strict'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+
+const KOMENTO = process.env.TIIMI_TESTATTAVA ?? new URL('../bin/tiimi', import.meta.url).pathname
+const OSAT = new URL('../yhteinen', import.meta.url).pathname
+const mista = ohjelma => execFileSync('bash', ['-c', 'command -v "$1"', '-', ohjelma], { encoding: 'utf8' }).trim()
+const TMUX = mista('tmux'), SLEEP = mista('sleep')
+const nuku = ms => new Promise(r => setTimeout(r, ms))
+const rivit = teksti => teksti.split('\n').filter(Boolean)
+
+async function odota(ehto, mita, ms = 15e3) {
+  for (const loppu = Date.now() + ms; Date.now() < loppu; await nuku(40)) if (ehto()) return
+  assert.fail(`ei tapahtunut ajoissa: ${mita}`)
+}
+
+// Claude-jäljitelmä: kirjaa valintansa, luo keskustelun ja istunnon tilan kuten Claude Code ja päättyy, kun sille kirjoittaa "sulje".
+const CLAUDE = `#!/bin/bash
+{ printf '%s\\x1f' "$@"; echo; } >> "$HOME/claude.loki"
+while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) sid="$2" ;; -n) nimi="$2" ;; esac; shift; done
+mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"; touch "$HOME/.claude/projects/p/$sid.jsonl"
+tila="$HOME/.claude/sessions/$$.json"; trap 'rm -f "$tila"' EXIT
+printf '{"pid":%s,"sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"
+while read -r rivi; do [ "$rivi" = sulje ] && break; done
+`
+
+function ymparisto(t, { origin = false } = {}) {
+  const juuri = realpathSync(mkdtempSync(join(tmpdir(), 'tiimi-komento-')))
+  const koti = join(juuri, 'koti'), repo = join(juuri, 'Koe repo.v1'), kaareet = join(juuri, 'bin'), pistoke = join(juuri, 'tmux.sock')
+  for (const d of [koti, repo, kaareet]) mkdirSync(d)
+  const kaare = (nimi, sisalto) => { writeFileSync(join(kaareet, nimi), sisalto); chmodSync(join(kaareet, nimi), 0o755) }
+  kaare('tmux', `#!/bin/sh\nexec '${TMUX}' -f /dev/null -S '${pistoke}' "$@"\n`)
+  kaare('claude', CLAUDE)
+  kaare('sleep', `#!/bin/sh\nexec '${SLEEP}' 0.05\n`) // komennon odotukset ovat sekunteja, testien ei tarvitse
+  kaare('free', `#!/bin/sh\n[ -e '${juuri}/hidas' ] && { touch '${juuri}/hidas.alkoi'; '${SLEEP}' 0.5; }\nprintf 'Mem: 0 0 0 0 0 %s\\n' "$(cat '${juuri}/muisti')"\n`)
+  const muisti = mt => writeFileSync(join(juuri, 'muisti'), String(mt)); muisti(8000)
+  const env = {
+    PATH: `${kaareet}:${process.env.PATH}`, HOME: koti, SHELL: '/bin/bash', TERM: 'xterm-256color', LANG: 'C.UTF-8', TMPDIR: juuri, TMUX_TMPDIR: juuri,
+    TIIMI_OSAT: OSAT, TIIMI_CLAUDE: join(kaareet, 'claude'), TIIMI_AGY: join(kaareet, 'ei-agya'), TIIMI_AJOVALI_S: '0', TIIMI_ASENNIN: 'file:///ei-ole',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Testi', GIT_AUTHOR_EMAIL: 'testi@example.invalid', GIT_COMMITTER_NAME: 'Testi', GIT_COMMITTER_EMAIL: 'testi@example.invalid',
+  }
+  const lapset = new Set()
+  t.after(async () => {
+    for (const l of lapset) if (l.exitCode === null && l.signalCode === null) l.kill('SIGTERM')
+    await Promise.all([...lapset].map(l => l.loppu))
+    spawnSync(TMUX, ['-S', pistoke, 'kill-server'], { env })
+    rmSync(juuri, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  })
+  const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  git('init', '-q', '-b', 'main'); writeFileSync(join(repo, 'a.txt'), 'a\n'); git('add', '.'); git('commit', '-qm', 'alku')
+  if (origin) {
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(juuri, 'origin.git')], { env })
+    git('remote', 'add', 'origin', join(juuri, 'origin.git')); git('push', '-q', '-u', 'origin', 'main'); git('remote', 'set-head', 'origin', 'main')
+  }
+  const valinnat = (lisaa = {}) => ({ cwd: lisaa.cwd ?? repo, env: { ...env, ...lisaa.env } })
+  const tulos = r => ({ koodi: r.status, ulos: r.stdout, virhe: r.stderr, kaikki: r.stdout + r.stderr })
+  const y = {
+    juuri, koti, repo, env, git, muisti, istunto: 'tiimi-Koe repo-v1', tila: join(repo, '.git/tiimi'),
+    aja: (...a) => { const v = typeof a.at(-1) === 'object' ? a.pop() : {}; return tulos(spawnSync(KOMENTO, a, { ...valinnat(v), input: v.syote ?? '', encoding: 'utf8', timeout: 60e3 })) },
+    // Onnistunut ajo: palauttaa tulosteen.
+    ok: (...a) => { const r = y.aja(...a); assert.equal(r.koodi, 0, `tiimi ${a.filter(x => typeof x === 'string').join(' ')}: ${r.kaikki}`); return r.ulos },
+    // Taustalle jäävä ajo; loppu täyttyy, kun se päättyy.
+    taustalle: (...a) => {
+      const l = spawn(KOMENTO, a, { ...valinnat(), stdio: ['ignore', 'pipe', 'pipe'] }); lapset.add(l)
+      let ulos = ''; for (const s of [l.stdout, l.stderr]) s.on('data', d => { ulos += d })
+      l.loppu = new Promise(r => l.on('close', (koodi, signaali) => r({ koodi, signaali, ulos })))
+      return l
+    },
+    tmux: (...a) => spawnSync(TMUX, ['-S', pistoke, ...a], { env, encoding: 'utf8' }).stdout.trimEnd(),
+    ikkunat: () => rivit(y.tmux('list-windows', '-t', `=${y.istunto}`, '-F', '#{window_name}')),
+    lue: polku => { try { return readFileSync(join(y.tila, polku), 'utf8') } catch { return '' } },
+    kokoonpano: () => rivit(y.lue('kokoonpano.tsv')).map(r => r.split('\t')),
+    kutsut: () => { try { return rivit(readFileSync(join(koti, 'claude.loki'), 'utf8')).map(r => r.split('\x1f').slice(0, -1)) } catch { return [] } },
+    agentit: () => Object.fromEntries(JSON.parse(y.ok('agentit', '--json')).agentit.map(a => [a.nimi, a.tila])),
+    // Käynnistää tiimin ja odottaa, että jokainen jäljitelmä on elossa.
+    kaynnista: async (...a) => { const ulos = y.ok('--ei-liity', ...a); await y.kaikkiElossa(); return ulos },
+    kaikkiElossa: () => odota(() => Object.values(y.agentit()).every(x => x === 'odottaa'), 'istuntojen käynnistyminen'),
+    // Agentin ohjelma päättyy, ja ikkunaan jää komentorivi.
+    sulje: async nimi => { y.tmux('send-keys', '-t', `=${y.istunto}:=${nimi}`, 'sulje', 'Enter'); await odota(() => y.agentit()[nimi] === 'kaatunut', `${nimi} päättyy`) },
+  }
+  return y
+}
+const valinta = (kutsu, nimi) => kutsu[kutsu.indexOf(nimi) + 1]
+
+// --- Merge-vuoro --------------------------------------------------------------------------------
+
+test('merge-vuoro on yhdellä kerrallaan, ja vain haltija vapauttaa sen', t => {
+  const y = ymparisto(t); y.git('worktree', 'add', '-q', join(y.juuri, 'tyopuu'), '-b', 'feat/a')
+  assert.match(y.ok('vuoro', 'tila'), /Vuoro: vapaa/)
+  assert.match(y.ok('vuoro', 'ota', 'Koe: a'), /Vuoro on sinun/)
+  assert.match(y.ok('vuoro', 'ota', 'Koe: a'), /Vuoro on sinun/) // sama istunto saa kysyä uudestaan
+  const toinen = y.aja('vuoro', 'ota', 'Koe: b', { cwd: join(y.juuri, 'tyopuu') }) // työpuut näkevät saman vuoron
+  assert.equal(toinen.koodi, 1); assert.match(toinen.ulos, /Vuoro: Koe: a, otettu .*\(0 min sitten\)/)
+  const vaara = y.aja('vuoro', 'vapauta', 'Koe: b')
+  assert.equal(vaara.koodi, 1); assert.match(vaara.virhe, /ei ole sinun vaan istunnon "Koe: a"/)
+  assert.match(y.ok('vuoro', 'vapauta', 'Koe: a'), /vapautettu/)
+  assert.match(y.ok('vuoro', 'vapauta', 'Koe: a'), /jo vapaa/)
+  assert.match(y.ok('vuoro', 'ota', 'Koe: b'), /Vuoro on sinun/)
+  assert.match(y.ok('vuoro', 'pakota-vapautus'), /Koe: b[^]*pakolla/); assert.match(y.ok('vuoro', 'tila'), /vapaa/)
+})
+
+test('merge-vuoro: jonottaja saa vuoron, kun se vapautuu', async t => {
+  const y = ymparisto(t); y.ok('vuoro', 'ota', 'a')
+  const b = y.taustalle('vuoro', 'ota', 'b', '--odota', '1')
+  await nuku(300); assert.equal(b.exitCode, null)
+  y.ok('vuoro', 'vapauta', 'a')
+  assert.equal((await b.loppu).koodi, 0); assert.match(y.ok('vuoro', 'tila'), /Vuoro: b/)
+})
+
+test('merge-vuoro: vanhentunut vuoro siirtyy seuraavalle, tuoreempi ei', t => {
+  const y = ymparisto(t); y.ok('vuoro', 'ota', 'a')
+  const otettu = min => writeFileSync(join(y.tila, 'vuoro/alku'), `${Math.floor(Date.now() / 1000) - min * 60}\n`)
+  otettu(170); assert.equal(y.aja('vuoro', 'ota', 'b').koodi, 1)
+  otettu(181); const r = y.aja('vuoro', 'ota', 'b')
+  assert.equal(r.koodi, 0); assert.match(r.virhe, /Vanhentunut vuoro vapautettu \(oli: a/); assert.match(y.ok('vuoro', 'tila'), /Vuoro: b/)
+})
+
+// --- Päätösjono ---------------------------------------------------------------------------------
+
+test('päätösjono: lisäys, lista ja poisto', t => {
+  const y = ymparisto(t)
+  assert.match(y.ok('paatos', 'lista'), /tyhjä/)
+  y.ok('paatos', 'lisaa', 'Koe: a', 'Kysymys\nkahdella\trivillä?', 'Kyllä (suositus)', 'Ei')
+  y.ok('paatos', 'lisaa', 'Koe: b', 'Toinen?'); assert.match(y.ok('paatos', 'lisaa', 'Koe: c', 'Kolmas?'), /jonossa 3/)
+  assert.match(y.ok('paatos', 'lista'), /^1\. \[Koe: a, .*\] Kysymys kahdella rivillä\?\n {5}- Kyllä \(suositus\)\n {5}- Ei\n2\. \[Koe: b, .*\] Toinen\?\n3\./)
+  assert.match(y.ok('tila'), /Päätösjonossa 3 kysymystä/)
+  assert.match(y.ok('paatos', 'poista', '1', '3'), /Jonossa 1/); assert.match(y.ok('paatos', 'lista'), /^1\. \[Koe: b, [^\n]*\n$/)
+  y.ok('paatos', 'tyhjenna'); assert.match(y.ok('paatos', 'lista'), /tyhjä/)
+})
+
+test('päätösjono: virheellinen numero ei poista mitään', t => {
+  const y = ymparisto(t); y.ok('paatos', 'lisaa', 'a', 'Yksi?')
+  for (const n of ['x', '0', '2', '-1']) {
+    const r = y.aja('paatos', 'poista', n)
+    assert.equal(r.koodi, 1, `${n}: ${r.kaikki}`); assert.match(r.virhe, /^tiimi: /); assert.match(y.ok('paatos', 'lista'), /Yksi\?/)
+  }
+})
+
+test('päätösjono: yhtaikaiset lisäykset ja poistot eivät hukkaa kysymyksiä', async t => {
+  const y = ymparisto(t); for (let i = 0; i < 24; i++) y.ok('paatos', 'lisaa', 'a', 'Vanha?')
+  const ajot = Array.from({ length: 48 }, (_, i) => i % 2 ? y.taustalle('paatos', 'poista', '1') : y.taustalle('paatos', 'lisaa', 'a', `K${i}?`))
+  for (const a of ajot) { const r = await a.loppu; assert.equal(r.koodi, 0, r.ulos) }
+  assert.equal(rivit(y.lue('paatokset.tsv')).length, 24)
+})
+
+// --- Ajojono ja hiljainen hetki -----------------------------------------------------------------
+
+test('ajo palauttaa komennon tulosteen ja paluuarvon ja siivoaa jälkensä', t => {
+  const y = ymparisto(t)
+  const r = y.aja('ajo', 'a', '--', 'bash', '-c', 'echo "$1"; nice; exit 7', '-', 'kaksi sanaa')
+  assert.deepEqual([r.koodi, r.ulos], [7, 'kaksi sanaa\n19\n']); assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/2, jonossa 0/)
+  for (const vika of [['ajo', 'a'], ['ajo', 'a', '--tarkeys', 'x', '--', 'true'], ['ajo', 'raja', '0']]) assert.equal(y.aja(...vika).koodi, 1)
+})
+
+test('ajojono: raja pitää, ja pienempi tärkeysluku pääsee ensin', async t => {
+  const y = ymparisto(t); y.ok('ajo', 'raja', '1')
+  const portti = join(y.juuri, 'portti'), jarjestys = join(y.juuri, 'jarjestys')
+  const ajo = (nimi, tarkeys) => y.taustalle('ajo', nimi, '--tarkeys', tarkeys, '--', 'bash', '-c', `echo ${nimi} >> '${jarjestys}'; until [ -e '${portti}' ]; do '${SLEEP}' 0.05; done`)
+  const jonossa = n => odota(() => y.ok('ajo', 'tila').includes(`jonossa ${n}.`), `jonossa ${n}`)
+  const kaikki = [ajo('eka', '9')]; await odota(() => existsSync(jarjestys), 'ensimmäinen ajo')
+  kaikki.push(ajo('viides', '5')); await jonossa(1); kaikki.push(ajo('kiire', '1')); await jonossa(2)
+  const tila = y.ok('ajo', 'tila')
+  assert.match(tila, /käynnissä 1\/1, jonossa 2\.\n {2}käynnissä: eka, 0 min, bash[^]*jonossa: kiire, tärkeys 1[^]*jonossa: viides, tärkeys 5/)
+  writeFileSync(portti, '')
+  for (const a of kaikki) assert.equal((await a.loppu).koodi, 0)
+  assert.deepEqual(rivit(readFileSync(jarjestys, 'utf8')), ['eka', 'kiire', 'viides'])
+})
+
+test('ajo odottaa muistia', async t => {
+  const y = ymparisto(t); y.muisti(1000)
+  const a = y.taustalle('ajo', 'a', '--muisti', '2000', '--', 'echo', 'valmis')
+  await odota(() => y.ok('ajo', 'tila').includes('jonossa 1.'), 'jonoon'); await nuku(300); assert.equal(a.exitCode, null)
+  y.muisti(3000); assert.deepEqual((({ koodi, ulos }) => [koodi, ulos])(await a.loppu), [0, 'valmis\n'])
+})
+
+test('keskeytetty ajo lopettaa komentonsa lapsineen ja vapauttaa paikan', async t => {
+  const y = ymparisto(t), pidit = join(y.juuri, 'pidit')
+  const a = y.taustalle('ajo', 'a', '--', 'bash', '-c', `'${SLEEP}' 60 & echo $$ $! > '${pidit}.uusi'; mv '${pidit}.uusi' '${pidit}'; wait`)
+  await odota(() => existsSync(pidit), 'ajo käynnistyy')
+  a.kill('SIGTERM'); assert.equal((await a.loppu).koodi, 143)
+  for (const pid of readFileSync(pidit, 'utf8').trim().split(' ')) await odota(() => !existsSync(`/proc/${pid}`), `prosessi ${pid} päättyy`)
+  assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/2, jonossa 0/)
+})
+
+test('kesken kirjanpidon keskeytetty ajo ei jätä lukkoa muiden tielle', async t => {
+  const y = ymparisto(t); writeFileSync(join(y.juuri, 'hidas'), '') // muistin tarkistus tehdään lukon sisällä
+  const a = y.taustalle('ajo', 'a', '--', 'true')
+  await odota(() => existsSync(join(y.juuri, 'hidas.alkoi')), 'muistin tarkistus'); a.kill('SIGTERM')
+  assert.equal((await a.loppu).koodi, 143); assert.equal(existsSync(join(y.tila, 'ajot/lukko')), false)
+})
+
+test('hiljaa pysäyttää jonon ajot komennon ajaksi', async t => {
+  const y = ymparisto(t), pidi = join(y.juuri, 'pidi'), portti = join(y.juuri, 'portti')
+  const a = y.taustalle('ajo', 'a', '--', 'bash', '-c', `echo $$ > '${pidi}.uusi'; mv '${pidi}.uusi' '${pidi}'; until [ -e '${portti}' ]; do '${SLEEP}' 0.05; done; exit 3`)
+  await odota(() => existsSync(pidi), 'ajo käynnistyy')
+  const tila = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1][0], pid = readFileSync(pidi, 'utf8').trim()
+  const r = y.aja('hiljaa', 'mittaaja', '--', 'bash', '-c', `cut -d' ' -f3 /proc/${pid}/stat; '${KOMENTO}' ajo tila; exit 5`)
+  assert.equal(r.koodi, 5); assert.match(r.ulos, /^T\n[^]*Hiljainen hetki: mittaaja/)
+  await odota(() => tila(pid) !== 'T', 'ajo jatkuu'); writeFileSync(portti, '')
+  assert.equal((await a.loppu).koodi, 3); assert.doesNotMatch(y.ok('ajo', 'tila'), /Hiljainen/)
+})
+
+// --- Selainlukko --------------------------------------------------------------------------------
+
+test('selain on yhdellä kerrallaan ja vaatii muistia', async t => {
+  const y = ymparisto(t)
+  y.muisti(4000); assert.equal(y.aja('selain', 'ota', 'a', '--webgl').koodi, 1); assert.match(y.ok('selain', 'tila'), /vapaa/)
+  assert.match(y.ok('selain', 'ota', 'a'), /Selain on sinun/); y.ok('selain', 'ota', 'a')
+  const toinen = y.aja('selain', 'ota', 'b'); assert.equal(toinen.koodi, 1); assert.match(toinen.ulos, /Selain: a, otettu/)
+  assert.equal(y.aja('selain', 'vapauta', 'b').koodi, 1)
+  const b = y.taustalle('selain', 'ota', 'b', '--odota', '1'); await nuku(200); assert.equal(b.exitCode, null)
+  y.ok('selain', 'vapauta', 'a'); assert.equal((await b.loppu).koodi, 0); assert.match(y.ok('selain', 'tila'), /Selain: b/)
+  writeFileSync(join(y.tila, 'selain/alku'), `${Math.floor(Date.now() / 1000) - 3601}\n`) // yli tunnin vanha lukko vapautuu
+  y.ok('selain', 'ota', 'c'); y.ok('selain', 'vapauta', 'c'); assert.match(y.ok('selain', 'odota', '0'), /vapaa/)
+})
+
+test('hiljaisen hetken aikana selaimen saa vain sen pitäjä', t => {
+  const y = ymparisto(t)
+  const r = y.aja('hiljaa', 'm', '--', 'bash', '-c', `'${KOMENTO}' selain ota toinen >/dev/null; echo $?; '${KOMENTO}' selain ota m >/dev/null; echo $?`)
+  assert.equal(r.ulos, '1\n0\n')
+})
+
+// --- Siivous ------------------------------------------------------------------------------------
+
+test('siivoa poistaa vain mergetyt, puhtaat ja vanhat työpuut', t => {
+  const y = ymparisto(t, { origin: true })
+  const polku = n => join(y.juuri, `Koe-${n}`)
+  const tyopuu = n => y.git('worktree', 'add', '-q', polku(n), '-b', `feat/${n}`, 'origin/main')
+  const vanhenna = (n, tuntia) => {
+    const aika = new Date(Date.now() - tuntia * 3600e3)
+    for (const f of execFileSync('find', [join(y.repo, '.git/worktrees', `Koe-${n}`), '-type', 'f'], { encoding: 'utf8' }).trim().split('\n')) utimesSync(f, aika, aika)
+  }
+  for (const n of ['valmis', 'mergeamaton', 'likainen', 'tuore', 'keski']) tyopuu(n)
+  y.git('-C', polku('mergeamaton'), 'commit', '-q', '--allow-empty', '-m', 'kesken'); writeFileSync(join(polku('likainen'), 'uusi.txt'), 'x')
+  for (const n of ['valmis', 'mergeamaton', 'likainen']) vanhenna(n, 8)
+  vanhenna('keski', 3)
+  const nykyiset = () => rivit(y.git('for-each-ref', '--format=%(refname:short)', 'refs/heads/feat'))
+  const lista = y.ok('siivoa'); assert.match(lista, /Siivottava: .*Koe-valmis {2}feat\/valmis {2}koskematon 8 h\nPoista nämä 1:/); assert.equal(rivit(lista).length, 2)
+  assert.equal(nykyiset().length, 5)
+  assert.match(y.ok('siivoa', '--poista'), /^Poistettu: .*Koe-valmis \(feat\/valmis\)\n$/)
+  assert.equal(existsSync(polku('valmis')), false); assert.deepEqual(nykyiset(), ['feat/keski', 'feat/likainen', 'feat/mergeamaton', 'feat/tuore'])
+  assert.match(y.ok('siivoa', '--poista', '--ika', '2'), /Koe-keski/); assert.match(y.ok('siivoa'), /Ei siivottavaa/)
+})
+
+test('siivoa: pelkkä tarkistus ei tee työpuusta tuoretta', t => {
+  const y = ymparisto(t, { origin: true }), polku = join(y.juuri, 'Koe-a')
+  y.git('worktree', 'add', '-q', polku, '-b', 'feat/a', 'origin/main')
+  const vanha = new Date(Date.now() - 8 * 3600e3)
+  for (const f of execFileSync('find', [join(y.repo, '.git/worktrees/Koe-a'), '-type', 'f'], { encoding: 'utf8' }).trim().split('\n')) utimesSync(f, vanha, vanha)
+  utimesSync(join(polku, 'a.txt'), vanha, vanha) // sisältö on sama, mutta git status päivittäisi indeksin
+  assert.match(y.ok('siivoa'), /Koe-a/); assert.match(y.ok('siivoa'), /Koe-a/)
+})
+
+// --- Käynnistys ---------------------------------------------------------------------------------
+
+test('--kuiva näyttää käynnistyksen eikä muuta mitään', t => {
+  const y = ymparisto(t)
+  const ulos = y.ok('--kuiva', '--ei-jahtia', '--katselmus', 'Lähtökohta: viite', '--lisays', "Tee 'x' ja $HOME", '--lisays', 'Toinen')
+  assert.match(ulos, /ei ole osiota "Tiimityö"/)
+  assert.deepEqual([...ulos.matchAll(/^\[(.*?)\]/gm)].map(m => m[1]), ['katselmus', 'lisays-1', 'lisays-2'])
+  assert.deepEqual([y.ikkunat(), y.kutsut(), y.lue('kokoonpano.tsv'), existsSync(join(y.tila, 'alku'))], [[], [], '', false])
+  assert.equal([...y.ok('--kuiva').matchAll(/^\[/gm)].length, 4) // oletus: katselmus, bugijahti ja kaksi lisäystä
+  for (const [vika, viesti] of [[['--outo'], /tuntematon valinta/], [['--rooli', 'olematon'], /roolia ei ole/], [['0', '--ei-jahtia', '--ei-katselmusta'], /ei yhtään istuntoa/]]) {
+    const r = y.aja('--kuiva', ...vika); assert.equal(r.koodi, 1); assert.match(r.virhe, viesti)
+  }
+})
+
+test('käynnistys avaa jokaisen roolin omaan ikkunaan toimeksiantoineen', async t => {
+  const y = ymparisto(t); mkdirSync(join(y.koti, '.claude/skills/testaaja'), { recursive: true }); writeFileSync(join(y.koti, '.claude/skills/testaaja/SKILL.md'), '')
+  const tehtava = "Käynnistys: /tiimi. Tee 'x', $HOME; \"y\" & `z`"
+  await y.kaynnista('--ei-jahtia', '--lisays', tehtava, '--rooli', 'testaaja=Katso kaikki', '--tila', 'plan')
+  assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1', 'testaaja'])
+  const kutsut = Object.fromEntries(y.kutsut().map(k => [valinta(k, '-n'), k]))
+  assert.equal(kutsut['Koe repo.v1: lisays-1'].at(-1), `/lisays ${tehtava}`); assert.equal(kutsut['Koe repo.v1: testaaja'].at(-1), '/testaaja Katso kaikki')
+  for (const [nimi, sid, lupatila, kehote] of y.kokoonpano()) {
+    const k = kutsut[`Koe repo.v1: ${nimi}`]
+    assert.deepEqual([valinta(k, '--session-id'), valinta(k, '--permission-mode'), k.at(-1)], [sid, lupatila, kehote]); assert.equal(lupatila, 'plan')
+  }
+  assert.equal(rivit(y.lue('alku'))[0], y.git('rev-parse', 'main')); assert.equal(y.lue('ohjelma'), 'claude\n')
+  assert.match(y.ok('tila'), /1: lisays-1/)
+
+  // Käynnissä olevaan tiimiin lisätään vain pyydetyt.
+  const ulos = await y.kaynnista('--lisays', 'Uusi työ', '--katselmus', 'x')
+  assert.match(ulos, /katselmus on jo käynnissä, ohitetaan/); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1', 'testaaja', 'lisays-2'])
+  assert.deepEqual(y.kokoonpano().map(k => k[0]), ['katselmus', 'lisays-1', 'testaaja', 'lisays-2'])
+})
+
+// --- Jatko ja lopetus ---------------------------------------------------------------------------
+
+test('jatka palauttaa suljetun tiimin ja jatkaa keskusteluja', async t => {
+  const y = ymparisto(t)
+  assert.equal(y.aja('jatka', '--ei-liity').koodi, 1) // ei kokoonpanoa
+  await y.kaynnista('--ei-jahtia', '--lisays', 'Tee yksi')
+  const [, [, lisaysSid]] = y.kokoonpano(), alussa = y.kokoonpano()
+  assert.match(y.ok('lopeta', '--kylla'), /katselmus\n {2}lisays-1\nSuljettu/); assert.deepEqual(y.ikkunat(), [])
+  assert.match(y.ok('tila'), /Tallennettu kokoonpano: katselmus lisays-1/); assert.deepEqual(y.agentit(), { katselmus: 'suljettu', 'lisays-1': 'suljettu' })
+  rmSync(join(y.koti, `.claude/projects/p/${lisaysSid}.jsonl`)) // tämän istunnon keskustelu ei ole tallessa
+  const kuiva = y.ok('jatka', '--kuiva'); assert.match(kuiva, /\[katselmus\] jatkaa keskustelua/); assert.deepEqual(y.ikkunat(), [])
+  const ennen = y.kutsut().length
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 2 istuntoa/); await y.kaikkiElossa()
+  const [k, l] = y.kutsut().slice(ennen).sort((a, b) => valinta(a, '-n') < valinta(b, '-n') ? -1 : 1)
+  assert.equal(valinta(k, '--resume'), alussa[0][1]); assert.match(k.at(-1), /^Istunto katkesi/)
+  assert.equal(valinta(l, '--session-id'), lisaysSid); assert.equal(l.at(-1), '/lisays Jatko. Tee yksi')
+  assert.deepEqual(y.kokoonpano(), alussa); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1'])
+})
+
+test('jatka palauttaa vain päättyneet ja kadonneet istunnot', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '2')
+  await y.sulje('katselmus'); y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-2`)
+  assert.match(y.ok('jatka', '--ei-liity'), /katselmus jatkaa keskustelua\.\n {2}lisays-1 on käynnissä\.\n {2}lisays-2 jatkaa keskustelua\.\nKäynnistetty uudelleen 2 istuntoa/)
+  await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1', 'lisays-2']); assert.equal(y.kutsut().length, 5)
+})
+
+test('lopeta kysyy ensin ja sulkee myös katselut', async t => {
+  const y = ymparisto(t); assert.match(y.ok('lopeta'), /ei ole käynnissä/)
+  await y.kaynnista('--ei-jahtia', '0'); y.tmux('new-session', '-d', '-s', `${y.istunto}-katselu-1`, '-t', `=${y.istunto}`)
+  assert.match(y.ok('lopeta', { syote: 'e\n' }), /Ei suljettu/); assert.deepEqual(y.ikkunat(), ['katselmus'])
+  assert.match(y.ok('lopeta', { syote: 'k\n' }), /Suljettu/); assert.equal(y.tmux('list-sessions'), '')
+})

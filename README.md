@@ -141,7 +141,8 @@ IP-osoitteesi niin kuin missä tahansa latauksessa. Tarkistuksen saa pois asetuk
 ## Kehitys
 
 ```bash
-node --test testit/                                      # agenttien tila, tilarivi ja seuranta
+node --test testit/                                      # komento tiimi, agenttien tila, tilarivi ja seuranta
+node --test testit/komento.test.mjs                      # pelkkä komento: omat repot, kotihakemistot ja tmux-palvelin
 bash testit/installer.test.sh                            # asennin tyhjissä kotihakemistoissa
 claude plugin test claude/tiimi/lisaosat/tiimi-agentit   # agenttilista
 ```
