@@ -2,10 +2,11 @@
 // Git-repon luominen käyttäjän kansioon. Verkkoa ei käytetä eikä etärepoa luoda.
 //   repo.mjs tarkista [--ota <polku>]... [--jata <polku>]... [--kaikki]     kertoo, mitä tallennettaisiin; ei muuta mitään
 //   repo.mjs luo <tunnus> [samat valinnat] [--nimi "<nimi>"]                luo repon ja ensimmäisen version
+//   repo.mjs siirra-env <tiedosto> <NIMI> --tilalle '<koodi>'               siirtää salaisuuden koodista .env-tiedostoon tulostamatta sitä
 // Tunnus tulee tarkistuksesta. Jos tiedostot tai valinnat ovat muuttuneet sen jälkeen, luo kieltäytyy: käyttäjä on hyväksynyt toisen listan.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, appendFileSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 
@@ -125,8 +126,14 @@ function salaisuus(kansio, n, tieto) {
   if (/^(\xff\xfe|\xfe\xff)/.test(teksti)) teksti = teksti.replace(/\0/g, '') // UTF-16, esimerkiksi PowerShellin kirjoittama
   if (!SISALTOA.test(teksti)) return ''
   if (teksti.includes('\0')) return ''
-  for (const [ehto, mika] of SISALTO) { const m = ehto.exec(teksti); if (m) return `sisältää: ${mika}, rivi ${teksti.slice(0, m.index).split('\n').length}` }
-  return ''
+  const l = loydaSalaisuus(teksti)
+  return l ? `sisältää: ${l.mika}, rivi ${l.rivi}` : ''
+}
+/** Tekstin ensimmäinen salaisuus. */
+function loydaSalaisuus(teksti) {
+  const osumat = SISALTO.flatMap(([ehto, mika]) => { const m = ehto.exec(teksti); return m ? [{ mika, alku: m.index, loppu: m.index + m[0].length }] : [] })
+  const l = osumat.sort((a, b) => a.alku - b.alku)[0]
+  return l && { ...l, rivi: teksti.slice(0, l.alku).split('\n').length }
 }
 
 // Rivi, joka tarkoittaa .gitignoressa täsmälleen tätä polkua. Rivinvaihtoa ei voi kirjoittaa, mutta ? vastaa sitä.
@@ -215,10 +222,11 @@ export function tarkista(kansio, valinnat = {}) {
   const pilvi = /\/(OneDrive|Dropbox|Google Drive|iCloudDrive|Nextcloud)[^/]*(\/|$)/i.exec(`${kansio}/`)
   if (pilvi) huomiot.push(`Kansio synkronoituu pilveen (${pilvi[1]}): synkronointi voi sotkea repon ja vie myös sen verkkoon.`)
   const tunnus = createHash('sha256').update(JSON.stringify([kansio, t.tila, s.ota, s.pois.map(p => p.polku), s.saannot])).digest('hex').slice(0, 12)
-  return { ...t, ...s, kansio, huomiot, tunnus, nimi: nimiGitissa() }
+  return { ...t, ...s, kansio, huomiot, tunnus, nimi: nimiGitissa(), osoite: osoiteGitissa() }
 }
 
 const ymparistosta = mika => process.env[`GIT_COMMITTER_${mika}`] && process.env[`GIT_AUTHOR_${mika}`] // git tarvitsee molemmat
+const osoiteGitissa = () => polku(asetus('user.email')).toString() || ymparistosta('EMAIL')
 const nimiGitissa = () => polku(asetus('user.name')).toString() || ymparistosta('NAME')
 const paikallinenOsoite = nimi => `${nimi.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '') || 'kayttaja'}@tiimi.invalid`
 
@@ -228,10 +236,11 @@ export function luo(kansio, tunnus, valinnat = {}) {
   const t = tarkista(kansio, valinnat)
   if (t.tila === 'valmis' || t.tila === 'sisalla') este('kansio on jo git-repossa, mitään ei tehty')
   if (t.tunnus !== tunnus) este('tiedostot tai valinnat ovat muuttuneet listan näyttämisen jälkeen, mitään ei tehty.\nAja tiimi repo tarkista uudestaan ja näytä uusi lista käyttäjälle.')
-  const nimi = t.nimi || (valinnat.nimi ?? '').trim()
+  const annettu = (valinnat.nimi ?? '').trim(), nimi = annettu || t.nimi
   if (!nimi) este('git ei tiedä nimeäsi. Lisää valinta --nimi "<nimi>": se tallennetaan vain tähän repoon.')
   if (/[<>\u0000-\u001f]/.test(nimi) || !/[\p{L}\p{N}]/u.test(nimi)) este('nimessä pitää olla kirjaimia, eikä siinä saa olla merkkejä < ja >')
-  const osoite = asetus('user.email') || ymparistosta('EMAIL') ? '' : paikallinenOsoite(nimi)
+  if (annettu) for (const k of ['GIT_AUTHOR_NAME', 'GIT_COMMITTER_NAME']) delete YMPARISTO[k] // annettu nimi voittaa
+  const osoite = t.osoite ? '' : paikallinenOsoite(nimi)
 
   const uusi = t.tila === 'uusi', ohita = join(kansio, '.gitignore')
   let vanha = null
@@ -254,7 +263,7 @@ export function luo(kansio, tunnus, valinnat = {}) {
       git([...g, 'symbolic-ref', 'HEAD', 'refs/heads/main'])
       for (const [k, v] of [['core.bare', 'false'], ['core.logAllRefUpdates', 'true'], ['tiimi.luotu', new Date().toISOString()]]) git([`--git-dir=${hakemisto}`, 'config', k, v])
     } else if (existsSync(indeksi)) copyFileSync(indeksi, varalla)
-    for (const [k, v] of [['user.name', t.nimi ? '' : nimi], ['user.email', osoite]]) if (v) { git([...g, 'config', k, v]); asetetut.push(k) }
+    for (const [k, v] of [['user.name', annettu], ['user.email', osoite]]) if (v) { git([...g, 'config', k, v]); asetetut.push(k) }
     if (t.saannot.length) {
       const alkuosa = vanha?.length ? Buffer.concat([vanha, Buffer.from(vanha.at(-1) === 10 ? '\n' : '\n\n')]) : Buffer.alloc(0)
       gitignoreKirjoitettu = true
@@ -279,7 +288,44 @@ export function luo(kansio, tunnus, valinnat = {}) {
     este(`${e instanceof Este ? e.message : `luominen ei onnistunut, mitään ei tehty: ${e.message}`}${jai.length ? `\nNäitä ei saatu palautettua, tarkista ne: ${jai.join(', ')}` : ''}`)
   }
   rmSync(uusi ? join(kansio, '.git', 'index.tiimi') : varalla, { force: true })
-  return { maara: t.ota.length, nimi, osoite, uusi }
+  return { maara: t.ota.length, nimi, osoite: osoite || t.osoite, keksitty: !!osoite, uusi }
+}
+
+// --- Salaisuuden siirto -------------------------------------------------------------------------
+
+/**
+ * Siirtää tiedoston ensimmäisen tunnetun salaisuuden .env-tiedostoon ja vaihtaa sen tilalle koodin, joka lukee sen sieltä. Agentti ei
+ * tarvitse arvoa eikä .env-tiedoston sisältöä mihinkään, joten kumpaakaan ei tulosteta, ei myöskään virheessä.
+ */
+export function siirraEnv(kansio, tiedosto, muuttuja, koodi) {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(muuttuja)) este('muuttujan nimessä saa olla vain kirjaimia A–Z, numeroita ja alaviivoja')
+  if (!koodi.includes(muuttuja) || /[\r\n]/.test(koodi)) este(`valinnan --tilalle koodin pitää olla yhdellä rivillä ja lukea muuttuja ${muuttuja}, esimerkiksi process.env.${muuttuja}`)
+  const kohde = join(kansio, tiedosto), env = join(kansio, '.env'), itse = 'Käyttäjän pitää siirtää se itse.'
+  const tieto = p => { try { return lstatSync(p) } catch (e) { if (e.code === 'ENOENT') return null; throw e } }
+  let todellinen = ''; try { todellinen = realpathSync(kohde) } catch { este(`tiedostoa ei löydy: ${tiedosto}`) }
+  if (!todellinen.startsWith(`${kansio}/`) || !tieto(kohde).isFile()) este(`${tiedosto} ei ole tavallinen tiedosto tässä kansiossa`)
+  if (/\.(json|ya?ml|toml|ini|cfg|conf|xml|html?|md|txt|env)$|^\.env/i.test(basename(kohde))) este(`${tiedosto} ei ole koodia, joten se ei voi lukea arvoa .env-tiedostosta. ${itse}`)
+  if (tieto(kohde).size > LUETAAN) este(`${tiedosto} on liian iso. ${itse}`)
+  const teksti = readFileSync(kohde, 'latin1'), l = teksti.includes('\0') ? null : loydaSalaisuus(teksti)
+  if (!l) este(`tiedostosta ${tiedosto} ei löytynyt tunnettua salaisuutta`)
+  // Koko merkkijono lainausmerkkeineen: sen voi vaihtaa koodiin.
+  const alku = teksti.lastIndexOf('\n', l.alku) + 1, rivi = teksti.slice(alku).split(/\r?\n/, 1)[0]
+  const jono = [...rivi.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].find(m => alku + m.index < l.alku && alku + m.index + m[0].length > l.loppu)
+  if (!jono || /[\\'"`]|\$\{/.test(jono[2]) || /[A-Za-z0-9_]$/.test(rivi.slice(0, jono.index))) este(`rivin ${l.rivi} salaisuutta ei voi siirtää varmasti oikein. ${itse}`)
+
+  const vanha = tieto(env) ? (tieto(env).isFile() ? readFileSync(env) : este('.env ei ole tavallinen tiedosto')) : null
+  if (vanha && new RegExp(`^\\s*(export\\s+)?${muuttuja}\\s*=`, 'm').test(vanha.toString('latin1'))) este(`.env-tiedostossa on jo ${muuttuja}. Valitse toinen nimi.`)
+  const arvo = /^[A-Za-z0-9_.\/:@+=,-]+$/.test(jono[2]) ? jono[2] : `'${jono[2]}'`, paikka = alku + jono.index
+  const uusi = teksti.slice(0, paikka) + tavuina(koodi) + teksti.slice(paikka + jono[0].length)
+  try {
+    accessSync(kohde, constants.W_OK)
+    appendFileSync(env, polku(`${vanha?.length && vanha.at(-1) !== 10 ? '\n' : ''}${muuttuja}=${arvo}\n`), { mode: 0o600 })
+    writeFileSync(kohde, polku(uusi))
+  } catch (e) {
+    try { if (vanha) writeFileSync(env, vanha); else rmSync(env, { force: true }) } catch { /* kerrotaan alla */ }
+    este(`siirto ei onnistunut (${e.code ?? 'tuntematon syy'}). Tarkista tiedostojen kirjoitusoikeudet.`)
+  }
+  return { rivi: l.rivi, mika: l.mika, seuraava: loydaSalaisuus(uusi) }
 }
 
 // --- Tulosteet ----------------------------------------------------------------------------------
@@ -326,7 +372,8 @@ export function kerro(t, kaikki = false) {
   if (saannot.length) ulos.push('', 'Tiedostoon .gitignore lisätään:', ...saannot.map(s => `  ${nayta(s)}`), ...(saannot.length < t.saannot.length ? [`  ja ${t.saannot.length - saannot.length} muuta riviä`] : []))
   if (!kaikki && (t.ota.length > RIVEJA || t.pois.length > SAMASTA || saannot.length < t.saannot.length)) ulos.push('', 'Kaikki omilla riveillään: tiimi repo tarkista --kaikki')
   if (t.huomiot.length) ulos.push('', ...t.huomiot.map(h => `Huom: ${h}`))
-  ulos.push('', t.nimi ? `Tallentajan nimi: ${t.nimi}` : 'Tallentajan nimi puuttuu gitistä: kysy se ja lisää valinta --nimi "<nimi>".', `Tunnus: ${t.tunnus}`)
+  ulos.push('', t.nimi ? `Tallentaja gitin asetuksista: ${t.nimi}${t.osoite ? ` <${t.osoite}>` : ' (sähköpostin paikalle tulee keksitty osoite)'}. Nimeä ei tarvitse kysyä.`
+    : `Tallentajan nimi puuttuu gitistä: kysy se ja lisää valinta --nimi "<nimi>". ${t.osoite ? `Sähköposti tulee gitin asetuksista: ${t.osoite}.` : 'Sähköpostin paikalle tulee keksitty osoite.'}`, `Tunnus: ${t.tunnus}`)
   return `${ulos.join('\n')}\n`
 }
 
@@ -351,7 +398,12 @@ if (process.argv[1] && basename(process.argv[1]) === 'repo.mjs') {
     else if (komento === 'luo') {
       const [tunnus, ...loput] = args; if (!/^[0-9a-f]{12}$/.test(tunnus ?? '')) este('anna listan tunnus: tiimi repo luo <tunnus> (tunnuksen tulostaa tiimi repo tarkista)')
       const r = luo(kansio, tunnus, valinnat(loput))
-      process.stdout.write(`${r.uusi ? 'Repo on luotu tähän kansioon' : 'Ensimmäinen versio on tallennettu'}: ${tiedostoa(r.maara)}. Mitään ei lähetetty verkkoon.\n${r.osoite ? `Tallentaja: ${r.nimi}. Sähköpostin paikalla on keksitty osoite ${r.osoite}, vain tässä repossa.\n` : ''}`)
-    } else este('käyttö: tiimi repo tarkista | tiimi repo luo <tunnus>')
+      process.stdout.write(`${r.uusi ? 'Repo on luotu tähän kansioon' : 'Ensimmäinen versio on tallennettu'}: ${tiedostoa(r.maara)}. Mitään ei lähetetty verkkoon.\nTallentaja: ${r.nimi} <${r.osoite}>${r.keksitty ? '. Osoite on keksitty, ja se on vain tässä repossa.' : ''}\n`)
+    } else if (komento === 'siirra-env') {
+      const [tiedosto, muuttuja, valinta, koodi, ...loput] = args
+      if (!muuttuja || valinta !== '--tilalle' || !koodi || loput.length) este("käyttö: tiimi repo siirra-env <tiedosto> <NIMI> --tilalle '<koodi>'")
+      const r = siirraEnv(kansio, tiedosto, muuttuja, koodi)
+      process.stdout.write(`Siirretty: ${nayta(tavuina(tiedosto))}, rivi ${r.rivi} (${r.mika}). Arvo on nyt .env-tiedostossa nimellä ${muuttuja}, ja sen tilalla koodissa on ${koodi}\n${r.seuraava ? `Tiedostossa on vielä: ${r.seuraava.mika}, rivi ${r.seuraava.rivi}. Siirrä sekin toisella nimellä.` : 'Muita tunnettuja salaisuuksia tiedostossa ei ole.'}\n`)
+    } else este('käyttö: tiimi repo tarkista | tiimi repo luo <tunnus> | tiimi repo siirra-env <tiedosto> <NIMI> --tilalle <koodi>')
   } catch (e) { process.stderr.write(`tiimi: ${e instanceof Este ? e.message : `odottamaton virhe: ${e.message}`}\n`); process.exitCode = 1 }
 }

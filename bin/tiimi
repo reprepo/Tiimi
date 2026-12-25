@@ -101,6 +101,10 @@ Git-repo kansioon, jossa sitä ei ole (vain tälle koneelle, ei verkkoon):
   tiimi repo luo <tunnus> [samat valinnat] [--nimi <nimi>]
                                 luo repo täsmälleen näytetyllä listalla; tunnus
                                 on tarkistuksen lopussa
+  tiimi repo siirra-env <tiedosto> <NIMI> --tilalle <koodi>
+                                siirrä koodissa oleva salaisuus tiedostoon .env
+                                tulostamatta sitä; koodi lukee sen sieltä, esim.
+                                process.env.NIMI
 
 Muut:
   tiimi muisti [<raja Mt>]      käytettävissä oleva muisti; paluuarvo 1, jos
