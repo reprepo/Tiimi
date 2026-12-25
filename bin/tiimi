@@ -1050,6 +1050,18 @@ sulkeutunut() {
   [ -z "$(ps -o pid= --ppid "$pid")" ]
 }
 
+# /clear vaihtaa Claude-istunnon tunnisteen. Jatketaan uusimmasta keskustelusta, joka on tallessa, eikä siitä, jolla ikkuna avattiin.
+tuore_kokoonpano() {
+  local rivit nimi tunniste; rivit="$(cat "$kokoonpano")"
+  if [ "$(ohjelma)" = claude ]; then
+    while IFS=$'\t' read -r nimi tunniste; do
+      if keskustelu_on "$nimi" "$tunniste"; then rivit="$(awk -F'\t' -v OFS='\t' -v n="$nimi" -v t="$tunniste" '$1 == n { $2 = t } { print }' <<<"$rivit")"; fi
+    done < <(node "$OSAT/agentit.mjs" tunnisteet "$tilakansio" "$repo" "$istunto" 2>/dev/null)
+  fi
+  printf '%s\n' "$rivit"
+}
+paivita_kokoonpano() { tuore_kokoonpano > "$kokoonpano.uusi"; mv "$kokoonpano.uusi" "$kokoonpano"; } # ajetaan lukittuna
+
 jatka() {
   local liity=1 kuiva=0
   while [ $# -gt 0 ]; do
@@ -1058,8 +1070,9 @@ jatka() {
   tarvitsee_tmuxin
   [ "$kuiva" = 1 ] || kaynnistysvuoro
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
-  [ "$kuiva" = 1 ] || rm -f "$tilakansio/lopetettu"
-  local nimi tunniste lupatila kehote ajo avattu=0 tapa
+  local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit
+  if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
+  else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"; rm -f "$tilakansio/lopetettu"; fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
     if on_kaynnissa && ikkuna_on "$nimi" && ! sulkeutunut "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
@@ -1071,7 +1084,7 @@ jatka() {
     if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$TYOKANSIO" bash -c "$(lyhyena "$nimi" "$ajo")"
     else avaa_ikkuna "$nimi" "$ajo"; fi
     avattu=$((avattu + 1))
-  done < "$kokoonpano"
+  done <<<"$rivit"
   [ "$kuiva" = 1 ] && return 0
   echo "Käynnistetty uudelleen $(maara "$avattu" istunto istuntoa) ($istunto)."
   if [ "$liity" = 1 ]; then liity_istuntoon; else echo "Liity: tiimi liity"; fi
@@ -1097,6 +1110,7 @@ lopeta() {
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
+  agentit >/dev/null 2>&1 || true # viimeisimmät tunnisteet talteen tiimi jatka -komentoa varten
   : > "$tilakansio/lopetettu" # agenttilista ei ilmoita näitä kaatuneiksi
   # Katseluistunnot pitäisivät ikkunat hengissä, joten ne suljetaan ensin.
   sulje_katselut
