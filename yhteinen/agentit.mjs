@@ -150,16 +150,20 @@ function aliagentit(kansio, sid, istunto, muisti, nyt) {
     const { m, st, valmis } = aliagentinMerkinta(loki), id = f.slice('agent-'.length, -'.meta.json'.length)
     if (!st || nyt - st.mtimeMs > 24 * 3600e3) continue
     // Pysäytettyäkin voi jatkaa: silloin loki kasvaa pysäytyksen jälkeen.
-    const jatkuu = istunto && st.mtimeMs > istunto.startedAt && nyt - st.mtimeMs < HILJAA_ENINTAAN_MS && st.mtimeMs > (pysaytetyt[id] ?? 0) + 5000
+    const kesken = istunto && !valmis && st.mtimeMs > istunto.startedAt && st.mtimeMs > (pysaytetyt[id] ?? 0) + 5000
     const { pysaytetyt: _, ...tiedoista } = muisti(loki, st, valmis)
-    kaikki.push({ vanhempi: m.parentAgentId, a: {
+    kaikki.push({ vanhempi: m.parentAgentId, kesken, a: {
       id, kuvaus: rivina(m.description || m.name || m.agentType, 90), tyyppi: m.agentType ?? '', syvyys: m.spawnDepth ?? 1,
-      tila: valmis ? 'valmis' : jatkuu ? 'toissa' : 'keskeytynyt', aika: Math.round(st.mtimeMs), ...tiedoista,
+      tila: valmis ? 'valmis' : kesken && nyt - st.mtimeMs < HILJAA_ENINTAAN_MS ? 'toissa' : 'keskeytynyt', aika: Math.round(st.mtimeMs), ...tiedoista,
     } })
   }
   // Sisäkkäiset pysyvät vanhempansa alla. Vanhempi näkyy niin kauan kuin jokin sen aliagentti työskentelee.
   const lapset = id => kaikki.filter(x => x.vanhempi === id).map(ryhma).filter(r => r.length)
-  const ryhma = ({ a }) => { const omat = rajaaAliagentit(lapset(a.id)); return a.tila === 'toissa' || nyt - a.aika < VALMIS_NAKYY_MS || joukossaToissa(omat) ? [a, ...omat] : [] }
+  const ryhma = ({ a, kesken }) => {
+    const omat = rajaaAliagentit(lapset(a.id)), odottaaLasta = joukossaToissa(omat)
+    if (kesken && odottaaLasta) a.tila = 'toissa' // lastaan odottavan oma loki ei kasva
+    return a.tila === 'toissa' || nyt - a.aika < VALMIS_NAKYY_MS || odottaaLasta ? [a, ...omat] : []
+  }
   const juuret = kaikki.filter(x => !kaikki.some(y => y !== x && y.a.id === x.vanhempi))
   return rajaaAliagentit(juuret.map(ryhma).filter(r => r.length))
 }
@@ -232,7 +236,9 @@ export function tila(tilakansio, repo, tmuxIstunto) {
       const prosessi = ikkunanProsessi(ikkunat.get(nimi))
       a.syy = ''
       a.alkoi ||= uusi.kerrat[nimi] ?? 0 // jatkettu istunto säilyttää tunnisteensa: käynnistyshetki erottaa kaatumiset
-      a.tila = lopetettu ? 'suljettu' : ikkuna && !prosessi.sulkeutunut && (kaynnistyy || vanha.nahty?.[nimi] !== tunniste || (prosessi.ika > 0 && prosessi.ika < KAYNNISTYS_KESTAA_MS)) ? 'kaynnistyy' : 'kaatunut'
+      // Jatkettu istunto on nähty ennenkin, mutta ei tässä ikkunan prosessissa.
+      const uudestaan = prosessi.ika > 0 && nyt - prosessi.ika > (uusi.kerrat[nimi] ?? Infinity)
+      a.tila = lopetettu ? 'suljettu' : ikkuna && !prosessi.sulkeutunut && (kaynnistyy || uudestaan || vanha.nahty?.[nimi] !== tunniste || (prosessi.ika > 0 && prosessi.ika < KAYNNISTYS_KESTAA_MS)) ? 'kaynnistyy' : 'kaatunut'
       if (a.tila === 'kaynnistyy' && (jumissa || prosessi.ika > KAYNNISTYS_KESTAA_MS)) { a.tila = 'tarvitsee'; a.syy = 'käynnistys ei etene' }
     }
     agentit.push(a)

@@ -31,8 +31,9 @@ function tyokalu(nimi, s) {
 }
 
 // Komennot "tiimi viesti <kenelle> <teksti>": komentorivillä voi olla muutakin, ja teksti voi tulla syötteestä (-).
-const SANA = String.raw`(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\s"'\\;|&<>()])+`
-const VIESTI = new RegExp(String.raw`(?:^|[;&|\n(]\s*)(?:[^\s"';|&]*/)?tiimi viesti\s+(${SANA})\s+(?:"\$\(cat <<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n\s*\2\s*\)"|-\s*<<-?\s*['"]?(\w+)['"]?[^\n]*\n([\s\S]*?)\n\s*\4(?!\w)|(${SANA}))`, 'g')
+const SANA = String.raw`(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[^\n]|[^\s"'\\;|&<>()])+`
+const VALI = String.raw`(?:\s|\\\n)+` // komento voi jatkua seuraavalla rivillä (\)
+const VIESTI = new RegExp(String.raw`(?:^|[;&|\n(][^\S\n]*)(?:[^\s"';|&(]*/)?tiimi viesti${VALI}(${SANA})${VALI}(?:"\$\(cat <<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n[^\S\n]*\2\s*\)"|-\s*<<-?\s*['"]?(\w+)['"]?[^\n]*\n([\s\S]*?)\n[^\S\n]*\4(?!\w)|(${SANA}))`, 'g')
 const pura = sana => sana.replace(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])/g, (_, lainattu, raaka, merkki) => lainattu?.replace(/\\(["\\$`])/g, '$1') ?? raaka ?? merkki)
 const viestit = komento => [...komento.matchAll(VIESTI)].map(([, kenelle, , liite, , syote, sana]) => ({ kenelle: pura(kenelle), sisalto: liite ?? syote ?? (sana === '-' ? '(teksti annettiin syötteenä)' : pura(sana)) }))
 
@@ -101,8 +102,8 @@ function aliagentit(sid, vanhempiElossa, muisti, nyt, syvyys = 1) {
     const hiljaa = nyt - ast.mtimeMs, t = lueKokonaan(polku, ast)
     // Vuoro voi päättyä myös taustatyön odotukseen: valmis vasta, kun tulos on luovutettu tai loki on hiljentynyt.
     const valmis = t.paattyi && (t.luovutti || hiljaa > 120e3)
-    const tila = valmis ? 'valmis' : vanhempiElossa && hiljaa < HILJAA_ENINTAAN_MS ? 'toissa' : 'keskeytynyt'
-    const omat = syvyys < 3 ? aliagentit(a.id, vanhempiElossa, muisti, nyt, syvyys + 1) : []
+    const omat = syvyys < 3 ? aliagentit(a.id, vanhempiElossa, muisti, nyt, syvyys + 1) : [] // lastaan odottavan oma loki ei kasva
+    const tila = valmis ? 'valmis' : vanhempiElossa && (hiljaa < HILJAA_ENINTAAN_MS || joukossaToissa(omat)) ? 'toissa' : 'keskeytynyt'
     if (tila === 'toissa' || hiljaa < VALMIS_NAKYY_MS || joukossaToissa(omat)) kaikki.push([{ id: a.id, kuvaus: a.kuvaus, tyyppi: '', syvyys, tila, aika: Math.round(ast.mtimeMs), ...muisti(polku, ast, valmis) }, ...omat])
   }
   return rajaaAliagentit(kaikki)

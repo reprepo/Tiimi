@@ -126,6 +126,22 @@ test('sisäkkäinen aliagentti pysyy vanhempansa alla, ja valmis vanhempi näkyy
   assert.deepEqual(y.tila().agentit[0].alit.map(x => x.kuvaus), ['A', 'A1', 'B', 'B1'])
 })
 
+test('omaa aliagenttiaan pitkään odottava aliagentti on töissä, pysäytetty ei', t => {
+  const y = ymparisto(t, ['a']), tyo = teko('m1', 'Bash', { command: 'x' }); y.kokoonpano(['a']); y.istunto('a', { startedAt: Date.now() - 9 * 3600e3 }); y.loki('a', puhe('m1', 'x') + loppu)
+  y.ali('a', 'A', { description: 'A' }, tyo, 50 * 60e3); y.ali('a', 'A1', { description: 'A1', spawnDepth: 2, parentAgentId: 'A' }, tyo, 1e3)
+  const tilat = () => y.tila().agentit[0].alit.map(x => [x.kuvaus, x.tila])
+  assert.deepEqual(tilat(), [['A', 'toissa'], ['A1', 'toissa']])
+  y.loki('a', puhe('m1', 'Pysäytin.') + ilmoitus('A', 'killed', Date.now() - 49 * 60e3) + loppu); assert.deepEqual(tilat(), [['A', 'keskeytynyt'], ['A1', 'toissa']])
+})
+
+test('jatkettu istunto, jonka käynnistys ei etene, pyytää käyttäjää eikä näy kaatuneena', { skip: !existsSync('/proc/1/task/1/children') }, t => {
+  const y = ymparisto(t, ['a']); y.kokoonpano(['a']); writeFileSync(join(y.juuri, 'bin/tmux'), "#!/bin/sh\necho '1 a'\n") // prosessi 1 on varmasti käynnissä
+  const kaynnistynyt = Date.now() - Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000
+  const katoa = startedAt => { y.istunto('a', { startedAt }); y.tila(); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); const [a] = y.tila().agentit; return [a.tila, a.syy] }
+  assert.deepEqual(katoa(kaynnistynyt - 60e3), ['tarvitsee', 'käynnistys ei etene']) // nähty vain ennen ikkunan nykyistä prosessia
+  assert.deepEqual(katoa(kaynnistynyt + 60e3), ['kaatunut', ''])
+})
+
 test('käynnistyksessä kaatunut istunto näkyy kaatuneena heti, ja etenemätön pyytää käyttäjää', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t, ['a']), ikkunat = r => writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho '${r}'\n`), nyt = () => { const [a] = y.tila().agentit; return [a.tila, a.syy] }
   y.kokoonpano(['a'])
