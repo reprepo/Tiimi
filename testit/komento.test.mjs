@@ -311,6 +311,9 @@ test('alimoduulin tiimi käynnistyy alimoduulin kansioon', t => {
   const y = ymparisto(t), lahde = toinenRepo(y, 'lahde')
   y.git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', lahde, 'osa')
   assert.match(y.ok('--kuiva', { cwd: join(y.repo, 'osa') }), new RegExp(`\\(cd ${join(y.repo, 'osa')} `))
+  // Tilarivi toimittaa viestit git-hakemistosta käsin.
+  assert.match(y.ok('--kuiva', { cwd: join(y.repo, '.git/modules/osa') }), new RegExp(`\\(cd ${join(y.repo, 'osa')} `))
+  assert.match(y.ok('siivoa', '--ika', '0', { cwd: join(y.repo, 'osa') }), /Ei siivottavaa/) // pääkopiota ei tarjota poistettavaksi
 })
 
 test('--kuiva näyttää käynnistyksen eikä muuta mitään', t => {
