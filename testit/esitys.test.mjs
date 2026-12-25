@@ -1,7 +1,7 @@
 // Näkymien tekstit: leveys sarakkeina, yhteenveto ja Markdown. Aja: node --test testit/
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { kello, lyhenna, sarakkeita, tayta, yhteenveto } from '../yhteinen/esitys.mjs'
+import { kello, lyhenna, nappainrivi, sarakkeita, tayta, yhteenveto } from '../yhteinen/esitys.mjs'
 import { kappale, markdown } from '../yhteinen/markdown.mjs'
 
 const ilmanVareja = rivit => rivit.map(r => r.replace(/\x1b\[\d+m/g, ''))
@@ -16,8 +16,15 @@ test('yhteenveto: nimet, kun ne mahtuvat, muuten määrät', () => {
   const t = { paatokset: [{}], agentit: [agentti('lisays-1', 'tarvitsee'), agentti('siistija', 'kaatunut'), agentti('a', 'tausta'), agentti('b', 'tausta'), agentti('c', 'kaynnistyy')] }
   const teksti = leveys => yhteenveto(t, leveys).map(([x]) => x).join(' · ')
   assert.equal(teksti(), 'lisays-1 odottaa sinua · siistija kaatunut · 1 päätös sinulle · 0 töissä · 2 taustatyötä · 1 käynnistyy')
-  assert.match(teksti(60), /^1 odottaa sinua · 1 kaatunut · /)
+  // Osa, joka ei mahdu, jää pois kokonaan. Huomiota vaativat jäävät aina.
+  assert.equal(teksti(60), '1 odottaa sinua · 1 kaatunut · 1 päätös sinulle · 0 töissä')
+  assert.equal(teksti(20), '1 odottaa sinua · 1 kaatunut · 1 päätös sinulle')
   assert.deepEqual(yhteenveto({ lopetettu: true, paatokset: [], agentit: [agentti('a', 'suljettu'), agentti('b', 'suljettu')] }), [['2 suljettua', false]])
+})
+
+test('näppäinohje, joka ei mahdu, jää pois kokonaan', () => {
+  assert.equal(nappainrivi(['Esc takaisin', false, 'a istunto', 'q lopeta'], 80), 'Esc takaisin · a istunto · q lopeta')
+  assert.equal(nappainrivi(['Esc takaisin', false, 'a istunto', 'q lopeta'], 30), 'Esc takaisin · a istunto')
 })
 
 test('vanhan raportin ajassa on päivä', () => {
