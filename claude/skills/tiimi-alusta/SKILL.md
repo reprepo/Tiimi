@@ -67,7 +67,8 @@ Sinä ajat komennot. Käyttäjä vain katsoo listan, vastaa kysymyksiin ja antaa
    agenttien kopioissa ilman sitä. Kerro tiedosto ja rivi, älä salaisuutta, ja kysy jokaisesta:
    - **Siirretään salaisuus .env-tiedostoon** (suositus): "Koodi lukee sen sieltä, ja tiedosto voidaan tallentaa." Kerro ennen
      vastausta, että avaat silloin kooditiedoston ja salaisuus näkyy tässä keskustelussa. Jos käyttäjä ei halua sitä, hän siirtää sen
-     itse. Lisää rivi `.env`-tiedoston loppuun avaamatta sitä (`>>`) ja näytä, mitä muutit koodissa, ilman salaisuutta.
+     itse. Lisää rivi `.env`-tiedoston loppuun avaamatta sitä. Aja aina ensin `[ -z "$(tail -c1 .env)" ] || echo >> .env`: muuten rivi
+     voi liittyä edellisen perään ja rikkoa molemmat. Näytä, mitä muutit koodissa, ilman salaisuutta.
    - **Jätetään tiedosto pois**: "Agentit eivät näe tiedostoa eivätkä voi muuttaa sitä."
    - **Otetaan tiedosto mukaan**: "Salaisuus jää repon historiaan, vaikka se myöhemmin poistettaisiin tiedostosta. Jos repo joskus
      viedään verkkoon, salaisuus menee mukana." Valinta: `--ota <polku>`.
