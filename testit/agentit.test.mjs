@@ -18,7 +18,7 @@ function ymparisto(t, ikkunat, muuttujat = {}) {
   const juuri = mkdtempSync(join(tmpdir(), 'tiimi-testi-'))
   t.after(() => rmSync(juuri, { recursive: true, force: true }))
   for (const d of ['projects/p', 'sessions', 'tila', 'bin']) mkdirSync(join(juuri, d), { recursive: true })
-  writeFileSync(join(juuri, 'bin/tmux'), `#!/bin/sh\nprintf '|||%%1 |%s|\\n' ${ikkunat.join(' ')}\n`); chmodSync(join(juuri, 'bin/tmux'), 0o755)
+  writeFileSync(join(juuri, 'bin/tmux'), `#!/bin/sh\nprintf '|||%%1 |1|%s|\\n' ${ikkunat.join(' ')}\n`); chmodSync(join(juuri, 'bin/tmux'), 0o755)
   const env = { ...process.env, CLAUDE_CONFIG_DIR: juuri, PATH: `${join(juuri, 'bin')}:${process.env.PATH}`, ...muuttujat }
   const aja = (...a) => JSON.parse(execFileSync(process.execPath, [SKRIPTI, ...a], { env, encoding: 'utf8' }))
   return {
@@ -173,7 +173,7 @@ test('valtava rivi lokin lopussa ei tyhjennä viimeisintä toimintaa', t => {
 test('jatkettu istunto, jonka käynnistys ei etene, pyytää käyttäjää eikä näy kaatuneena', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t, ['a'], { TIIMI_KAYNNISTYS_KESTAA_MS: '300' }); y.kokoonpano(['a']) // testi ei odota oikeaa 90 sekunnin rajaa
   const kaynnistynyt = Date.now(), ikkuna = spawn('sh', ['-c', 'sleep 30; true'], { detached: true }); t.after(() => process.kill(-ikkuna.pid))
-  const ruutu = pid => writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho '|||%1 ${pid}|a|'\n`)
+  const ruutu = pid => writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho '|||%1 ${pid}|1|a|'\n`)
   await new Promise(r => setTimeout(r, 600))
   const katoa = startedAt => { ruutu(process.pid); y.istunto('a', { startedAt }); y.tila(); ruutu(ikkuna.pid); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); const [a] = y.tila().agentit; return [a.tila, a.syy] }
   assert.deepEqual(katoa(kaynnistynyt - 60e3), ['tarvitsee', 'käynnistys ei etene']) // nähty vain ennen ikkunan nykyistä prosessia
@@ -186,8 +186,8 @@ test('käynnistyksessä kaatunut istunto näkyy kaatuneena heti, ja etenemätön
   const sulkeutunut = spawn('sleep', ['30']), kaynnissa = spawn('sh', ['-c', 'sleep 30; true'], { detached: true })
   t.after(() => { sulkeutunut.kill(); process.kill(-kaynnissa.pid) })
   await new Promise(r => setTimeout(r, 3300))
-  ikkunat(`|||%1 ${sulkeutunut.pid}|a|`); assert.deepEqual(nyt(), ['kaatunut', ''])
-  ikkunat(`|||%1 ${kaynnissa.pid}|a|`); assert.deepEqual(nyt(), ['kaynnistyy', ''])
+  ikkunat(`|||%1 ${sulkeutunut.pid}|1|a|`); assert.deepEqual(nyt(), ['kaatunut', ''])
+  ikkunat(`|||%1 ${kaynnissa.pid}|1|a|`); assert.deepEqual(nyt(), ['kaynnistyy', ''])
   y.istunto('a'); nyt(); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); assert.deepEqual(nyt(), ['kaynnistyy', ''], 'tiimi jatka käynnisti ikkunan juuri uudestaan')
 })
 
@@ -207,7 +207,7 @@ test('agentin istunto on sen ruudun lapsi, vaikka tunniste tai nimi osuisi toise
   const lapsi = r => Number(readFileSync(`/proc/${r.pid}/task/${r.pid}/children`, 'utf8')), [a, b, oma] = ruudut.map(lapsi)
   const istunto = (pid, sessionId, name) => writeFileSync(join(y.juuri, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId, name, startedAt: 1, status: 'idle', statusUpdatedAt: 5 }))
   const sidit = () => y.tila().agentit.map(x => [x.sid, x.tila])
-  writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\n[ "$3" = -s ] || printf 'b||%s|%%2 ${ruudut[1].pid}|b|\\n' "$(stat -c %d:%i '${y.juuri}/tila')"; printf 'a|||%%1 ${ruudut[0].pid}|a|\\n'\n`)
+  writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\n[ "$3" = -s ] || printf 'b||%s|%%2 ${ruudut[1].pid}|1|b|\\n' "$(stat -c %d:%i '${y.juuri}/tila')"; printf 'a|||%%1 ${ruudut[0].pid}|1|a|\\n'\n`)
   // Käyttäjä on jatkanut a:n keskustelua itse, ja a on siirtynyt uuteen. Nimet a ja b ovat menneet ristiin.
   istunto(a, 'uusi-a', 'Repo: b'); istunto(b, 'sid-b', 'Repo: a'); istunto(oma, 'sid-a', 'Repo: a')
   assert.deepEqual(sidit(), [['uusi-a', 'odottaa'], ['sid-b', 'odottaa']])
@@ -219,7 +219,7 @@ test('käyttäjän oma Claude sulkeutuneen agentin ruudussa ei ole agentti, mutt
   const y = ymparisto(t, []); y.kokoonpano(['a'])
   const r = spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] }); t.after(() => process.kill(-r.pid)); r.stdin.write('sleep 30; sleep 30\n') // pelkkä komentorivi
   await new Promise(x => setTimeout(x, 200)); const pid = Number(readFileSync(`/proc/${r.pid}/task/${r.pid}/children`, 'utf8'))
-  writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho 'a|a||%1 ${r.pid}|a|'\n`)
+  writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho 'a|a||%1 ${r.pid}|1|a|'\n`)
   const nyt = (sessionId, name) => { writeFileSync(join(y.juuri, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId, name, startedAt: 1, status: 'idle', statusUpdatedAt: 5 })); const [a] = y.tila().agentit; return [a.sid, a.tila === 'odottaa'] }
   assert.deepEqual(nyt('oma', 'muu'), ['sid-a', false]); assert.deepEqual(nyt('sid-a', 'muu'), ['sid-a', true]); assert.deepEqual(nyt('uusi', 'muu'), ['uusi', true]) // /clear jatketussa keskustelussa
 })
@@ -237,6 +237,14 @@ test('päättyneen agentin keskustelun avannut käyttäjä ei ole agentti, vaikk
   y.istunto('a', {}, 'kayttajan'); const [a] = y.tila().agentit; assert.equal(a.tila, 'kaatunut'); assert.equal(a.sid, 'sid-a')
 })
 
+test('ilman tmuxia nimestä löytynyt keskustelu ei jää agentin keskusteluksi', t => {
+  const y = ymparisto(t, []); y.kokoonpano(['a']); writeFileSync(join(y.juuri, 'bin/tmux'), '#!/bin/sh\nexit 1\n'); y.istunto('a', {}, 'kayttajan')
+  writeFileSync(join(y.juuri, 'projects/p/kayttajan.jsonl'), '{"type":"assistant"}\n')
+  assert.equal(y.tila().agentit[0].sid, 'kayttajan')
+  assert.equal(execFileSync(process.execPath, [SKRIPTI, 'tunnisteet', join(y.juuri, 'tila'), 'Repo', 'tiimi-Repo'], { env: { ...process.env, CLAUDE_CONFIG_DIR: y.juuri, PATH: `${join(y.juuri, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' }), '')
+  rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); assert.equal(y.tila().agentit[0].sid, 'sid-a')
+})
+
 test('siivoamatta jäänyt prosessi ei ole elossa', { skip: !existsSync('/proc/self/stat') }, async t => {
   const { elossa, kaynnistyshetki } = await import('../yhteinen/perus.mjs')
   // Lapsi päättyy vasta, kun sh on vaihtunut ohjelmaan, joka ei siivoa lapsiaan. Aikaisemmin päättyneen sh siivoaisi itse.
@@ -251,7 +259,7 @@ test('peräkkäiset jumiin jääneet käynnistykset ovat eri tapahtumia', { skip
   const y = ymparisto(t, ['a'], { TIIMI_KAYNNISTYS_KESTAA_MS: '100' }); y.kokoonpano(['a'])
   const jumi = async () => {
     const r = spawn('sh', ['-c', 'sleep 30; true'], { detached: true }); t.after(() => process.kill(-r.pid))
-    writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho 'a|a||%1 ${r.pid}|a|'\n`); await new Promise(x => setTimeout(x, 300))
+    writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho 'a|a||%1 ${r.pid}|1|a|'\n`); await new Promise(x => setTimeout(x, 300))
     return [1, 2].map(() => tapahtumat(y.tila()).find(x => x.laji === 'tarvitsee').avain)
   }
   const [e1, e2] = await jumi(), [t1] = await jumi(); assert.equal(e1, e2); assert.notEqual(e1, t1)

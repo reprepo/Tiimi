@@ -1,10 +1,10 @@
 // tiimi jatka: keskustelut ja kokoonpano. Aja: node --test testit/jatka.test.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { mista, SLEEP, vaihda, rivit, odota, ymparisto, valinta, levyTaynna } from './ymparisto.mjs'
+import { mista, SLEEP, vaihda, nuku, rivit, odota, ymparisto, valinta, levyTaynna } from './ymparisto.mjs'
 
 test('jatka palauttaa suljetun tiimin ja jatkaa keskusteluja', async t => {
   const y = ymparisto(t)
@@ -81,6 +81,61 @@ test('jatka ei avaa johtajan keskustelua, vaikka agentti ei ole vielä vastannut
   const kutsu = y.kutsut().at(-1), uusi = valinta(kutsu, '--session-id')
   assert.match(uusi, /^[0-9a-f-]{36}$/); assert.notEqual(uusi, alussa[1][1]); assert.ok(!kutsu.includes('--resume')); assert.equal(kutsu.at(-1), '/lisays Jatko. Tee yksi')
   assert.deepEqual(y.kokoonpano(), [alussa[0], [alussa[1][0], uusi, ...alussa[1].slice(2)]])
+})
+
+test('käyttäjän tmux-istunto, jolla on tiimin nimi, ei ole tiimi eikä sulkeudu', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.ok('lopeta', '--kylla')
+  y.tmux('new-session', '-d', '-c', y.repo, '-s', y.istunto, '-n', 'lisays-1', `'${SLEEP}' 60`); const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{@tiimi}|#{pane_pid}')), oma = ruudut(); assert.equal(oma.length, 1)
+  assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/); assert.deepEqual(ruudut(), oma)
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 2 istuntoa/); await y.kaikkiElossa(); assert.ok(ruudut().includes(oma[0])); assert.equal(ruudut().length, 3)
+  y.ok('lopeta', '--kylla'); y.tmux('new-session', '-d', '-c', y.repo, '-s', y.istunto, '-n', 'oma', `'${SLEEP}' 60`)
+  assert.match(await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'), /Käynnistetty 1 istunto/); assert.equal(ruudut().length, 2)
+})
+
+test('osittain merkityn vanhan tiimin agentit eivät käynnisty toiseen kertaan', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const ruutu = y.tmux('list-panes', '-t', `=${y.istunto}:=lisays-1`, '-F', '#{pane_id}')
+  for (const m of ['@tiimi', '@tiimi_tila']) y.tmux('set-option', '-pu', '-t', ruutu, m)
+  y.tmux('set-option', '-wu', '-t', ruutu, '@tiimi_ikkuna'); rmSync(join(y.tila, 'agentit.json'))
+  assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.equal(y.kutsut().length, 2)
+  assert.equal(y.tmux('show-options', '-pqv', '-t', ruutu, '@tiimi'), 'lisays-1')
+})
+
+test('vanhimpien versioiden agentti, joka avattiin ilman bash -c -alkua, ei käynnisty toiseen kertaan', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`)
+  y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'lisays-1', '-c', y.repo, `'${join(y.juuri, 'bin/claude')}' --resume ${y.kokoonpano()[1][1]} -n Koe\\ repo.v1:\\ lisays-1 --permission-mode auto jatka ; exec bash`)
+  await odota(() => y.kutsut().length === 3, 'vanha agentti'); await y.kaikkiElossa(); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.equal(y.kutsut().length, 3)
+  y.ok('lopeta', '--kylla'); assert.equal(y.tmux('list-panes', '-a'), '')
+})
+
+test('ilman tmuxia luettu /clear säilyy, kun agentti kaatuu', async t => {
+  const y = ymparisto(t); y.ok('--ei-liity', '--ei-jahtia', '1'); await odota(() => y.kutsut().length === 2, 'käynnistyminen'); rmSync(join(y.tila, 'agentit.json'), { force: true })
+  const ilman = f => { renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa')); try { return f() } finally { renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock')) } }
+  const sid = () => ilman(() => JSON.parse(y.ok('agentit', '--json'))).agentit.find(a => a.nimi === 'lisays-1').sid
+  await odota(() => sid() === y.kokoonpano()[1][1], 'ensimmäinen luku'); y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/clear uusi-sid', 'Enter'); await odota(() => sid() === 'uusi-sid', 'uusi keskustelu')
+  appendFileSync(join(y.koti, '.claude/projects/p/uusi-sid.jsonl'), '{"type":"assistant"}\n')
+  y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, 'sulje', 'Enter'); await nuku(300); y.ok('jatka', '--ei-liity'); await odota(() => y.kutsut().length === 3, 'palautus')
+  assert.equal(valinta(y.kutsut().at(-1), '--resume'), 'uusi-sid')
+})
+
+test('käyttäjän komennolla avaama Claude ei vie agentin keskustelua, vaikka tmuxiin ei pääse', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const alussa = y.kokoonpano(); for (const n of ['katselmus', 'lisays-1']) await y.sulje(n)
+  y.tmux('kill-server'); rmSync(join(y.juuri, 'tmux.sock'), { force: true }); rmSync(join(y.tila, 'agentit.json'))
+  const oma = spawn('bash', ['-c', `'${join(y.juuri, 'bin/claude')}' --resume ${alussa[1][1]} -n muu; exec bash`], { cwd: y.repo, env: y.env, stdio: ['pipe', 'ignore', 'ignore'] }); t.after(() => oma.kill())
+  const sid = () => JSON.parse(y.ok('agentit', '--json')).agentit.find(a => a.nimi === 'lisays-1')
+  await odota(() => sid().arvattu, 'oma Claude näkyy'); oma.stdin.write('/clear oma-sid\n'); await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma keskustelu'); appendFileSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl'), '{"type":"assistant"}\n'); y.agentit(); y.agentit()
+  oma.stdin.end('sulje\n'); await new Promise(r => oma.on('close', r)); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.deepEqual(y.kokoonpano(), alussa)
+})
+
+test('käyttäjän suoraan tmuxiin avaama Claude ei vie agentin keskustelua, kun tila luetaan ilman tmuxia', async t => {
+  const y = ymparisto(t); y.ok('--ei-liity', '--ei-jahtia', '1'); await odota(() => y.kutsut().length === 2, 'käynnistyminen'); const alussa = y.kokoonpano()
+  y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`); await nuku(300); rmSync(join(y.tila, 'agentit.json'), { force: true })
+  // Tmux-palvelimen komentorivi on tiimin ensimmäinen käynnistyskomento: sen lapsi ei silti ole agentti.
+  y.tmux('new-window', '-d', '-n', 'oma', '-c', y.repo, join(y.juuri, 'bin/claude'), '--resume', alussa[1][1], '-n', 'muu')
+  const ilman = f => { renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa')); try { return f() } finally { renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock')) } }
+  const lue = () => ilman(() => JSON.parse(y.ok('agentit', '--json'))).agentit.find(a => a.nimi === 'lisays-1')
+  await odota(() => lue().tila === 'odottaa', 'oma Claude näkyy'); y.tmux('send-keys', '-t', `=${y.istunto}:=oma`, '/clear oma-sid', 'Enter')
+  await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma keskustelu'); appendFileSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl'), '{"type":"assistant"}\n'); lue(); lue()
+  y.tmux('send-keys', '-t', `=${y.istunto}:=oma`, 'sulje', 'Enter'); await nuku(300); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.deepEqual(y.kokoonpano(), alussa)
 })
 
 test('palautettu agentti näkyy elossa, vaikka tmuxiin ei heti pääse', async t => {

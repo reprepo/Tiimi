@@ -249,7 +249,10 @@ liity_istuntoon() {
 TYOKANSIO="${juuri//#/##}" # tmux tulkitsee kansion muotoiluna
 
 # lyhyena <nimi> <komentorivi>: tmux ei ota vastaan yli 16 kilotavun komentoa, joten pitkä toimeksianto ajetaan tiedostosta.
+# Ruutu merkitsee ensin itsensä: merkintä syntyy, vaikka tiimi-komento katkeaisi heti ruudun avaamisen jälkeen. Samasta komennosta
+# agentit.mjs tunnistaa agentin prosessin, kun tmuxiin ei pääse.
 lyhyena() {
+  printf 'tmux set-option -p -t "$TMUX_PANE" @tiimi %q \\; set-option -p -t "$TMUX_PANE" @tiimi_tila %q 2>/dev/null; ' "$1" "$(tilan_tunnus)"
   if [ "$(printf '%s' "$2" | wc -c)" -lt 8000 ]; then printf '%s' "$2"; return; fi
   mkdir -p "$tilakansio/komennot"; printf '%s\n' "$2" > "$tilakansio/komennot/$1.sh"
   printf 'exec bash %q' "$tilakansio/komennot/$1.sh"
@@ -277,29 +280,25 @@ avaa_ikkuna() {
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
 
+# Tmux vastaa 1, jos ruutu avattiin tiimin omalla komennolla: Claude, Gemini tai pitkän toimeksiannon tiedosto.
+AVATTU_AGENTILLE='#{m/r:(( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=).*; exec bash|exec bash .*/tiimi/komennot/),#{pane_start_command}}'
 # Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan tai siirtää ruudun, jopa toiseen tmux-istuntoon, joten
-# ruutu on merkitty. Ennen merkintää (ja vanhalla versiolla käynnistetyssä tiimissä) agentti on ikkunansa vanhin ruutu.
+# ruutu on merkitty. Vanha versio jätti ruutuja merkitsemättä: silloin agentti on ikkunansa vanhin ruutu, joka avattiin agentin
+# käynnistyskomennolla. Muu samanniminen ikkuna on käyttäjän oma.
 agentin_ruutu() {
   # Kaksoispiste kohteen lopussa: ilman sitä list-panes näyttää jonkin toisen istunnon ruudut, kun omaa ei ole.
   { on_kaynnissa && tmux list-panes -s -t "=$istunto:" -F '#{pane_id}' 2>/dev/null || true; echo
-    tmux list-panes -a -F '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid} #{pane_current_command}|#{window_name}' 2>/dev/null | sort -t% -k2n || true
+    tmux list-panes -a -F '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid} #{pane_current_command}|'"$AVATTU_AGENTILLE"'|#{window_name}' 2>/dev/null | sort -t% -k2n || true
   } | awk -F'|' -v n="$1" -v tila="$(tilan_tunnus)" '
       !lista { if ($0 == "") lista = 1; else tassa[$0]; next } # ensin oman tmux-istunnon ruudut
       { split($4, r, " "); omassa = r[1] in tassa }
       $1 == n && !oma && ($3 == "" ? omassa : $3 == tila) { oma = $4 } # toisen repon agentti voi olla siirretty tähän istuntoon
-      $1 $2 == "" && $5 == n && omassa && !vanhin { vanhin = $4 }
+      $1 $2 == "" && $5 == 1 && $6 == n && omassa && !vanhin { vanhin = $4 }
       END { if (oma vanhin == "") exit 1; print (oma ? oma : vanhin) }'
 }
 tilan_tunnus() { stat -Lc '%d:%i' "$tilakansio" 2>/dev/null || true; } # sama kansio myös linkin kautta, eikä polun merkeillä ole väliä
 # merkitse_ruutu <ruutu> <nimi>
 merkitse_ruutu() { tmux set-option -p -t "$1" @tiimi "$2" \; set-option -p -t "$1" @tiimi_tila "$(tilan_tunnus)" \; set-option -w -t "$1" @tiimi_ikkuna "$2" 2>/dev/null || true; }
-# Kun tiimi käynnistyy jo auki olevaan tmux-istuntoon, siellä olevat ikkunat ovat käyttäjän, vaikka niillä olisi agentin nimi.
-merkitse_kayttajan_ikkunat() {
-  local ikkuna merkki
-  { tmux list-windows -t "=$istunto:" -F '#{window_id} #{@tiimi_ikkuna}' 2>/dev/null || true; } | while read -r ikkuna merkki; do
-    [ -n "$merkki" ] || tmux set-option -w -t "$ikkuna" @tiimi_ikkuna - 2>/dev/null || true
-  done
-}
 # Vanhan version käynnistämät ruudut merkitään heti: siirtämisen jälkeen niitä ei enää tunnistaisi.
 merkitse_vanhat() {
   local nimi ruutu
@@ -318,9 +317,12 @@ elossa_ruudutta() { # elossa_ruudutta <nimi> <takaraja>
   done
   echo "$pid"
 }
+kerro_elossa() { echo "  $1 on elossa (prosessi $2), mutta sen ruutua ei löydy tmuxista. Sitä ei käynnistetä toiseen kertaan. Jos se on juuri sulkeutumassa, aja sama komento hetken päästä uudestaan."; }
 agentti_kaynnissa() { agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
 tiimin_ruutu() { tmux list-panes -s -t "=$istunto:" -F '#{pane_id}' 2>/dev/null | grep -Fxq -- "$1"; } # onko ruutu tiimin omassa tmux-istunnossa?
-tiimin_agentteja() { tmux list-panes -s -t "=$istunto:" -F '#{@tiimi}|#{@tiimi_tila}' 2>/dev/null | awk -F'|' -v tila="$(tilan_tunnus)" '$1 != "" && ($2 == "" || $2 == tila) { on = 1 } END { exit !on }'; } # onko istunnossa yhtään agentin ruutua?
+tiimin_agentteja() { tmux list-panes -s -t "=$istunto:" -F '#{@tiimi}|#{@tiimi_tila}|'"$AVATTU_AGENTILLE" 2>/dev/null | awk -F'|' -v tila="$(tilan_tunnus)" '($1 != "" || $3 == 1) && ($2 == "" || $2 == tila) { on = 1 } END { exit !on }'; } # onko istunnossa yhtään agentin ruutua?
+# Pelkkä tmux-istunto ei ole tiimi: siinä voi olla vain käyttäjän omia ruutuja, tai hän on luonut samannimisen istunnon itse.
+tiimi_auki() { on_kaynnissa && { tiimin_agentteja || { [ -s "$kokoonpano" ] && [ ! -e "$tilakansio/lopetettu" ]; }; }; }
 muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
   local nimi ruutu
   { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
@@ -1103,8 +1105,7 @@ kaynnista() {
   [ "$kuiva" = 1 ] || kaynnistysvuoro
 
   # Käynnissä olevan tiimin ohjelma ei vaihdu: samaan tiimiin ei sekoiteta kahta ohjelmaa.
-  # Pelkkä käyttäjän oma ruutu tmux-istunnossa ei ole tiimi: silloin käynnistetään uusi tiimi samaan tmux-istuntoon.
-  local tiimi_auki=0; if on_kaynnissa && { [ -s "$kokoonpano" ] || tiimin_agentteja; }; then tiimi_auki=1; fi
+  local tiimi_auki=0; if tiimi_auki; then tiimi_auki=1; fi # muuten uusi tiimi käynnistyy käyttäjän ruutujen rinnalle
   if [ "$tiimi_auki" = 1 ]; then
     [ -z "$valittu" ] || [ "$valittu" = "$(ohjelma)" ] || virhe "tässä repossa on jo käynnissä $(ohjelma)-tiimi. Sulje se ensin: tiimi lopeta"
     valittu="$(ohjelma)"
@@ -1184,10 +1185,10 @@ kaynnista() {
 
   if [ "$kuiva" = 0 ]; then
     rm -f "$tilakansio/lopetettu"
-    if [ "$tiimi_auki" = 1 ]; then merkitse_vanhat; else merkitse_kayttajan_ikkunat; fi
+    merkitse_vanhat
   fi
 
-  local rivi nimi kehote tunniste ajo avattu=0 varatut=" "
+  local rivi nimi kehote tunniste ajo avattu=0 varatut=" " prosessi takaraja=$(( $(nyt) + 10 ))
   for rivi in "${roolit[@]}"; do
     nimi="${rivi%%$'\t'*}"; kehote="${rivi#*$'\t'}"
     if [ "$lisataan" = 1 ]; then
@@ -1198,6 +1199,8 @@ kaynnista() {
         [ "$kehote" = "/lisays" ] && continue # tyhjää lisäysistuntoa ei lisätä käynnissä olevaan tiimiin
       elif agentti_kaynnissa "$nimi"; then # sulkeutunut agentti saa uuden tehtävän samaan ruutuun
         echo "  $nimi on jo käynnissä, ohitetaan."; continue
+      elif ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
+        kerro_elossa "$nimi" "$prosessi"; continue
       fi
     fi
     varatut+="$nimi "
@@ -1249,12 +1252,15 @@ jatka() {
   local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit prosessi takaraja
   takaraja=$(( $(nyt) + 10 )) # näin kauan odotetaan yhteensä sulkeutuvia agentteja
   if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
-  else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"; rm -f "$tilakansio/lopetettu"; merkitse_vanhat; fi
+  else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"
+    merkitse_vanhat
+    rm -f "$tilakansio/lopetettu"
+  fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
     if agentti_kaynnissa "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
     if ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
-      echo "  $nimi on elossa (prosessi $prosessi), mutta sen ruutua ei löydy tmuxista. Sitä ei käynnistetä toiseen kertaan. Jos se on juuri sulkeutumassa, aja hetken päästä uudestaan: tiimi jatka"; continue
+      kerro_elossa "$nimi" "$prosessi"; continue
     fi
     if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else
       tapa="aloittaa roolin alusta (keskustelua ei tallessa)"
@@ -1269,6 +1275,7 @@ jatka() {
     [ "$(ohjelma)" = claude ] || gemini_uudestaan "$nimi"
     node "$OSAT/agentit.mjs" unohda "$tilakansio" "$nimi" 2>/dev/null || true
     avaa_agentti "$nimi" "$ajo"
+    node "$OSAT/agentit.mjs" unohda "$tilakansio" "$nimi" 2>/dev/null || true # samalla hetkellä tilaa lukenut on voinut palauttaa sen
     avattu=$((avattu + 1))
   done <<<"$rivit"
   [ "$kuiva" = 1 ] && return 0
@@ -1289,9 +1296,13 @@ lopeta() {
     esac; shift
   done
   if [ -n "$nimi" ]; then lopeta_yksi "${nimi#"$repo: "}" "$kylla"; return; fi
-  local siirretyt ruutu; siirretyt="$(muualla)"
-  if on_kaynnissa; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
-  elif [ -z "$siirretyt" ]; then echo "Tiimi ei ole käynnissä ($istunto)."; return 0; fi
+  local siirretyt ruutu; merkitse_vanhat
+  siirretyt="$(muualla)"
+  if on_kaynnissa && tiimin_agentteja; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
+  elif [ -z "$siirretyt" ]; then
+    if tiimi_auki; then : > "$tilakansio/lopetettu"; fi # agenttien ruudut on suljettu yksitellen: tiimi voi nyt käynnistyä alusta
+    echo "Tiimi ei ole käynnissä ($istunto)."; return 0
+  fi
   if [ -n "$siirretyt" ]; then sed 's/^\([^ ]*\) .*/  \1 (toisessa tmux-istunnossa)/' <<<"$siirretyt"; fi
   if [ "$kylla" = 0 ]; then
     read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
@@ -1302,9 +1313,8 @@ lopeta() {
   : > "$tilakansio/lopetettu" # agenttilista ei ilmoita näitä kaatuneiksi
   # Katseluistunnot pitäisivät ikkunat hengissä, joten ne suljetaan ensin.
   sulje_katselut
-  merkitse_vanhat
   trap '' HUP # komento voi olla itse suljettavassa istunnossa: siirretyt agentit suljetaan vasta sen jälkeen
-  if on_kaynnissa; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
+  if on_kaynnissa && tiimin_agentteja; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
   # Muualle siirretyt sekä ikkunat, jotka käyttäjä on liittänyt omaan tmux-istuntoonsa.
   muualla | while read -r nimi ruutu; do tmux kill-pane -t "$ruutu" 2>/dev/null || true; done
   echo "Suljettu."
@@ -1314,14 +1324,15 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   local nimi="$1" vastaus nimet
   nimet="$({ cut -f1 "$kokoonpano" 2>/dev/null; if on_kaynnissa; then tmux list-windows -t "=$istunto" -F '#{window_name}'; fi; } | awk 'NF && !nahty[$0]++')"
   grep -Fxq -- "$nimi" <<<"$nimet" || virhe "istuntoa ei ole: $nimi. Istunnot: $(tr '\n' ' ' <<<"$nimet")"
+  kokoonpanossa_on "$nimi" || agentin_ruutu "$nimi" >/dev/null || virhe "$nimi on oma ikkunasi, ei tiimin istunto: sulje se itse"
   if [ "$2" = 0 ]; then
     read -r -p "Suljetaanko $nimi? Keskeneräinen työ jää työpuihin, mutta tiimi jatka ei palauta istuntoa. [k/E] " vastaus || true
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
-  # Kokoonpano ensin: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
-  lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
   local ruutu=""; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  # Kokoonpano ennen ruutua: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
+  lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
   if [ -n "$ruutu" ]; then
     sulje_katselut "" "$nimi" "$ruutu" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
     tmux kill-pane -t "$ruutu" # ei koko ikkunaa: siinä voi olla käyttäjän oma ruutu tai toinen agentti

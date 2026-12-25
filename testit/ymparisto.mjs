@@ -49,7 +49,9 @@ export function ymparisto(t, { origin = false } = {}) {
   const koti = join(juuri, 'koti'), repo = join(juuri, 'Koe repo.v1'), kaareet = join(juuri, 'bin'), pistoke = join(juuri, 'tmux.sock')
   for (const d of [koti, repo, kaareet]) mkdirSync(d)
   const kaare = (nimi, sisalto) => { writeFileSync(join(kaareet, nimi), sisalto); chmodSync(join(kaareet, nimi), 0o755) }
-  kaare('tmux', `#!/bin/sh\nexec '${TMUX}' -f /dev/null -S '${pistoke}' "$@"\n`)
+  // Tiedosto katkaise: komento, jonka jälkeen sen ajanut tiimi-komento tapetaan.
+  kaare('tmux', `#!/bin/sh\n[ "$1" = "$(cat '${juuri}/katkaise' 2>/dev/null)" ] || exec '${TMUX}' -f /dev/null -S '${pistoke}' "$@"\nrm '${juuri}/katkaise'; '${TMUX}' -S '${pistoke}' "$@"
+yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" || yla=; kill -9 $yla $PPID\n`)
   kaare('claude', CLAUDE)
   kaare('sleep', `#!/bin/sh\nexec '${SLEEP}' 0.05\n`) // komennon odotukset ovat sekunteja, testien ei tarvitse
   kaare('free', `#!/bin/sh\n[ -e '${juuri}/hidas' ] && { touch '${juuri}/hidas.alkoi'; '${SLEEP}' 0.5; }\nprintf 'Mem: 0 0 0 0 0 %s\\n' "$(cat '${juuri}/muisti')"\n`)
