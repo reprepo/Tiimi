@@ -1,6 +1,6 @@
 // Gemini-tiimin tilan lukeminen, tilarivi ja johtajan seuranta. Aja: node --test testit/
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -135,4 +135,56 @@ test('seuranta palauttaa viestin ja tapahtuman, kunkin kerran', t => {
 test('Gemini-roolit on tuotettu Claude-rooleista', () => {
   const r = spawnSync(process.execPath, [join(REPO, 'tyokalut/gemini-roolit.mjs'), '--tarkista'], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr); assert.ok(existsSync(join(REPO, 'gemini/config/skills/tiimi/SKILL.md')))
+})
+
+test('viestikomennosta luetaan vain vastaanottaja ja teksti', t => {
+  const y = ymparisto(t), luetut = komento => { y.loki('sid-a', vastaus('', ['run_command', { CommandLine: komento }])); return y.lue('sid-a').raportit.map(r => [r.kenelle, r.teksti]).reverse() }
+  assert.deepEqual(luetut('tiimi viesti johtaja "Valmis" && git status'), [['johtaja', 'Valmis']])
+  assert.deepEqual(luetut('cd /x && ~/.local/bin/tiimi viesti "lisays-1" "Sanoi \\"ok\\" ja \\`x\\`" 2>&1'), [['lisays-1', 'Sanoi "ok" ja `x`']])
+  assert.deepEqual(luetut("tiimi viesti johtaja 'It'\\''s'"), [['johtaja', "It's"]])
+  assert.deepEqual(luetut("tiimi viesti johtaja - <<'EOF'\nRivi \"1\"\nRivi 2\nEOF"), [['johtaja', 'Rivi "1"\nRivi 2']])
+  assert.deepEqual(luetut('tiimi viesti johtaja "$(cat <<\'EOF\'\nSanoi "ok"\nEOF\n)"'), [['johtaja', 'Sanoi "ok"']])
+  assert.deepEqual(luetut('cat x | tiimi viesti johtaja -'), [['johtaja', '(teksti annettiin syötteenä)']])
+  assert.deepEqual(luetut('tiimi viesti a "eka"; tiimi viesti b "toka"'), [['a', 'eka'], ['b', 'toka']])
+  assert.deepEqual(luetut('grep -rn "tiimi viesti johtaja" gemini/'), [])
+})
+
+test('epäonnistunut käynnistys ei siirrä aliagenttien nimiä', t => {
+  const y = ymparisto(t); y.kirjaa('a', {})
+  const tilaa = Role => vastaus('', ['invoke_subagent', { Role, Prompt: 'x' }])
+  y.loki('sid-a', 'null\n' + tilaa('Eka') + rivi({ type: 'GENERIC', content: 'Error: failed' }) + tilaa('Toka') + rivi({ type: 'GENERIC', content: 'Created the following subagent:\n{"conversationId": "ali-2"}' }))
+  y.loki('ali-2', vastaus('', ['run_command', { CommandLine: 'x' }]))
+  assert.deepEqual(y.tila().agentit[0].alit.map(x => x.kuvaus), ['Toka'])
+})
+
+test('rinnakkaiset seurannat jakavat viestit: mikään ei kaadu eikä katoa', async t => {
+  const y = ymparisto(t), d = join(y.juuri, 'tila/viestit/johtaja'); mkdirSync(d, { recursive: true }); y.kirjaa('a', {})
+  for (let kierros = 0; kierros < 5; kierros++) {
+    for (let i = 0; i < 60; i++) writeFileSync(join(d, `${kierros}-${i}.txt`), `viesti-${kierros}-${i}.`)
+    const ulos = await Promise.all([1, 2, 3].map(() => new Promise((ok, ei) => execFile(process.execPath, [join(y.juuri, 'osat/seuraa.mjs'), ...y.tiimi, '--heti'], { env: y.env }, (v, o) => v ? ei(v) : ok(o)))))
+    for (let i = 0; i < 60; i++) assert.equal(ulos.join('').split(`viesti-${kierros}-${i}.`).length, 2)
+  }
+})
+
+test('pois kytketty oma tilarivi ei kytke pois tiimin tilariviä', t => {
+  const y = ymparisto(t), polku = join(y.juuri, 'agy/settings.json'); writeFileSync(polku, JSON.stringify({ statusLine: { command: 'echo oma', padding: 1, enabled: false } }))
+  const rivi = JSON.parse(y.aja('tilarivi.mjs', ['--asetukset'])).statusLine
+  assert.equal(rivi.enabled, undefined); assert.equal(rivi.stack_with_default, true); assert.equal(rivi.padding, 1)
+  y.aja('tilarivi.mjs', ['--asenna']); assert.equal(y.aja('tilarivi.mjs', [], { syote: '{}' }), '')
+  y.aja('tilarivi.mjs', ['--poista']); assert.equal(JSON.parse(readFileSync(polku, 'utf8')).statusLine.enabled, false)
+})
+
+test('tiimi katso palauttaa terminaalin, kun se keskeytetään, eikä sulkeudu lukuvirheeseen', async t => {
+  const y = ymparisto(t); y.kirjaa('a', {}); y.loki('sid-a', vastaus('Valmis raportti.'))
+  const tmux = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim(), aja = (...a) => execFileSync(tmux, ['-S', join(y.juuri, 's'), ...a], { env: { ...y.env, TMUX: '' }, encoding: 'utf8' })
+  const odota = async ehto => { for (let i = 0; i < 80; i++) { if (ehto()) return; await new Promise(r => setTimeout(r, 100)) } assert.fail(aja('capture-pane', '-p', '-t', 'koe')) }
+  const naytto = () => aja('capture-pane', '-p', '-t', 'koe'), loki = join(y.juuri, 'agy/brain/sid-a/.system_generated/logs/transcript.jsonl')
+  aja('new-session', '-d', '-s', 'koe', '-x', '80', '-y', '24', `sh -c 'echo $$ > "${y.juuri}/pid"; exec "${process.execPath}" "${join(y.juuri, 'osat/katso.mjs')}" "${y.tiimi[0]}" Repo tiimi-Repo tiimi'; exec sleep 60`)
+  try {
+    await odota(() => naytto().includes('q lopeta')); aja('send-keys', '-t', 'koe', 'Enter'); await odota(() => naytto().includes('Valmis raportti.'))
+    rmSync(loki); mkdirSync(loki) // kansion lukeminen epäonnistuu
+    await odota(() => naytto().includes('Lokia ei voitu lukea')); assert.match(naytto(), /Valmis raportti\./)
+    process.kill(Number(readFileSync(join(y.juuri, 'pid'), 'utf8')), 'SIGINT')
+    await odota(() => aja('display-message', '-p', '-t', 'koe', '#{alternate_on} #{cursor_flag}').trim() === '0 1')
+  } finally { aja('kill-server') }
 })

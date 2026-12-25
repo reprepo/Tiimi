@@ -2,11 +2,9 @@
 // Istunnon tilan kirjaa sen oma tilarivi (tilarivi.mjs) tiedostoon <tilakansio>/gemini/<ikkuna>.json.
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { elossa, loppurivit, lueJson, rajaaAliagentit, rivina, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
+import { elossa, HILJAA_ENINTAAN_MS, joukossaToissa, KAYNNISTYS_KESTAA_MS, loppurivit, lueJson, rajaaAliagentit, rivina, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
 
 export const KOTI = process.env.TIIMI_GEMINI_KOTI || join(homedir(), '.gemini', 'antigravity-cli')
-const KAYNNISTYS_KESTAA_MS = 90e3
-const HILJAA_ENINTAAN_MS = 45 * 60e3 // aliagentti, jonka loki ei ole kasvanut tässä ajassa, on pysähtynyt
 
 export const loki = sid => join(KOTI, 'brain', sid, '.system_generated', 'logs', 'transcript.jsonl')
 export const tilatiedosto = (tilakansio, nimi) => join(tilakansio, 'gemini', `${nimi}.json`)
@@ -32,32 +30,40 @@ function tyokalu(nimi, s) {
   }
 }
 
+// Komennot "tiimi viesti <kenelle> <teksti>": komentorivillä voi olla muutakin, ja teksti voi tulla syötteestä (-).
+const SANA = String.raw`(?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^\s"'\\;|&<>()])+`
+const VIESTI = new RegExp(String.raw`(?:^|[;&|\n(]\s*)(?:[^\s"';|&]*/)?tiimi viesti\s+(${SANA})\s+(?:"\$\(cat <<-?\s*['"]?(\w+)['"]?\n([\s\S]*?)\n\s*\2\s*\)"|-\s*<<-?\s*['"]?(\w+)['"]?[^\n]*\n([\s\S]*?)\n\s*\4(?!\w)|(${SANA}))`, 'g')
+const pura = sana => sana.replace(/"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|\\([\s\S])/g, (_, lainattu, raaka, merkki) => lainattu?.replace(/\\(["\\$`])/g, '$1') ?? raaka ?? merkki)
+const viestit = komento => [...komento.matchAll(VIESTI)].map(([, kenelle, , liite, , syote, sana]) => ({ kenelle: pura(kenelle), sisalto: liite ?? syote ?? (sana === '-' ? '(teksti annettiin syötteenä)' : pura(sana)) }))
+
 /** Lokirivit työvaiheiksi ja raporteiksi. Raportti = viesti, johon vuoro päättyi, tai viesti toiselle agentille. */
 export function tulkitse(rivit) {
   const vaiheet = [], raportit = [], alit = [], tilatut = []
   let kysymys = '', paattyi = false, luovutti = false
   for (const rivi of rivit) {
     let j; try { j = JSON.parse(rivi) } catch { continue }
+    if (!j) continue
     const aika = Date.parse(j.created_at) || 0, id = `${j.created_at}:${j.step_index}`
     kysymys = ''; paattyi = false
     if (j.type === 'PLANNER_RESPONSE') {
       const kutsut = j.tool_calls ?? [], puhe = j.content?.trim()
+      tilatut.length = 0 // edellisen vastauksen aliagentti, joka ei käynnistynyt
       if (puhe) {
         vaiheet.push({ aika, laji: 'puhe', teksti: puhe })
         if (!kutsut.length) { raportit.push({ id, aika, laji: 'raportti', teksti: puhe }); paattyi = true }
       }
       kutsut.forEach((k, i) => {
         const s = k.args ?? {}
-        const viesti = k.name === 'run_command' && /\btiimi viesti\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s+([\s\S]+)/.exec(teksti(s.CommandLine))
+        const lahetetyt = k.name === 'send_message' ? [{ kenelle: 'aliagentti tai kutsuja', sisalto: teksti(s.Message) }] : k.name === 'run_command' ? viestit(teksti(s.CommandLine)) : []
         if (k.name === 'ask_question') {
           kysymys = rivina(arvo(s.questions)?.[0]?.question) || 'kysymys'
           vaiheet.push({ aika, laji: 'teko', teksti: `kysyi: ${kysymys}` })
-        } else if (k.name === 'send_message' || viesti) {
-          const kenelle = viesti ? viesti[1] ?? viesti[2] ?? viesti[3] : 'aliagentti tai kutsuja'
-          const sisalto = viesti ? viesti[4].replace(/^(["'])([\s\S]*)\1\s*$/, '$2') : teksti(s.Message)
-          if (!viesti) luovutti = true
-          raportit.push({ id: `${id}:${i}`, aika, laji: 'viesti', kenelle: rivina(kenelle, 60), teksti: sisalto })
-          vaiheet.push({ aika, laji: 'viesti', teksti: `viesti → ${rivina(kenelle, 60)}: ${rivina(sisalto)}` })
+        } else if (lahetetyt.length) {
+          if (k.name === 'send_message') luovutti = true
+          lahetetyt.forEach(({ kenelle, sisalto }, nro) => {
+            raportit.push({ id: `${id}:${i}${nro ? `:${nro}` : ''}`, aika, laji: 'viesti', kenelle: rivina(kenelle, 60), teksti: sisalto })
+            vaiheet.push({ aika, laji: 'viesti', teksti: `viesti → ${rivina(kenelle, 60)}: ${rivina(sisalto)}` })
+          })
         } else {
           if (k.name === 'invoke_subagent') tilatut.push(rivina(teksti(s.Role) || teksti(s.Prompt), 90))
           vaiheet.push({ aika, laji: 'teko', teksti: tyokalu(k.name, s) })
@@ -97,7 +103,7 @@ function aliagentit(sid, vanhempiElossa, muisti, nyt, syvyys = 1) {
     const valmis = t.paattyi && (t.luovutti || hiljaa > 120e3)
     const tila = valmis ? 'valmis' : vanhempiElossa && hiljaa < HILJAA_ENINTAAN_MS ? 'toissa' : 'keskeytynyt'
     const omat = syvyys < 3 ? aliagentit(a.id, vanhempiElossa, muisti, nyt, syvyys + 1) : []
-    if (tila === 'toissa' || hiljaa < VALMIS_NAKYY_MS) kaikki.push([{ id: a.id, kuvaus: a.kuvaus, tyyppi: '', syvyys, tila, aika: Math.round(ast.mtimeMs), ...muisti(polku, ast, valmis) }, ...omat])
+    if (tila === 'toissa' || hiljaa < VALMIS_NAKYY_MS || joukossaToissa(omat)) kaikki.push([{ id: a.id, kuvaus: a.kuvaus, tyyppi: '', syvyys, tila, aika: Math.round(ast.mtimeMs), ...muisti(polku, ast, valmis) }, ...omat])
   }
   return rajaaAliagentit(kaikki)
 }
