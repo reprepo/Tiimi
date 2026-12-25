@@ -111,6 +111,8 @@ function avaaIstunto() {
   const r = spawnSync(komento, ['avaa', ikkuna], { stdio: 'inherit' })
   n.ilmoitus = r.status ? `Istuntoa ${ikkuna} ei voitu avata` : ''
   avaaNaytto(); kaynnista()
+  // Komennon oma viesti jäi näkymän alle: tiimi lopeta <ikkuna> päättää myös katselun.
+  if (!t.agentit.some(a => a.nimi === ikkuna)) { n.avoinna = null; n.ilmoitus = `${ikkuna} suljettiin`; piirra() }
 }
 
 function kaynnista() { paivita(); ajastin = setInterval(paivita, 3000) }
