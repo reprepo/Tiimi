@@ -214,14 +214,18 @@ const omassaRepossa = (hakemisto, oma) => { const g = reponGit(hakemisto); retur
 
 // Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu, myös toisesta tmux-istunnosta.
 function tiiminIkkunat(istunto, tilakansio) {
-  const ikkunat = new Map(), vanhimmat = new Map(), oma = dirname(tilakansio)
-  let rivit = []
-  try { rivit = execFileSync('tmux', ['-u', 'list-panes', '-a', '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{pane_id} #{pane_pid}|#{window_name}|#{session_name}|#{@tiimi_tila}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n') } catch { /* tmux ei ole käynnissä */ }
-  const ruudut = rivit.map(r => { const [merkki, ikkuna, ruutu = '', nimi, sessio, tila, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, id, pid, nimi, tassa: sessio === istunto, tila, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
-  const ensimmainen = ruudut.find(r => r.tassa), omaIstunto = !ensimmainen?.polku || omassaRepossa(ensimmainen.polku, oma) // muuten toisen kansion samannimisen repon tiimi
-  for (const { merkki, ikkuna, pid, nimi, tassa, tila } of ruudut) {
-    if (merkki && !ikkunat.has(merkki) && (tila === tilakansio || (tassa && omaIstunto))) ikkunat.set(merkki, pid)
-    else if (!merkki && !ikkuna && tassa && omaIstunto && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
+  const ikkunat = new Map(), vanhimmat = new Map(), st = tiedot(tilakansio), tunnus = st && `${st.dev}:${st.ino}`
+  const lue = (...mista) => {
+    let rivit = []
+    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n') } catch { /* tmux tai istunto ei ole käynnissä */ }
+    return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
+  }
+  let tassa = lue('-s', '-t', `=${istunto}:`)
+  if (tassa[0]?.polku && !omassaRepossa(tassa[0].polku, dirname(tilakansio))) tassa = [] // toisen kansion samannimisen repon tiimi
+  const omat = new Set(tassa.map(r => r.id))
+  for (const { merkki, ikkuna, tila, id, pid, nimi } of lue('-a')) {
+    if (merkki && !ikkunat.has(merkki) && (omat.has(id) || tila === tunnus)) ikkunat.set(merkki, pid)
+    else if (!merkki && !ikkuna && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
   }
   return new Map([...vanhimmat, ...ikkunat])
 }
