@@ -112,7 +112,7 @@ const SISALTO = [
 
 const SISALTOA = new RegExp(SISALTO.map(([ehto]) => ehto.source).join('|'), 'i') // nopea esitarkistus
 const PUSKURI = Buffer.alloc(LUETAAN)
-const tiedostona = (kansio, n) => Buffer.concat([Buffer.from(`${kansio}/`), polku(n)]) // koko polku tavuina
+export const tiedostona = (kansio, n) => Buffer.concat([Buffer.from(`${kansio}/`), polku(n)]) // koko polku tavuina
 function alku(kansio, n, tavuja) {
   const fd = openSync(tiedostona(kansio, n), 'r')
   try { return PUSKURI.toString('latin1', 0, readSync(fd, PUSKURI, 0, tavuja, 0)) } finally { closeSync(fd) }

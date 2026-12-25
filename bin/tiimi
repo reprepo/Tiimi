@@ -527,7 +527,7 @@ avaa() {
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
   local ruutu ikkuna; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
   if [ -z "$ruutu" ] && ! ikkuna_on "$nimi"; then
-    [ -z "$(taustatyot oma "$nimi")" ] || virhe "$nimi työskentelee taustalla ilman ruutua. Palauta se: tiimi jatka"
+    local oma; oma="$(taustatyot oma "$nimi")"; [ -z "$oma" ] || virhe "$nimi työskentelee taustalla ilman ruutua: claude attach ${oma#* }"
     [ -z "$(taustatyot ehka "$nimi")" ] || virhe "istunnon $nimi keskustelu jatkuu taustalla: claude agents"
     virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
   fi
@@ -1462,7 +1462,8 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
       elif ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
         kerro_elossa "$nimi" "$prosessi"; continue
       elif grep -q "^$nimi " <<<"$taustalla"; then
-        echo "  $nimi työskentelee taustalla ilman ruutua, ohitetaan. Palauta se (tiimi jatka) tai sulje se (tiimi lopeta $nimi)."; continue
+        echo "  $nimi työskentelee taustalla ilman ruutua, ohitetaan."
+        echo "    Sulje se ensin: tiimi lopeta $nimi"; continue
       fi
     fi
     varatut+="$nimi "
@@ -1514,7 +1515,7 @@ jatka() {
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
   vaadi_roolit
   local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit prosessi takaraja
-  local ehka; ehka="$(taustatyot ehka)"
+  local ehka oma tyo; ehka="$(taustatyot ehka)"; oma="$(taustatyot oma)"
   takaraja=$(( $(nyt) + 10 )) # näin kauan odotetaan yhteensä sulkeutuvia agentteja
   if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
   else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"
@@ -1526,6 +1527,12 @@ jatka() {
     if agentti_kaynnissa "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
     if ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
       kerro_elossa "$nimi" "$prosessi"; continue
+    fi
+    tyo="$(awk -v n="$nimi" '$1 == n { print $2 }' <<<"$oma")"
+    if [ -n "$tyo" ]; then # claude --resume ei avaa käynnissä olevaa taustaistuntoa
+      echo "  $nimi työskentelee taustalla, joten sitä ei avata ruutuun."
+      echo "    Katso: claude attach $tyo"
+      echo "    Palauta ruutuun: claude stop $tyo && tiimi jatka"; continue
     fi
     if grep -q "^$nimi " <<<"$ehka"; then
       kerro_ehka "$(grep "^$nimi " <<<"$ehka")" "toista ei avata sen rinnalle" "Kun olet pysäyttänyt sen, tiimi jatka avaa agentin aiemman keskustelun."; continue

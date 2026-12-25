@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { aja, este, git, maara, nayta, nollista, polku, RIIPPUVUUS, tavuina } from './repo.mjs'
+import { aja, este, git, maara, nayta, nollista, polku, RIIPPUVUUS, tavuina, tiedostona } from './repo.mjs'
 
 const NAYTA = 10
 const alla = (kansio, p) => p === kansio || p.startsWith(kansio === '/' ? '/' : `${kansio}/`)
@@ -20,13 +20,13 @@ function kayttajat(kansio) {
   })
 }
 
-const levylla = (kansio, n) => { try { return lstatSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(n)])) } catch { return null } }
+const levylla = (kansio, n) => { try { return lstatSync(tiedostona(kansio, n)) } catch { return null } }
 
 /** Kansion sisältö ilman riippuvuuksia: määrä, koko, uusin muutos ja sisällä olevat git-repot. Linkkejä ei seurata. */
 function sisalto(kansio, n) {
   const s = { maara: 0, koko: 0, uusin: 0, repot: [] }
   const kavele = nimi => {
-    let sisalla; try { sisalla = readdirSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(nimi)]), { encoding: 'latin1' }) } catch (e) { este(`kansiota ei voi lukea: ${nayta(nimi)} (${e.code})`) }
+    let sisalla; try { sisalla = readdirSync(tiedostona(kansio, nimi), { encoding: 'latin1' }) } catch (e) { este(`kansiota ei voi lukea: ${nayta(nimi)} (${e.code})`) }
     if (sisalla.includes('.git')) s.repot.push(nimi)
     for (const x of sisalla) {
       const t = levylla(kansio, `${nimi}/${x}`); if (!t || RIIPPUVUUS.has(x)) continue
@@ -102,7 +102,7 @@ export function tilanne(kansio) {
   return { kansio, luotu, versioita, puut: puut.filter(p => !p.kadonnut), yhdistamatta, poistetut, muistissa, tunnus }
 }
 
-const nimet = (l, sisennys, NAYTA) => [...l.slice(0, NAYTA).map(n => `${sisennys}${nayta(n)}`), ...(l.length > NAYTA ? [`${sisennys}ja ${l.length - NAYTA} muuta`] : [])]
+const nimet = (l, sisennys, enintaan) => [...l.slice(0, enintaan).map(n => `${sisennys}${nayta(n)}`), ...(l.length > enintaan ? [`${sisennys}ja ${l.length - enintaan} muuta`] : [])]
 
 export function kerro(t, kaikki = false) {
   const n = kaikki ? Infinity : NAYTA
