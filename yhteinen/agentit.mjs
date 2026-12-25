@@ -226,13 +226,12 @@ export function tiiminIkkunat(istunto, tilakansio) {
   }
   let tassa = lue('-s', '-t', `=${istunto}:`)
   if (tassa[0]?.polku && !omassaRepossa(tassa[0].polku, dirname(tilakansio))) tassa = [] // toisen kansion samannimisen repon tiimi
-  const omat = new Set(tassa.map(r => r.id))
-  let merkitty = existsSync(join(tilakansio, 'merkinnat'))
+  const omat = new Set(tassa.map(r => r.id)), vanha = !existsSync(join(tilakansio, 'merkinnat'))
   for (const { merkki, ikkuna, tila, id, pid, nimi } of lue('-a')) {
-    if (merkki && (tila ? tila === tunnus : omat.has(id))) { merkitty = true; if (!ikkunat.has(merkki)) ikkunat.set(merkki, pid) }
-    else if (!merkki && !ikkuna && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
+    if (merkki && (tila ? tila === tunnus : omat.has(id))) { if (!ikkunat.has(merkki)) ikkunat.set(merkki, pid) }
+    else if (vanha && !merkki && !ikkuna && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
   }
-  return Object.assign(merkitty ? ikkunat : vanhimmat, { vastasi })
+  return Object.assign(new Map([...vanhimmat, ...ikkunat]), { vastasi })
 }
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
@@ -268,7 +267,9 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
     if (istunto?.status === 'waiting') tila = ['tarvitsee', odotuksenSyy(String(istunto.waitingFor ?? ''))]
     else if (istunto?.status === 'busy' || alit.some(x => x.tila === 'toissa')) tila = ['toissa', '']
     else if (istunto?.status === 'shell') tila = ['tausta', '']
-    return { sid, vieras, elossa: Boolean(istunto), arvattu: !ikkunat.vastasi && istunto && !sama(istunto) && { pid: istunto.pid, hetki: istunto.procStart }, prosessi: istunto && (ikkunat.has(nimi) || sama(istunto)) && { pid: istunto.pid, hetki: istunto.procStart }, alkoi: istunto?.statusUpdatedAt ?? 0, kerta: istunto?.startedAt, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
+    // Ilman tmuxiakin agentin tunnistaa siitä, että sen käynnisti ruudun käynnistyskomento eikä käyttäjän komentorivi.
+    const varma = istunto && (ikkunat.has(nimi) || sama(istunto) || !komentorivilla(vanhempi(istunto.pid)))
+    return { sid, vieras, elossa: Boolean(istunto), arvattu: !ikkunat.vastasi && istunto && !varma && { pid: istunto.pid, hetki: istunto.procStart }, prosessi: varma && { pid: istunto.pid, hetki: istunto.procStart }, alkoi: istunto?.statusUpdatedAt ?? 0, kerta: istunto?.startedAt, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
   }
 }
 
@@ -332,7 +333,7 @@ export function tila(tilakansio, repo, tmuxIstunto) {
       a.yritys = yritys
       a.alkoi ||= uusi.kerrat[nimi] ?? 0 // jatkettu istunto säilyttää tunnisteensa: käynnistyshetki erottaa kaatumiset
       const avautuu = kaynnistyy || vanha.nahty?.[nimi] !== tunniste
-      ;[a.tila, a.syy] = lopetettu ? ['suljettu', ''] : vieras ? ['tarvitsee', 'sulje ruudun toinen Claude ja aja tiimi jatka'] : sammuneenTila(ikkuna && ikkunanProsessi(ikkunat.get(nimi)), nyt, uusi.kerrat[nimi], avautuu, jumissa)
+      ;[a.tila, a.syy] = lopetettu ? ['suljettu', ''] : vieras ? ['tarvitsee', 'sulje ruudun toinen Claude'] : sammuneenTila(ikkuna && ikkunanProsessi(ikkunat.get(nimi)), nyt, uusi.kerrat[nimi], avautuu, jumissa)
     }
     agentit.push(a)
   }
