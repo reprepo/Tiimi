@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agentti, Loki, Nakyma, Tiimi, Valinta } from '../types'
-import { MERKKI, NIMI, VARI, ika, jarjesta, kello, lyhenna, sarakkeet, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
+import { MERKKI, NIMI, VARI, ika, jarjesta, kello, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
 
 const PANEELI = 'tiimi-agentti'
 const VALI_MS = 5000
@@ -155,7 +155,7 @@ export const register: Register = on => {
     const rivi = (avain: string, valinta: Valinta, vari: 'success' | 'warning' | 'error' | undefined, alku: string, loppu: string) => (
       <Button key={avain} plain onPress={() => avaaNakyma($, valinta)}>
         <Text color={vari}>{alku}</Text>
-        <Text dimColor>{lyhenna(loppu, Math.max(0, leveys - [...alku].length - 1))}</Text>
+        <Text dimColor>{lyhenna(loppu, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
       </Button>
     )
     const s = sarakkeet(t.agentit)

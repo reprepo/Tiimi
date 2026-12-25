@@ -77,23 +77,27 @@ function kirjaaTila(t, tilakansio, nimi) {
 }
 
 async function tiiminYhteenveto(johtaja, leveys) {
-  const [{ tila }, { lyhenna, osatRiville, vari, yhteenveto }] = await Promise.all([import('./agentit.mjs'), import('./esitys.mjs')])
+  const [{ tila }, { lyhenna, lyhennaOsat, vari, yhteenveto }] = await Promise.all([import('./agentit.mjs'), import('./esitys.mjs')])
   const t = tila(johtaja.tilakansio, johtaja.repo, johtaja.istunto)
   if (!t.agentit.length || t.lopetettu) return ''
   const syyt = t.agentit.filter(a => a.tila === 'tarvitsee').slice(0, 2).map(a => `${a.nimi}: ${a.syy} (tiimi avaa ${a.nimi})`)
   const neuvot = ['avaa lista: tiimi katso', t.agentit.some(a => a.tila === 'kaatunut') && 'palauta: /tiimi jatka', t.paatokset.length && 'vastaa: /tiimi päätökset'].filter(Boolean)
   const alku = 'Tiimi  ', osat = yhteenveto(t, leveys - alku.length), pituus = osat.map(([x]) => x).join(' · ').length
   const samalle = neuvot.length === 1 && !syyt.length && alku.length + pituus + 3 + neuvot[0].length <= leveys
-  return [`${alku}${osatRiville(osat, leveys - alku.length)}${samalle ? ` · ${neuvot[0]}` : ''}`,
+  return [lyhennaOsat([[alku, 0], ...osat.map(([x, huomio], i) => [`${i ? ' · ' : ''}${x}`, huomio ? 33 : 0]), ...(samalle ? [[` · ${neuvot[0]}`, 0]] : [])], leveys),
     ...syyt.map(s => vari(33, lyhenna(`  ! ${s}`, leveys))), ...(samalle ? [] : [lyhenna(`  ${neuvot.join(' · ')}`, leveys)])].join('\n')
 }
 
+// Aikaraja lopettaa koko prosessiryhmän: pelkän sh:n jälkeen sen lapsi pitäisi putken auki ja tilarivi odottaisi sitä.
+const OMA_ENINTAAN_MS = Number(process.env.TIIMI_OMA_TILARIVI_MS) || 3500
 const ajaOma = (rivi, syote) => new Promise(valmis => {
   if (!rivi?.command || rivi.enabled === false) return valmis('')
-  const p = spawn('sh', ['-c', String(rivi.command).replace(/^~(?=\/)/, homedir())], { stdio: ['pipe', 'pipe', 'ignore'], timeout: 3500 })
+  const p = spawn('sh', ['-c', String(rivi.command).replace(/^~(?=\/)/, homedir())], { stdio: ['pipe', 'pipe', 'ignore'], detached: true })
   let ulos = ''
+  const loppu = () => { clearTimeout(raja); valmis(ulos.replace(/\n+$/, '')) }
+  const raja = setTimeout(() => { try { process.kill(-p.pid, 'SIGKILL') } catch { /* päättyi juuri */ } p.stdout.destroy(); loppu() }, OMA_ENINTAAN_MS)
   p.stdout.setEncoding('utf8').on('data', d => { ulos += d })
-  p.on('error', () => valmis('')).on('close', () => valmis(ulos.replace(/\n+$/, '')))
+  p.on('error', loppu).on('close', loppu)
   p.stdin.on('error', () => {}).end(syote)
 })
 

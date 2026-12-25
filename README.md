@@ -29,7 +29,7 @@ bash installer.sh
 - vähintään toinen näistä, ja siihen kirjautuminen:
   - [Claude Code](https://code.claude.com/docs) (agenttilista vaatii version 2.1.287 tai uudemman)
   - [Antigravity CLI](https://antigravity.google) eli komento `agy` (testattu versiolla 1.6.4)
-- git, tmux, curl ja Node.js 18 tai uudempi
+- git, tmux, curl ja Node.js 18 tai uudempi sekä `flock` ja `setsid` (paketti util-linux, yleensä valmiina)
 - muistia noin 700 Mt jokaista yhtä aikaa käynnissä olevaa istuntoa kohti
 
 ### Mitä asennin tekee
@@ -78,12 +78,13 @@ Johtajan istunnossa syöttörivin yläpuolella on rivi, josta näet tiimin tilan
 aliagentit:
 
 ```
-Tiimi lisays-2 odottaa sinua · 2 töissä · 1 odottaa · 1 aliagentti  [ Piilota ]
-! lisays-2           odottaa sinua: lupapyyntö  2 min   muokkasi tiedostoa kauppa.ts
-● katselmus          töissä         nyt     Vertaa kahta korjausta
-● bugijahti          töissä         1 min   käynnisti aliagentin: Verkkopelin metsästys
-  └ ● Verkkopelin metsästys  töissä nyt · ajaa testiä
-○ dokumentoija       odottaa        8 min   Dokumentit ovat ajan tasalla
+Tiimi lisays-2 odottaa sinua · 1 päätös sinulle · 2 töissä · 1 odottaa · 1 aliagentti  [ Piilota ]
+? Vastaa komennolla /tiimi päätökset: Pitäisikö ostoskorin tyhjentyä uloskirjautuessa?
+! lisays-2      odottaa sinua: lupapyyntö  2 min   muokkasi tiedostoa kauppa.ts
+● katselmus     töissä                     nyt     Vertaa kahta korjausta
+● bugijahti     töissä                     1 min   käynnisti aliagentin: Verkkopelin metsästys
+  └ ● Verkkopelin metsästys töissä nyt · ajaa testiä
+○ dokumentoija  odottaa                    8 min   Dokumentit ovat ajan tasalla
 ```
 
 | Näppäin | Mitä tapahtuu |
@@ -129,7 +130,13 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
 ```bash
 tiimi paivita            # hakee ja asentaa uusimman version
 tiimi paivita --poista   # poistaa komennon ja roolit
+tiimi --versio           # näyttää asennetun version
 ```
+
+Kun uudempi versio on julkaistu, `tiimi --versio`, `tiimi tila` ja tiimin käynnistys kertovat siitä. Mitään ei päivitetä
+kysymättä. Tieto haetaan GitHubista enintään kerran vuorokaudessa taustalla, joten se näkyy vasta seuraavalla komennolla.
+Haku on pelkkä tiedoston lataus: se ei kerro asennettua versiotasi, projektejasi eikä muuta sinusta, mutta GitHub näkee
+IP-osoitteesi niin kuin missä tahansa latauksessa. Tarkistuksen saa pois asetuksella `export TIIMI_PAIVITYSTARKISTUS=0`.
 
 ## Kehitys
 
@@ -144,6 +151,10 @@ GitHub Actions ajaa samat testit jokaisesta pushista päähaaraan ja jokaisesta 
 
 Kansio `claude/` vastaa kansiota `~/.claude`, `gemini/` kansiota `~/.gemini` ja `yhteinen/` kansiota `~/.local/share/tiimi`.
 Kloonatusta reposta ajettu `./installer.sh` asentaa kloonin omat tiedostot.
+
+Version numero on tiedostossa `yhteinen/VERSIO`. Käyttäjät saavat tiedon päivityksestä vain, kun numero kasvaa, joten nosta sitä
+pushissa, jossa käyttäjälle muuttuu jotain: viimeinen luku korjauksesta, keskimmäinen uudesta ominaisuudesta ja ensimmäinen, jos
+käyttäjän pitää tehdä päivityksen takia jotain itse.
 
 Gemini-roolit tuotetaan Claude-rooleista. Muokkaa kansiota `claude/` ja aja sitten `node tyokalut/gemini-roolit.mjs`.
 

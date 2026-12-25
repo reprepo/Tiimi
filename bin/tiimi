@@ -70,6 +70,7 @@ Muut:
                                 koskemattomat työpuut; --poista poistaa ne ja niiden haarat
   tiimi polku                   tiimin tilakansion polku
   tiimi paivita                 hae ja asenna uusin versio (muokkaamasi tiedostot varmuuskopioidaan)
+  tiimi --versio                asennettu versio, ja tieto uudemmasta, jos sellainen on julkaistu
   tiimi --apua                  tämä ohje
 
 Aja repon hakemistossa (pääkopiossa tai missä tahansa sen työpuussa).
@@ -89,14 +90,43 @@ paivita() {
   rm -f "$tmp"; return "$tulos"
 }
 
+OSAT="${TIIMI_OSAT:-$HOME/.local/share/tiimi}" # lokien lukijat, tilarivi, näkymä ja version numero
+VERSIO_OSOITE="${TIIMI_VERSIO_OSOITE:-https://raw.githubusercontent.com/reprepo/Tiimi/main/yhteinen/VERSIO}"
+
+# Vain numerot ja pisteet kelpaavat: verkon kirjautumissivu tai virheilmoitus ei saa päätyä käyttäjän terminaaliin.
+versionumero() { local v; v="$(head -n1 "$1" 2>/dev/null | head -c 40)" || true; if [[ "$v" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then echo "$v"; fi; }
+
+# Kertoo uudemmasta versiosta edellisen tarkistuksen perusteella ja tarkistaa enintään kerran vuorokaudessa taustalla,
+# joten komento ei odota verkkoa. Pyyntö on pelkkä tiedoston haku: siinä ei kerrota asennettua versiota eikä mitään käyttäjästä.
+# Kehitysversio (TIIMI_OSAT) ei tarkista.
+paivitystieto() {
+  [ "${TIIMI_PAIVITYSTARKISTUS:-1}" != 0 ] && [ -z "${TIIMI_OSAT:-}" ] || return 0
+  local tieto="$OSAT/uusin-versio" asennettu uusin
+  asennettu="$(versionumero "$OSAT/VERSIO")"; [ -n "$asennettu" ] || return 0
+  uusin="$(versionumero "$tieto")"
+  if [ -n "$uusin" ] && [ "$uusin" != "$asennettu" ] && [ "$(printf '%s\n' "$asennettu" "$uusin" | sort -V | tail -n1)" = "$uusin" ]; then
+    echo "Uudempi versio $uusin on julkaistu (asennettu $asennettu). Päivitä: tiimi paivita" >&2
+  fi
+  [ -z "$(find "$tieto" -mmin -1440 2>/dev/null)" ] || return 0
+  touch "$tieto" 2>/dev/null || return 0 # aika merkitään ennen yritystä: epäonnistunutkin on vuorokauden ainoa
+  # -q: käyttäjän ~/.curlrc voisi lisätä pyyntöön tunnisteita.
+  setsid bash -c 'v="$(curl -q -fsS --max-time 10 -A tiimi "$1" | head -c 40 | grep -xE "[0-9]+(\.[0-9]+)+")"; [ -z "$v" ] || printf "%s\n" "$v" > "$2"' - "$VERSIO_OSOITE" "$tieto" </dev/null >/dev/null 2>&1 &
+}
+
+versio() {
+  local v; v="$(versionumero "$OSAT/VERSIO")"
+  echo "tiimi ${v:-(versio tuntematon)}"
+  paivitystieto
+}
+
 case "${1:-}" in
   --apua|-h|--help) kaytto; exit 0 ;;
+  --versio|--version) versio; exit 0 ;;
   paivita) shift; paivita "$@"; exit ;; # toimii myös git-repon ulkopuolella
 esac
 
 CLAUDE="${TIIMI_CLAUDE:-claude}"
 AGY="${TIIMI_AGY:-agy}"
-OSAT="${TIIMI_OSAT:-$HOME/.local/share/tiimi}" # lokien lukijat, tilarivi ja näkymä
 VUORO_VANHENEE_MIN="${TIIMI_VUORO_VANHENEE_MIN:-180}"
 
 # --- Repo ja tilakansio -------------------------------------------------------------------------
@@ -190,6 +220,11 @@ sulje_katselut() {
 
 agentit() { node "$OSAT/agentit.mjs" tila "$tilakansio" "$repo" "$istunto" "$@"; }
 
+kirjaa_johtaja() { # ajetaan lukittuna: istunnot avautuvat yhtä aikaa, eikä kukaan saa kirjoittaa toisen yli
+  { grep -Fxv -- "$1" "$2" 2>/dev/null | tail -n 9 || true; echo "$1"; } > "$2.uusi"
+  mv "$2.uusi" "$2"
+}
+
 # johtaja [--gemini] [<tunniste>] | --onko <tunniste>: johtajat ovat tiedostossa johtajat, uusin viimeisenä.
 johtaja() {
   local johtajat="$tilakansio/johtajat" gemini=0
@@ -198,8 +233,7 @@ johtaja() {
   local tunniste="${1:-}"
   if [ -z "$tunniste" ]; then if [ "$gemini" = 1 ]; then tunniste="${ANTIGRAVITY_CONVERSATION_ID:-}"; else tunniste="${CLAUDE_CODE_SESSION_ID:-}"; fi; fi
   case "$tunniste" in ''|*[!A-Za-z0-9-]*) virhe "johtaja: istunnon tunniste puuttuu (aja agentin istunnossa)" ;; esac
-  { grep -Fxv -- "$tunniste" "$johtajat" 2>/dev/null | tail -n 9 || true; echo "$tunniste"; } > "$johtajat.uusi"
-  mv "$johtajat.uusi" "$johtajat"
+  lukittuna johtajat kirjaa_johtaja "$tunniste" "$johtajat"
   if [ "$gemini" = 1 ]; then
     # Tilarivi ajetaan joka istunnossa: johtajan se tunnistaa tästä tiedostosta.
     mkdir -p "$OSAT/johtajat"; find "$OSAT/johtajat" -name '*.json' -mtime +30 -delete
@@ -270,7 +304,10 @@ toimita() ( # oma alikuori: lukko vapautuu aina
 )
 
 # lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
-lukittuna() { ( flock 9; "${@:2}" ) 9>"$tilakansio/$1.flock"; }
+lukittuna() {
+  command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
+  ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
+}
 
 # --- Merge-vuoro --------------------------------------------------------------------------------
 
@@ -871,7 +908,7 @@ case "${1:-}" in
   lue) shift; node "$OSAT/agentit.mjs" lue "$@" ;; # agenttilistan lukunäkymälle
   avaa) shift; avaa "$@" ;;
   johtaja) shift; johtaja "$@" ;;
-  jatka) shift; jatka "$@" ;;
+  jatka) shift; paivitystieto; jatka "$@" ;;
   liity)
     tarvitsee_tmuxin
     on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
@@ -887,7 +924,8 @@ case "${1:-}" in
     selain_tila
     ajo_tila
     if [ -s "$paatokset" ]; then echo "Päätösjonossa $(maara "$(wc -l < "$paatokset")" kysymys kysymystä): tiimi paatos lista"; else echo "Päätösjono on tyhjä."; fi
-    muisti ;;
+    muisti
+    paivitystieto ;;
   lopeta)
     shift
     on_kaynnissa || { echo "Tiimi ei ole käynnissä ($istunto)."; exit 0; }
@@ -900,5 +938,5 @@ case "${1:-}" in
     # Katseluistunnot pitäisivät ikkunat hengissä, joten ne suljetaan ensin.
     sulje_katselut
     tmux kill-session -t "=$istunto"; echo "Suljettu." ;;
-  *) kaynnista "$@" ;;
+  *) paivitystieto; kaynnista "$@" ;;
 esac

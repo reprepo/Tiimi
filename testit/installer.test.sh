@@ -11,7 +11,7 @@ tar czf "$T/paketti.tar.gz" -C "$T/paketti" Tiimi-main
 # koti <nimi>: tyhjä koti ja claude-jäljitelmä, joka kirjaa kutsut. Koneen omat claude ja agy eivät näy polussa.
 koti() {
   local k="$T/$1" o; mkdir -p "$k/.local/bin" "$k/ohjelmat"
-  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rm rmdir dirname basename uname id date wc tr chmod setsid seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
+  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rm rmdir dirname basename uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
   printf '#!/bin/bash\n[ "$1" = --version ] && { echo "2.1.358 (Claude Code)"; exit; }\necho "$*" >> "%s/claude.loki"\n' "$k" > "$k/.local/bin/claude"; chmod +x "$k/.local/bin/claude"
   echo "$k"
 }
@@ -23,6 +23,7 @@ testi_uusi() {
   local k u; k="$(koti uusi)"; u="$(aja "$k")"
   ok "uusi: tiedostot, suoritusoikeus ja lisäosa" '[ -x $k/.local/bin/tiimi ] && [ -x $k/.claude/skills/muistivahti/vahti.sh ] && [ -f $k/.local/share/tiimi/agentit.mjs ] && [ ! -e $k/.gemini ] && grep -q "plugin install tiimi-agentit@tiimi" $k/claude.loki' || { echo "$u"; return 1; }
   ok "uusi: komento toimii" 'HOME=$k $k/.local/bin/tiimi --apua | grep -q "tiimi paivita"' || return 1
+  ok "uusi: asennettu versio" '[ "$(HOME=$k TIIMI_PAIVITYSTARKISTUS=0 $k/.local/bin/tiimi --versio)" = "tiimi $(cat $REPO/yhteinen/VERSIO)" ] && grep -q "Valmis, versio $(cat $REPO/yhteinen/VERSIO)\." <<<"$u"' || return 1
   u="$(aja "$k")"; ok "toinen ajo ei muuta mitään" 'grep -q "ajan tasalla" <<<"$u" && [ ! -e $k/.local/share/tiimi/varmuuskopiot ]'
 }
 testi_muokattu() {
@@ -47,6 +48,7 @@ testi_puuttuvat() {
   printf '#!/bin/bash\nexec "$@"\n' > "$k/ohjelmat/sudo"; chmod +x "$k/ohjelmat/"{apt-get,sudo}
   u="$(aja "$k")"; ok "puuttuva ohjelma: ilman lupaa vain komento" 'grep -q "install -y tmux" <<<"$u" && [ ! -e $k/apt.loki ] && [ ! -e $k/.local/bin/tiimi ]' || { echo "$u"; return 1; }
   u="$(aja "$k" --kylla)"; ok "puuttuva ohjelma: luvan kanssa asennetaan" 'grep -qx "install -y tmux" $k/apt.loki && [ -x $k/.local/bin/tiimi ]' || { echo "$u"; return 1; }
+  rm "$k/ohjelmat/flock"; u="$(aja "$k")"; ok "puuttuva flock: ehdotetaan pakettia util-linux" 'grep -q "install -y util-linux" <<<"$u"' || { echo "$u"; return 1; }
 }
 testi_gemini() {
   local k u a; k="$(koti gemini)"; a="$k/.gemini/antigravity-cli/settings.json"
@@ -59,6 +61,7 @@ testi_gemini() {
   aja "$k" >/dev/null; ok "toinen ajo ei hukkaa alkuperäistä tilariviä" 'grep -q "echo oma" $k/.local/share/tiimi/alkuperainen-tilarivi.json' || return 1
   mv "$k/claude" "$k/.local/bin/claude"; aja "$k" >/dev/null
   ok "molemmat löytyvät: asennetaan molempiin kysymättä" '[ -f $k/.claude/skills/tiimi/SKILL.md ] && [ -f $k/.gemini/config/skills/tiimi/SKILL.md ]' || return 1
+  echo 9.9.9 > "$k/.local/share/tiimi/uusin-versio" # päivitystarkistuksen tieto lähtee mukana
   aja "$k" --poista --kylla >/dev/null
   ok "poisto palauttaa alkuperäisen tilarivin" 'grep -q "echo oma" $a && ! grep -q tilarivi.mjs $a && [ ! -e $k/.gemini/config/skills/tiimi ] && [ ! -e $k/.local/share/tiimi ]' || { cat "$a"; find "$k/.local/share"; return 1; }
 }

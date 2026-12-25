@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process'
 import readline from 'node:readline'
 import { lue, tila } from './agentit.mjs'
-import { ika, jarjesta, kello, lyhenna, MERKKI, NIMI, osatRiville, sarakkeet, tapahtumat, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
+import { ika, jarjesta, kello, lyhenna, lyhennaOsat, MERKKI, NIMI, sarakkeet, sarakkeita, tapahtumat, tayta, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
 import { kappale, markdown } from './markdown.mjs'
 
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
@@ -14,8 +14,8 @@ const n = { valittu: '', avoinna: null, valilehti: 'raportit', raportti: 0, vier
 let t = tila(tilakansio, repo, istunto), sisalto = null, ajastin
 const nahty = new Set(tapahtumat(t).map(x => x.avain))
 
-// Automaattinen rivitys (?7) on pois: merkki, joka on odotettua leveämpi (esim. ✅), ei saa siirtää muita rivejä.
 const kirjoita = s => process.stdout.write(s)
+// Rivitys pois (?7l): leveä merkki rivin lopussa vierittäisi muuten koko näkymää.
 const avaaNaytto = () => { kirjoita('\x1b[?1049h\x1b[?25l\x1b[?7l'); process.stdin.setRawMode(true); process.stdin.resume() }
 const suljeNaytto = () => { process.stdin.setRawMode(false); process.stdin.pause(); kirjoita('\x1b[?7h\x1b[?25h\x1b[?1049l') }
 
@@ -25,15 +25,15 @@ const rivit = () => jarjesta(t.agentit).flatMap(a => [{ avain: a.nimi, sid: a.si
 function listanRivi(r, leveys, s) {
   const a = r.a, alku = r.syvyys
     ? `${'  '.repeat(r.syvyys)}└ ${MERKKI[a.tila]} ${lyhenna(r.otsikko, Math.max(20, Math.floor(leveys * 0.45)))}  ${NIMI[a.tila]} ${ika(t.aika, a.toimintaAika)}`
-    : `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${lyhenna(tilanNimi(a), s.tila).padEnd(s.tila)}  ${ika(t.aika, a.toimintaAika).padEnd(6)}`
-  const loppu = lyhenna(`${r.syvyys ? ' · ' : '  '}${toiminta(a)}`, Math.max(0, leveys - [...alku].length))
-  if (r.avain === n.valittu) return vari(7, lyhenna(`${alku}${loppu}`, leveys).padEnd(leveys))
+    : `${MERKKI[a.tila]} ${tayta(a.nimi, s.nimi)}  ${tayta(tilanNimi(a), s.tila)}  ${ika(t.aika, a.toimintaAika).padEnd(6)}`
+  const loppu = lyhenna(`${r.syvyys ? ' · ' : '  '}${toiminta(a)}`, Math.max(0, leveys - sarakkeita(alku)))
+  if (r.avain === n.valittu) return vari(7, tayta(`${alku}${loppu}`, leveys))
   return `${vari(tilanVari(a.tila), lyhenna(alku, leveys))}${vari(2, loppu)}`
 }
 
 function piirraLista(leveys, korkeus) {
-  const otsikko = `Tiimi ${repo}  `, kaikki = rivit()
-  const ulos = [`${vari(1, otsikko)}${osatRiville(yhteenveto(t, leveys - otsikko.length), leveys - otsikko.length)}`, '']
+  const otsikko = `Tiimi ${lyhenna(repo, 24)}`, kaikki = rivit()
+  const ulos = [lyhennaOsat([[otsikko, 1], ...yhteenveto(t, leveys - otsikko.length - 2).map(([x, h], i) => [`${i ? ' · ' : '  '}${x}`, h ? 33 : 0])], leveys), '']
   if (!kaikki.length) return [[...ulos, 'Tiimiä ei ole käynnistetty tässä projektissa.', ...kappale('Käynnistä se kirjoittamalla /tiimi Claude Codessa tai Geminissä.', leveys)], 'q lopeta']
   const paatoksia = t.paatokset.length, nayta = korkeus < 16 ? 1 : 3, paatokset = []
   if (paatoksia) {
@@ -64,7 +64,7 @@ function piirraLuku(leveys, korkeus) {
   // Vain ne näppäimet, jotka tässä kohdassa tekevät jotain.
   const nappaimet = ['Esc takaisin', enintaan && '↑↓ vieritä', onRaportit ? 't työvaiheet' : 'r raportit',
     onRaportit && n.raportti < raportit.length - 1 && 'v vanhempi', onRaportit && n.raportti > 0 && 'u uudempi', 'a istunto', 'q lopeta']
-  return [[`${vari(1, nimi)}  ${vari(tilanVari(r.a.tila), lyhenna(`${MERKKI[r.a.tila]} ${tilanNimi(r.a)}`, leveys - [...nimi].length - 2))}`,
+  return [[`${vari(1, nimi)}  ${vari(tilanVari(r.a.tila), lyhenna(`${MERKKI[r.a.tila]} ${tilanNimi(r.a)}`, leveys - sarakkeita(nimi) - 2))}`,
     vari(2, lyhenna(tieto, leveys - kohta.length) + kohta), '', ...teksti.slice(n.vieritys, n.vieritys + tilaa)], nappaimet.filter(Boolean).join(' · ')]
 }
 
@@ -74,7 +74,8 @@ function piirra() {
   ulos = ulos.slice(0, korkeus - 2)
   while (ulos.length < korkeus - 2) ulos.push('')
   ulos.push(vari(33, lyhenna(n.ilmoitus, leveys)), vari(2, lyhenna(alarivi, leveys)))
-  kirjoita(`\x1b[H${ulos.map(r => `\x1b[2K${r}`).join('\r\n')}\x1b[J`)
+  // Tyhjennys ennen tekstiä: täyden rivin jälkeen se pyyhkisi viimeisen merkin.
+  kirjoita(`\x1b[H${ulos.map(r => `\x1b[K${r}`).join('\r\n')}`)
 }
 
 function paivita() {

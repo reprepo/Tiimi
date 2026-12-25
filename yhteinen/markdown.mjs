@@ -1,5 +1,5 @@
 // Raporttien Markdown terminaaliin: otsikot, lihavointi, koodi, luettelot ja taulukot rivitettyinä annettuun leveyteen.
-import { vari } from './esitys.mjs'
+import { merkinLeveys, sarakkeita, vari } from './esitys.mjs'
 
 const LIHAVA = 1, KOODI = 36
 
@@ -28,21 +28,26 @@ function varita(merkit) {
 function rivita(merkit, leveys, sisennys = 0) {
   const ulos = []
   let jaljella = merkit, tilaa = leveys
-  while (jaljella.length > tilaa) {
-    let raja = tilaa; while (raja > tilaa / 2 && jaljella[raja][0] !== ' ') raja--
-    if (raja <= tilaa / 2) raja = tilaa
-    ulos.push(jaljella.slice(0, raja)); jaljella = jaljella.slice(jaljella[raja]?.[0] === ' ' ? raja + 1 : raja); tilaa = leveys - sisennys
+  for (;;) {
+    let raja = 0, n = 0
+    while (raja < jaljella.length && (n += merkinLeveys(jaljella[raja][0])) <= tilaa) raja++
+    if (raja === jaljella.length) break
+    let vali = raja; while (vali > raja / 2 && jaljella[vali][0] !== ' ') vali--
+    if (vali > raja / 2) raja = vali
+    raja = Math.max(1, raja)
+    ulos.push(jaljella.slice(0, raja)); jaljella = jaljella.slice(jaljella[raja]?.[0] === ' ' ? raja + 1 : raja); tilaa = Math.max(1, leveys - sisennys)
   }
   return [...ulos, jaljella].map((r, i) => (i ? ' '.repeat(sisennys) : '') + varita(r))
 }
 export const kappale = (teksti, leveys, sisennys = 0) => rivita([...teksti.replace(/\t/g, '  ')].map(m => [m, 0]), leveys, Math.min(sisennys, leveys >> 1))
 
+const leveysOn = merkit => sarakkeita(merkit.map(([m]) => m).join(''))
 const solut = r => r.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(s => tyylita(s.trim().replace(/\\\|/g, '|')))
-const onErotin = r => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(r) && r.includes('|')
+const onErotin = r => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(r) && r.includes('|')
 
 function taulukko(rivit, leveys) {
   const data = rivit.filter(r => !onErotin(r)).map(solut), n = Math.max(...data.map(r => r.length))
-  const levein = Array.from({ length: n }, (_, i) => Math.max(1, ...data.map(r => r[i]?.length ?? 0)))
+  const levein = Array.from({ length: n }, (_, i) => Math.max(1, ...data.map(r => leveysOn(r[i] ?? []))))
   // Liian leveä taulukko: levein sarake kapenee, kunnes rivi mahtuu.
   const tilaa = leveys - 3 * (n - 1)
   if (tilaa < 6 * n) return data.flatMap(r => rivita(r.flatMap((s, i) => i ? [...' · '].map(m => [m, 0]).concat(s) : s), leveys, 2))
@@ -54,7 +59,7 @@ function taulukko(rivit, leveys) {
     return nro ? ulos : [...ulos, levein.map(l => '─'.repeat(l)).join('─┼─')]
   })
 }
-const rivitaPituudet = (merkit, leveys) => rivita(merkit.map(([m]) => [m, 0]), leveys).map(r => [...r].length)
+const rivitaPituudet = (merkit, leveys) => rivita(merkit.map(([m]) => [m, 0]), leveys).map(sarakkeita)
 
 export function markdown(teksti, leveys) {
   const rivit = teksti.replace(/\t/g, '  ').split('\n'), ulos = []

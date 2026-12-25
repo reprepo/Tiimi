@@ -12,9 +12,18 @@ export const VARI: Partial<Record<AgentinTila, 'success' | 'warning' | 'error'>>
   toissa: 'success', tarvitsee: 'warning', kaatunut: 'error', keskeytynyt: 'error',
 }
 
+// Leveys terminaalin sarakkeina kuten tiedostossa yhteinen/esitys.mjs: emoji ja itämaiset merkit vievät kaksi.
+const LEVEA = /\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\u{20000}-\u{3fffd}]/u
+const merkinLeveys = (m: string) => (m < '\u0300' ? 1 : /^[\p{Mn}\p{Me}\u200d]/u.test(m) && m !== '\ufe0f' ? 0 : LEVEA.test(m) ? 2 : 1)
+export const sarakkeita = (teksti: string) => [...teksti].reduce((n, m) => n + merkinLeveys(m), 0)
 export const lyhenna = (teksti: string, leveys: number) => {
-  const merkit = [...teksti]
-  return merkit.length <= leveys ? teksti : `${merkit.slice(0, Math.max(0, leveys - 1)).join('')}…`
+  if (sarakkeita(teksti) <= leveys) return teksti
+  let ulos = '', tilaa = leveys - 1
+  for (const m of teksti) {
+    if ((tilaa -= merkinLeveys(m)) < 0) break
+    ulos += m
+  }
+  return leveys > 0 ? `${ulos}…` : ''
 }
 
 export const ika = (nyt: number, aika: number) => {
@@ -40,8 +49,8 @@ export const tilanNimi = (a: Agentti) => (a.syy ? `${NIMI[a.tila]}: ${a.syy}` : 
 export const toiminta = (a: Agentti) => (a.tila === 'kaatunut' ? `palauta: /tiimi jatka${a.toiminta ? ` · ${a.toiminta}` : ''}` : a.toiminta)
 /** Istuntorivien sarakkeet: pisimmän tekstin mukaan, jotta rivit ovat linjassa ja toiminnalle jää tilaa. */
 export const sarakkeet = (agentit: readonly Agentti[]) => ({
-  nimi: Math.min(24, Math.max(8, ...agentit.map(a => [...a.nimi].length))),
-  tila: Math.min(26, Math.max(8, ...agentit.map(a => [...tilanNimi(a)].length))),
+  nimi: Math.min(24, Math.max(8, ...agentit.map(a => sarakkeita(a.nimi)))),
+  tila: Math.min(26, Math.max(8, ...agentit.map(a => sarakkeita(tilanNimi(a))))),
 })
 
 type Osa = { teksti: string; huomio: boolean }
