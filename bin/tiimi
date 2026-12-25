@@ -398,6 +398,9 @@ avaa() {
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
   local ruutu ikkuna; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  if [ -z "$ruutu" ] && ! ikkuna_on "$nimi" && taustatyot | awk -v n="$nimi" '$1 == n { on = 1 } END { exit !on }'; then
+    virhe "$nimi työskentelee taustalla ilman ruutua. Palauta se: tiimi jatka"
+  fi
   [ -n "$ruutu" ] || ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
   [ -z "$ruutu" ] || tiimin_ruutu "$ruutu" || virhe "$nimi on siirretty toiseen tmux-istuntoon: $(tmux display-message -p -t "$ruutu" '#{session_name}')"
   if [ "$valilehti" = 1 ]; then avaa_valilehteen "$nimi"; return; fi

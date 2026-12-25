@@ -24,6 +24,7 @@ test('lopeta pysäyttää myös taustalle siirtyneen agentin, ja jatka avaa sen 
   assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä[^]*lisays-1 on käynnissä[^]*lisays-2 on käynnissä/)
   assert.doesNotMatch(y.ok('lopeta', 'lisays-2', '--kylla'), /Huom/); await odota(() => !elossa('uusi-2'), 'lisays-2 pysähtyy'); assert.deepEqual([elossa('uusi-1'), elossa('uusi-k')], [true, true])
   y.tmux('kill-pane', '-t', `=${y.istunto}:=katselmus`); assert.equal(y.agentit().katselmus, 'toissa', 'agentti työskentelee ilman ruutua')
+  assert.match(y.aja('avaa', 'katselmus').virhe, /katselmus työskentelee taustalla ilman ruutua\. Palauta se: tiimi jatka/)
   const kutsuja = y.kutsut().length; assert.match(y.ok('--ei-liity', '--katselmus', 'uusi tehtävä'), /katselmus työskentelee taustalla/); assert.equal(y.kutsut().length, kutsuja)
   const ulos = y.ok('lopeta', '--kylla'); assert.match(ulos, /lisays-1 \(taustalla\)/); assert.doesNotMatch(ulos, /Huom/); await odota(() => !elossa('uusi-1') && !elossa('uusi-k'), 'muut pysähtyvät')
   const ennen = y.kutsut().length; y.ok('jatka', '--ei-liity'); await odota(() => y.kutsut().length === ennen + 2, 'palautus')
