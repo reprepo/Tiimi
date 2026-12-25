@@ -739,6 +739,12 @@ test('lopeta sulkee agentin, jonka ikkunan käyttäjä on liittänyt omaan tmux-
   y.ok('lopeta', '--kylla'); assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}')), ['oma|'])
 })
 
+test('lopeta sulkee siirretynkin agentin, kun se ajetaan tiimin omasta tmux-ikkunasta', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-session', '-d', '-s', 'muu', `'${SLEEP}' 60`); y.tmux('join-pane', '-d', '-s', `=${y.istunto}:=lisays-1`, '-t', '=muu:')
+  y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', '-c', y.repo, `'${KOMENTO}' lopeta --kylla`)
+  await odota(() => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}')).join() === 'muu|', 'siirretty agentti sulkeutuu')
+})
+
 test('uusi tiimi käynnistyy, vaikka tmux-istunnossa on enää käyttäjän oma ruutu, eikä se kuulu ajoon', async t => {
   const y = ymparisto(t); y.ok('ajo', 'u', '--', 'sh', '-c', `'${join(y.juuri, 'bin/tmux')}' new-session -d -s oma "'${SLEEP}' 60"`) // palvelin syntyy ajon sisällä
   await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'); const ymparistossa = () => readFileSync(`/proc/${y.tmux('list-panes', '-t', `=${y.istunto}:=lisays-1`, '-F', '#{pane_pid}').split('\n')[0]}/environ`, 'utf8')
@@ -789,10 +795,10 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
 
 test('käyttäjän tmux-istunto, jolla on tiimin nimi, ei ole tiimi eikä sulkeudu', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.ok('lopeta', '--kylla')
-  y.tmux('new-session', '-d', '-s', y.istunto, '-n', 'lisays-1', `'${SLEEP}' 60`); const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{@tiimi}|#{pane_pid}')), oma = ruudut(); assert.equal(oma.length, 1)
+  y.tmux('new-session', '-d', '-c', y.repo, '-s', y.istunto, '-n', 'lisays-1', `'${SLEEP}' 60`); const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{@tiimi}|#{pane_pid}')), oma = ruudut(); assert.equal(oma.length, 1)
   assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/); assert.deepEqual(ruudut(), oma)
   assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 2 istuntoa/); await y.kaikkiElossa(); assert.ok(ruudut().includes(oma[0])); assert.equal(ruudut().length, 3)
-  y.ok('lopeta', '--kylla'); y.tmux('new-session', '-d', '-s', y.istunto, '-n', 'oma', `'${SLEEP}' 60`)
+  y.ok('lopeta', '--kylla'); y.tmux('new-session', '-d', '-c', y.repo, '-s', y.istunto, '-n', 'oma', `'${SLEEP}' 60`)
   assert.match(await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'), /Käynnistetty 1 istunto/); assert.equal(ruudut().length, 2)
 })
 
@@ -874,6 +880,11 @@ test('toiseen tmux-istuntoon siirretty agentti ei käynnisty toiseen kertaan ja 
   y.tmux('new-session', '-d', '-s', 'muu', `'${SLEEP}' 60`); y.tmux('join-pane', '-d', '-s', `=${y.istunto}:=lisays-1`, '-t', '=muu:')
   assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.equal(y.kutsut().length, kutsuja)
   assert.match(y.aja('avaa', 'lisays-1').virhe, /lisays-1 on siirretty toiseen tmux-istuntoon: muu/)
+  assert.match(y.ok('tila'), /^lisays-1 \(toisessa tmux-istunnossa\)$/m)
+  // tiimi katso näyttää avaamisen syyn: komennon oma tuloste jää näkymän alle.
+  y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `'${KOMENTO}' katso`); const kuva = () => y.tmux('capture-pane', '-p', '-t', '=oma:')
+  await odota(() => kuva().includes('q lopeta'), 'näkymä'); y.tmux('send-keys', '-t', '=oma:', 'Down', 'Down', 'Down', 'a')
+  await odota(() => /^lisays-1 on siirretty toiseen tmux-istuntoon: muu$/m.test(kuva()), 'syy'); y.tmux('kill-session', '-t', '=oma')
   // Tiimin oma istunto on poissa: uusi tiimi ei aloita elossa olevan agentin rinnalla.
   y.tmux('kill-session', '-t', `=${y.istunto}`); const r = y.aja('--ei-liity'); assert.equal(r.koodi, 1); assert.match(r.virhe, /toisessa tmux-istunnossa: lisays-1/); assert.deepEqual(y.kokoonpano(), alussa)
   assert.match(y.ok('jatka', '--ei-liity'), /katselmus jatkaa[^]*lisays-1 on käynnissä/); await y.kaikkiElossa()
