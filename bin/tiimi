@@ -170,12 +170,19 @@ git rev-parse --git-dir >/dev/null 2>&1 || virhe "tämä hakemisto ei ole git-re
 # Pääkopio on git worktree listin ensimmäinen rivi, vaikka komento ajettaisiin työpuussa.
 juuri="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 yhteinen="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
-# Alimoduulin rivillä on sen git-hakemisto. Oikea kansio on asetuksissa.
-if tyokansio="$(git config --file "$yhteinen/config" core.worktree)"; then juuri="$(cd "$yhteinen" && cd "$tyokansio" && pwd || true)"; fi
-[ -d "$juuri" ] || virhe "pääkopiota ei löytynyt"
-repo="$(basename "$juuri")"
 tilakansio="$yhteinen/tiimi"
 mkdir -p "$tilakansio"
+# Alimoduulin rivillä on sen git-hakemisto. Oikea kansio on asetuksissa.
+tyokansio="$(git config --file "$yhteinen/config" core.worktree || git config --file "$yhteinen/config.worktree" core.worktree 2>/dev/null || true)"
+if [ -n "$tyokansio" ]; then juuri="$(cd "$yhteinen" && cd "$tyokansio" && pwd || true)"
+elif [ ! -e "$juuri/.git" ]; then
+  # Git-hakemisto on erillään (git init --separate-git-dir). Pääkopion tietää vain siinä ajettu komento, joten se kirjataan muistiin.
+  if [ "$(cd "$(git rev-parse --git-dir)" && pwd)" = "$yhteinen" ] && tyokansio="$(git rev-parse --show-toplevel 2>/dev/null)"; then
+    juuri="$tyokansio"; printf '%s\n' "$juuri" > "$tilakansio/juuri"
+  elif [ -s "$tilakansio/juuri" ]; then juuri="$(cat "$tilakansio/juuri")"; fi
+fi
+[ -d "$juuri" ] || virhe "pääkopiota ei löytynyt"
+repo="$(basename "$juuri")"
 
 # tmux ei salli istunnon nimessä pisteitä eikä kaksoispisteitä, ja # aloittaa muotoilun. Toisessa kansiossa voi olla käynnissä
 # samannimisen repon tiimi: silloin nimen perään tulee polusta laskettu tunnus.
@@ -192,7 +199,12 @@ istunnon_nimi() {
   done <<<"$rivit"
   printf '%s' "$nimi"
 }
-istunto="$(istunnon_nimi)"
+# Nimi kirjataan, koska tiimi katso, tiimi seuraa ja johtajan tilarivi ovat auki, vaikka nimi vaihtuisi.
+valitse_istunto() {
+  istunto="$(istunnon_nimi)"
+  [ "$(cat "$tilakansio/istunto" 2>/dev/null)" = "$istunto" ] || printf '%s\n' "$istunto" > "$tilakansio/istunto"
+}
+valitse_istunto
 
 kokoonpano="$tilakansio/kokoonpano.tsv"
 paatokset="$tilakansio/paatokset.tsv"
@@ -243,18 +255,19 @@ lyhyena() {
 }
 
 # avaa_ikkuna <nimi> <komentorivi>: ensimmäinen ikkuna luo tmux-istunnon, muut liittyvät siihen.
+# Komento ajetaan aina bashilla: käyttäjän oma komentotulkki ei välttämättä ymmärrä sen lainauksia.
 # Samannimisen repon tiimi voi käynnistyä samalla hetkellä ja saada nimen ensin: silloin nimi valitaan uudestaan.
 avaa_ikkuna() {
   local yritys ilmoitus="" komento; komento="$(lyhyena "$1" "$2")"
   for yritys in 1 2 3; do
     if on_kaynnissa && [ "$(istunnon_nimi)" = "$istunto" ]; then
-      tmux new-window -d -t "=$istunto:" -n "$1" -c "$TYOKANSIO" "$komento" 8>&-
+      tmux new-window -d -t "=$istunto:" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 8>&-
       sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
       return 0
     fi
-    istunto="$(istunnon_nimi)"
+    valitse_istunto
     # 8>&-: palvelin jäisi pitämään käynnistysvuoroa
-    if ilmoitus="$(tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" "$komento" 2>&1 8>&-)"; then return 0; fi
+    if ilmoitus="$(tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)"; then return 0; fi
   done
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
@@ -285,7 +298,7 @@ avaa() {
 # sulje_katselut [<katsojia>] [<ikkuna>]: kaikki katseluistunnot, tai vain ne, joilla on näin monta katsojaa tai jotka näyttävät ikkunaa.
 sulje_katselut() {
   local nimi katsojia # nimessä voi olla välilyöntejä, joten se on rivin viimeisenä
-  { tmux list-sessions -F '#{session_attached} #{session_name}' 2>/dev/null || true; } | while read -r katsojia nimi; do
+  { tmux -u list-sessions -F '#{session_attached} #{session_name}' 2>/dev/null || true; } | while read -r katsojia nimi; do
     case "$nimi" in "$istunto-katselu-"*) ;; *) continue ;; esac
     if [ -n "${2:-}" ] && [ "$(tmux display-message -p -t "=$nimi:" '#{window_name}' 2>/dev/null)" != "$2" ]; then continue; fi
     if [ -z "${1:-}" ] || [ "$katsojia" = "$1" ]; then tmux kill-session -t "=$nimi" 2>/dev/null || true; fi
@@ -391,7 +404,7 @@ kaynnistysvuoro() {
   command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
   exec 8>"$tilakansio/kaynnistys.flock"
   flock -n 8 || { echo "Odotetaan, että toinen käynnistys tai sulkeminen valmistuu."; flock 8; }
-  istunto="$(istunnon_nimi)" # odottaessa on voinut käynnistyä samannimisen repon tiimi
+  valitse_istunto # odottaessa on voinut käynnistyä samannimisen repon tiimi
 }
 
 # Merge-vuoro ja selain ovat kansioita, joissa on haltijan nimi (kuka) ja ottoaika (alku). Kesken jäänyt lukko näkyy vanhana.
@@ -534,12 +547,25 @@ kirjanpito_kiinni() {
 kirjanpito_auki() { kirjanpito_minulla=0; rmdir "$ajot/lukko" 2>/dev/null || true; }
 kirjanpito_vapauta() { if [ "$kirjanpito_minulla" = 1 ]; then kirjanpito_auki; fi; }
 
-# viesti_ajolle <signaali> <pid>: ajolla on oma istuntonsa (setsid). Pelkkä prosessiryhmä ei riitä: esimerkiksi timeout tekee omansa.
-tarvitsee_pkillin() { command -v pkill >/dev/null || virhe "pkill puuttuu (paketti procps tai procps-ng)"; } # ilman sitä tauko jäisi hiljaa tekemättä
-viesti_ajolle() { pkill "-$1" -s "$2" 2>/dev/null || true; }
+# viesti_ajolle <pid> <signaali>...: ajolla on oma istuntonsa (setsid). Pelkkä prosessiryhmä ei riitä: esimerkiksi timeout tekee omansa.
+# Myös lapsi, joka on irrottautunut omaan istuntoonsa, kuuluu ajoon: niin tekevät esimerkiksi selaintestien ajurit.
+viesti_ajolle() {
+  local pidit signaali
+  pidit="$(ps -eo pid=,ppid=,sid= | awk -v ajo="$1" '
+    { vanhempi[$1] = $2; istunto[$1] = $3 }
+    END {
+      mukana[ajo]
+      do {
+        uusia = 0
+        for (p in vanhempi) if (!(p in mukana) && ((vanhempi[p] in mukana) || (istunto[p] in mukana))) { mukana[p]; uusia = 1 }
+      } while (uusia)
+      for (p in mukana) print p
+    }')"
+  for signaali in "${@:2}"; do kill "-$signaali" $pidit 2>/dev/null || true; done
+}
 viesti_ajoille() { # viesti_ajoille STOP|CONT
   local f
-  for f in "$ajot"/kaynnissa/*; do [ -f "$f" ] || continue; viesti_ajolle "$1" "$(basename "$f")"; done
+  for f in "$ajot"/kaynnissa/*; do [ -f "$f" ] || continue; viesti_ajolle "$(basename "$f")" "$1"; done
 }
 
 # Poistaa kuolleiden prosessien jäljet. Jos hiljaisuuden pyytäjä on kaatunut, ajot jatkuvat.
@@ -568,7 +594,7 @@ jonon_karki() { jonon_alku 1; }
 ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se on vielä käynnissä
   kirjanpito_vapauta; rm -f "$ajot/jono/$$"
   if [ -n "${ajo_pid:-}" ]; then
-    if elossa "$ajo_pid"; then viesti_ajolle TERM "$ajo_pid"; viesti_ajolle CONT "$ajo_pid"; fi
+    if elossa "$ajo_pid"; then viesti_ajolle "$ajo_pid" TERM CONT; fi
     rm -f "$ajot/kaynnissa/$ajo_pid"
   fi
   return 0
@@ -580,7 +606,7 @@ ajo() {
     luku "$2" "ajo raja"; [ "$2" -ge 1 ] || virhe "rajan pitää olla vähintään 1"
     echo "$2" > "$tilakansio/ajoja"; echo "Ajoja enintään $2 kerrallaan. Koskee myös jonossa olevia ajoja."; return 0
   fi
-  local nimi="$1" tarkeys=5 raja=3500; shift
+  local nimi="$1" tarkeys=5 raja=3500; istunnon_nimella "$nimi" ajo; shift
   while [ $# -gt 0 ]; do
     case "$1" in
       --tarkeys) luku "${2:-}" --tarkeys; tarkeys="$2"; shift 2 ;;
@@ -593,7 +619,6 @@ ajo() {
   local koneessa; koneessa="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)"
   # Ajo, joka ei voi koskaan alkaa, tukkisi jonon.
   [ "${koneessa:-0}" = 0 ] || [ "$raja" -lt "$koneessa" ] || virhe "ajo vaatii muistia $raja Mt, mutta koneessa on yhteensä $koneessa Mt"
-  tarvitsee_pkillin
   ajo_pid=""
   trap ajo_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   kirjanpito_kiinni; ajot_siivoa; kirjanpito_auki # vanhat jäljet pois ennen omaa merkintää
@@ -646,13 +671,12 @@ hiljaa() {
   local nimi="${1:-}"; istunnon_nimella "$nimi" hiljaa; shift
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || virhe "hiljaa vaatii komennon: tiimi hiljaa \"<nimi>\" -- <komento>"
-  tarvitsee_pkillin
   trap hiljaa_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   local saatu=0
   while [ "$saatu" = 0 ]; do
     kirjanpito_kiinni; ajot_siivoa
     if mkdir "$hiljaisuus" 2>/dev/null; then
-      echo "$$" > "$hiljaisuus/pid"; printf '%s\n' "$nimi" > "$hiljaisuus/kuka"; viesti_ajoille STOP; saatu=1
+      echo "$$" > "$hiljaisuus/pid"; printf '%s\n' "$nimi" > "$hiljaisuus/kuka"; viesti_ajoille STOP; viesti_ajoille STOP; saatu=1 # kahdesti: ensimmäisen aikana on voinut syntyä uusi lapsi
     fi
     kirjanpito_auki
     [ "$saatu" = 1 ] || sleep 3
@@ -759,6 +783,7 @@ siivoa() {
 # Paluuarvo 0, jos työpuu on siivottava (ja poistettu, jos poista=1).
 siivoa_yksi() {
   local polku="$1" haara="$2" paa="$3" ika="$4" poista="$5" lahto="$6"
+  [ "$haara" != "${paa#origin/}" ] || return 1
   local karki; karki="$(git -C "$polku" rev-parse HEAD 2>/dev/null)" || return 1
   git merge-base --is-ancestor "$karki" "$paa" 2>/dev/null || return 1           # ei vielä päähaarassa
   [ -z "$(git --no-optional-locks -C "$polku" status --porcelain --untracked-files=normal 2>/dev/null)" ] || return 1 # commitoimattomia muutoksia
@@ -772,9 +797,12 @@ siivoa_yksi() {
   [ "$tunteja" -ge "$ika" ] || return 1
   local kesken; for kesken in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do [ ! -e "$gitdir/$kesken" ] || return 1; done
   if [ -e "$gitdir/locked" ]; then echo "Ohitettu: $polku on lukittu (git worktree unlock)"; return 1; fi
-  if { printf '%s\n' "$lahto"; find /proc/[0-9]*/cwd -maxdepth 0 -printf '%l\n' 2>/dev/null || true; } | awk -v p="$polku/" 'index($0 "/", p) == 1 { on = 1 } END { exit !on }'; then
+  if { printf '%s\n' "$lahto"; find /proc/[0-9]*/cwd -maxdepth 0 -printf '%l\n' 2>/dev/null || true; } | POLKU="$polku/" awk 'index($0 "/", ENVIRON["POLKU"]) == 1 { on = 1 } END { exit !on }'; then
     echo "Ohitettu: $polku on jonkin ohjelman työkansio"; return 1
   fi
+  local muu; while IFS= read -r muu; do
+    case "$muu" in "worktree $polku/"*) if [ -d "${muu#worktree }" ]; then echo "Ohitettu: $polku sisältää toisen työpuun"; return 1; fi ;; esac
+  done < <(git worktree list --porcelain)
   if [ "$poista" = 1 ]; then
     git worktree remove "$polku" || { echo "  ei poistettu: $polku" >&2; return 1; }
     if [ -n "$haara" ]; then git branch -d "$haara" >/dev/null 2>&1 || echo "  haara jäi: $haara" >&2; fi
@@ -1021,7 +1049,7 @@ jatka() {
     if [ "$kuiva" = 1 ]; then echo "[$nimi] $tapa: (cd $juuri && $ajo)"; continue; fi
     echo "  $nimi $tapa."
     [ "$(ohjelma)" = claude ] || gemini_uudestaan "$nimi"
-    if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$TYOKANSIO" "$(lyhyena "$nimi" "$ajo")"
+    if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$TYOKANSIO" bash -c "$(lyhyena "$nimi" "$ajo")"
     else avaa_ikkuna "$nimi" "$ajo"; fi
     avattu=$((avattu + 1))
   done < "$kokoonpano"
