@@ -315,10 +315,11 @@ export function siirraEnv(kansio, tiedosto, muuttuja, koodi) {
   const alku = teksti.lastIndexOf('\n', l.alku) + 1, rivi = teksti.slice(alku).split(/\r?\n/, 1)[0]
   const jono = [...rivi.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].find(m => alku + m.index < l.alku && alku + m.index + m[0].length > l.loppu)
   if (!jono) este(epavarma)
+  const osana = /[${}]|%[sd(]/.test(jono[2]) ? `\nSalaisuus on osa merkkijonoa, jossa on muuttujia. Pelkkä ${koodi} sen tilalla ei toimi, vaan ${jono[1] === '`' ? `merkkijonon sisään kirjoitetaan \${${koodi}}` : 'se pitää liittää merkkijonoon kielen omalla tavalla'}.` : ''
   const paikka = alku + jono.index, ennen = teksti.slice(0, paikka), jalkeen = teksti.slice(paikka + jono[0].length)
   if (/[\\'"`${}]|%[sd(]/.test(jono[2]) // muuttuja tai muotoilu siirtyisi kirjaimellisesti
     || /["'`]\s*$/.test(ennen) || /^\s*["'`:]/.test(jalkeen) // kolmoislainaus, peräkkäiset merkkijonot tai avain
-    || /[A-Za-z0-9_@$]$/.test(ennen) || /<[A-Za-z][^<>]*\s[\w:-]+=$/.test(ennen)) este(epavarma) // etuliite, kuten f"", tai JSX-attribuutti
+    || /[A-Za-z0-9_@$]$/.test(ennen) || /<[A-Za-z][^<>]*\s[\w:-]+=$/.test(ennen)) este(epavarma + osana) // etuliite, kuten f"", tai JSX-attribuutti
 
   const vanha = tieto(env) ? (tieto(env).isFile() ? readFileSync(env) : este('.env ei ole tavallinen tiedosto')) : null
   if (vanha && new RegExp(`^\\s*(export\\s+)?${muuttuja}\\s*=`, 'm').test(vanha.toString('latin1'))) este(`.env-tiedostossa on jo ${muuttuja}. Valitse toinen nimi.`)
@@ -418,7 +419,7 @@ if (process.argv[1] && basename(process.argv[1]) === 'repo.mjs') aja(kansio => {
     const [tiedosto, muuttuja, valinta, koodi, ...loput] = args
     if (!muuttuja || valinta !== '--tilalle' || !koodi || loput.length) este("käyttö: tiimi repo siirra-env <tiedosto> <NIMI> --tilalle '<koodi>'")
     const r = siirraEnv(kansio, tiedosto, muuttuja, koodi)
-    return `Siirretty: ${nayta(tavuina(tiedosto))}, rivi ${r.rivi} (${r.mika}). Arvo on nyt .env-tiedostossa nimellä ${muuttuja}, ja sen tilalla koodissa on ${koodi}\n${r.seuraava ? `Tiedostossa on vielä: ${r.seuraava.mika}, rivi ${r.seuraava.rivi}. Siirrä sekin toisella nimellä.` : 'Muita tunnettuja salaisuuksia tiedostossa ei ole.'}\n`
+    return `Siirretty: ${nayta(tavuina(tiedosto))}, rivi ${r.rivi} (${r.mika}). Arvo on nyt .env-tiedostossa nimellä ${muuttuja}, ja sen tilalla koodissa on ${koodi}\n${r.seuraava ? `Tiedostossa on vielä: ${r.seuraava.mika}, rivi ${r.seuraava.rivi}. Siirrä sekin toisella nimellä.` : 'Muita tunnettuja salaisuuksia tiedostossa ei ole.'}\nSovelluksen pitää ladata .env käynnistyessään, muuten ${muuttuja} on tyhjä ja sovellus voi lakata toimimasta.\n`
   }
   if (komento !== 'luo') este('käyttö: tiimi repo tarkista | luo <tunnus> | siirra-env <tiedosto> <NIMI> --tilalle <koodi> | pura [<tunnus>]')
   const [tunnus, ...loput] = args

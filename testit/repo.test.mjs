@@ -218,7 +218,7 @@ test('siirra-env siirtää salaisuuden tulostamatta sitä eikä .env-tiedoston s
   y.kirjoita('src/a.js', `// ä\r\nconst t = '${GITHUB}', u = 'muu'\r\nconst g = "Bearer ${toinen} #1"\r\n`); chmodSync(join(y.k, 'src/a.js'), 0o755)
   y.kirjoita('.env', 'VANHA="eka\nVALE-RIVI-2"\nAPI=1') // monirivinen arvo, eikä viimeinen rivi pääty
   const r = siirra(y, 'src/a.js', 'GITHUB_TUNNUS'); assert.equal(r.koodi, 0, r.virhe)
-  assert.match(r.ulos, /^Siirretty: src\/a\.js, rivi 2 \(GitHub-tunnus\)\..*GITHUB_TUNNUS, .*process\.env\.GITHUB_TUNNUS\nTiedostossa on vielä: GitLab-tunnus, rivi 3\./)
+  assert.match(r.ulos, /^Siirretty: src\/a\.js, rivi 2 \(GitHub-tunnus\)\..*GITHUB_TUNNUS, .*process\.env\.GITHUB_TUNNUS\nTiedostossa on vielä: GitLab-tunnus, rivi 3\..*\nSovelluksen pitää ladata \.env käynnistyessään, muuten GITHUB_TUNNUS on tyhjä/)
   const s = siirra(y, 'src/a.js', 'GITLAB'); assert.match(s.ulos, /Muita tunnettuja salaisuuksia tiedostossa ei ole/)
   assert.equal(lue(y, 'src/a.js'), '// ä\r\nconst t = process.env.GITHUB_TUNNUS, u = \'muu\'\r\nconst g = process.env.GITLAB\r\n'); assert.equal(statSync(join(y.k, 'src/a.js')).mode & 0o777, 0o755)
   assert.equal(lue(y, '.env'), `VANHA="eka\nVALE-RIVI-2"\nAPI=1\nGITHUB_TUNNUS=${GITHUB}\nGITLAB='Bearer ${toinen} #1'\n`)
@@ -238,7 +238,7 @@ test('siirra-env kieltäytyy epävarmasta siirrosta muuttamatta mitään ja palj
   for (const [n, s] of Object.entries(tiedostot)) y.kirjoita(n, s)
   writeFileSync(join(y.juuri, 'ulkona.js'), tiedostot['ok.js']); symlinkSync(join(y.juuri, 'ulkona.js'), join(y.k, 'linkki.js'))
   for (const [n, nimi, koodi, ehto] of [['ok.js', 'JO_ON', , /on jo JO_ON/], ['ok.js', 'TOINEN', , /on jo TOINEN/], ['ok.js', 'A-B', , /muuttujan nimessä/], ['ok.js', 'X', 'process.env.Y', /lukea muuttuja X/], ['paljas.sh', 'X', , /rivin 1 .*siirtää se itse/],
-    ['malli.js', 'X', , /siirtää se itse/], ['avain.js', 'X', , /siirtää se itse/], ['f.py', 'X', , /siirtää se itse/], ...['kommentti.js', 'a.sh', 'a.rb', 'fmt.py', 'kolme.py', 'jatko.py', 'jatko2.py', 'avain2.js', 'n.jsx'].map(n => [n, 'X', , /siirtää se itse/]), ['a.json', 'X', , /ei ole koodia/], ['.env', 'X', , /ei ole koodia/], ['puhdas.js', 'X', , /ei löytynyt/],
+    ['malli.js', 'X', , /siirtää se itse\.\nSalaisuus on osa merkkijonoa.* kirjoitetaan \$\{process\.env\.X\}\.\n/], ['a.sh', 'X', , /Pelkkä .* ei toimi, .*kielen omalla tavalla/], ['kommentti.js', 'X', , /siirtää se itse\.\n$/], ['avain.js', 'X', , /siirtää se itse/], ['f.py', 'X', , /siirtää se itse/], ...['kommentti.js', 'a.sh', 'a.rb', 'fmt.py', 'kolme.py', 'jatko.py', 'jatko2.py', 'avain2.js', 'n.jsx'].map(n => [n, 'X', , /siirtää se itse/]), ['a.json', 'X', , /ei ole koodia/], ['.env', 'X', , /ei ole koodia/], ['puhdas.js', 'X', , /ei löytynyt/],
     ['linkki.js', 'X', , /ei ole tavallinen tiedosto tässä/], ['../ulkona.js', 'X', , /ei ole tavallinen tiedosto tässä/], ['puuttuu.js', 'X', , /ei löydy/]]) {
     const r = siirra(y, n, nimi, koodi); assert.equal(r.koodi, 1, n); assert.match(r.virhe, ehto); assert.equal(r.ulos, ''); assert.ok(!r.virhe.includes('ghp_') && !r.virhe.includes('abc') && !r.virhe.includes('S3cret'))
   }
