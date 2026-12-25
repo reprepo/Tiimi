@@ -104,7 +104,8 @@ function paivita() {
   if (n.ilmoitus && n.ilmoitus === ilmoitusrivi(n.ilmoitetut)) n.ilmoitus = ilmoitusrivi(auki)
   n.ilmoitetut = auki
   for (const x of uudet) nahty.add(x.avain)
-  if (uudet.length) { n.ilmoitetut = uudet; n.ilmoitus = ilmoitusrivi(uudet); kirjoita('\x07') }
+  if (uudet.length) { n.ilmoitetut = uudet; n.ilmoitus = ilmoitusrivi(uudet) }
+  if (uudet.some(x => x.laji !== 'raportti')) kirjoita('\x07') // äänimerkki vain, kun käyttäjää tarvitaan: raportti voi odottaa
   if (n.avoinna) {
     const luettava = sisalto.raportit[n.raportti]?.id
     const nyt = rivit().find(r => r.avain === n.avoinna.avain)

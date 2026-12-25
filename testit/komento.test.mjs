@@ -144,12 +144,28 @@ test('siivoa listaa ennen poistoa gitin ohittamat tiedostot, isot kansiot yhten�
   mkdirSync(join(polku('a'), 'node_modules/paketti'), { recursive: true })
   for (const f of ['node_modules/paketti/x.js', 'node_modules/y.js', 'oma ä.env']) writeFileSync(join(polku('a'), f), 'x')
   const lista = y.ok('siivoa', '--ika', '0')
-  assert.match(lista, /Koe-a {2}feat\/a .*\n {2}Poistuu samalla, ei ole gitissä:\n {4}"?node_modules\/\n {4}"?oma ä\.env"?\nSiivottava: .*Koe-puhdas .*\nPoista nämä 2:/)
+  assert.match(lista, /Koe-a {2}feat\/a .*\n {2}Poistuu samalla, ei ole gitissä:\n {4}oma ä\.env\n {4}node_modules\/\nSiivottava: .*Koe-puhdas .*\nPoista nämä 2:/)
   assert.ok(existsSync(join(polku('a'), 'oma ä.env')))
   for (let i = 0; i < 30; i++) writeFileSync(join(polku('a'), `${i}.o`), '')
-  const pitka = y.ok('siivoa', '--ika', '0'); assert.equal(rivit(pitka).filter(r => r.startsWith('    ')).length, 21); assert.match(pitka, /\n {4}ja 12 muuta/)
+  const pitka = y.ok('siivoa', '--ika', '0'); assert.equal(rivit(pitka).filter(r => r.startsWith('    ')).length, 22); assert.match(pitka, /\n {4}ja 11 muuta/)
+  // Kansio, jota ei ole itseään ohitettu, ei saa peittää sen ainoita tiedostoja.
+  mkdirSync(join(polku('puhdas'), 'asetukset/syva'), { recursive: true }); for (const f of ['tuotanto.env', 'avain.o']) writeFileSync(join(polku('puhdas'), 'asetukset/syva', f), 'x')
+  assert.match(y.ok('siivoa', '--ika', '0'), /Koe-puhdas .*\n {2}Poistuu samalla, ei ole gitissä:\n {4}asetukset\/syva\/tuotanto\.env\n {4}asetukset\/syva\/avain\.o\n/)
   assert.match(y.ok('siivoa', '--poista', '--ika', '0'), /^Poistettu: .*Koe-a \(feat\/a\)\nPoistettu: .*Koe-puhdas \(feat\/puhdas\)\n$/)
   assert.ok(!existsSync(polku('a')))
+})
+
+test('siivoa näyttää .env-tiedostot aina ensimmäisinä, myös ohitetun kansion sisältä', t => {
+  const y = ymparisto(t, { origin: true }), polku = join(y.juuri, 'Koe-a')
+  writeFileSync(join(y.repo, '.git/info/exclude'), 'node_modules/\n.env*\n!.env.malli\nkansio*/\n')
+  y.git('worktree', 'add', '-q', polku, '-b', 'feat/a', 'origin/main')
+  const tee = f => { mkdirSync(join(polku, f, '..'), { recursive: true }); writeFileSync(join(polku, f), 'x') }
+  for (let i = 10; i < 37; i++) tee(`kansio${i}/x`)
+  for (const f of ['.env', 'asetukset/.env', 'kansio35/tuotanto.env', 'kansio36/syvä polku/.env.local', 'node_modules/p/.env', 'zz/.env\nrivi']) tee(f)
+  const lista = rivit(y.ok('siivoa', '--ika', '0')).filter(r => r.startsWith('    ')).map(r => r.slice(4))
+  assert.deepEqual(lista.slice(0, 6), ['.env', 'asetukset/.env', 'kansio35/tuotanto.env', 'kansio36/syvä polku/.env.local', 'zz/.env?rivi', 'kansio10/'])
+  assert.equal(lista.length, 5 + 20 + 1); assert.match(lista.at(-1), /^ja 8 muuta/)
+  writeFileSync(join(polku, '.env.malli'), 'x'); assert.match(y.ok('siivoa', '--ika', '0'), /Ei siivottavaa/) // ei ohitettu: työ on kesken
 })
 
 test('siivoa: pelkkä tarkistus ei tee työpuusta tuoretta', t => {
