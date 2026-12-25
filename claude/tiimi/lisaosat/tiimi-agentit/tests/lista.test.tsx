@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { tapahtumat, yhteenveto } from '../hooks/tila'
+import { sarakkeet, tapahtumat, yhteenveto } from '../hooks/tila'
 import type { Agentti, Tiimi } from '../types'
 
 const agentti = (nimi: string, muut: Partial<Agentti> = {}): Agentti => ({
@@ -26,6 +26,14 @@ const RAPORTTI = { id: 'r1', aika: 1, otsikko: 'Kaikki valmista', pitka: true }
 test('huomiota vaativat ovat yhteenvedossa ensin', () => {
   const osat = yhteenveto(tiimi([...NYT.agentit, agentti('designer', { tila: 'kaatunut' })]), 1).map(o => o.teksti)
   expect(osat).toEqual(['lisays-1 odottaa sinua', 'designer kaatunut', '2 töissä', '1 aliagentti', '1 uusi raportti'])
+})
+
+test('kapeassa ikkunassa nimien tilalla on määrä', () => {
+  expect(yhteenveto(NYT, 0, 30).map(o => o.teksti)).toEqual(['1 odottaa sinua', '2 töissä', '1 aliagentti'])
+})
+
+test('sarakkeet ovat pisimmän tekstin levyiset', () => {
+  expect(sarakkeet(NYT.agentit)).toEqual({ nimi: 9, tila: 25 })
 })
 
 test('kaatumisesta kerrotaan vasta toisella peräkkäisellä havainnolla', () => {

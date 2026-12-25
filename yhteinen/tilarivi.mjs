@@ -76,12 +76,16 @@ function kirjaaTila(t, tilakansio, nimi) {
   }
 }
 
-async function tiiminYhteenveto(johtaja) {
-  const [{ tila }, { vari, yhteenveto }] = await Promise.all([import('./agentit.mjs'), import('./esitys.mjs')])
+async function tiiminYhteenveto(johtaja, leveys) {
+  const [{ tila }, { lyhenna, lyhennaOsat, vari, yhteenveto }] = await Promise.all([import('./agentit.mjs'), import('./esitys.mjs')])
   const t = tila(johtaja.tilakansio, johtaja.repo, johtaja.istunto)
   if (!t.agentit.length || t.lopetettu) return ''
-  const syyt = t.agentit.filter(a => a.tila === 'tarvitsee').map(a => `${a.nimi}: ${a.syy} (tiimi avaa ${a.nimi})`)
-  return [`Tiimi  ${yhteenveto(t).map(([x, huomio]) => vari(huomio ? 33 : 0, x)).join(' · ')} · avaa lista: tiimi katso`, ...syyt.slice(0, 2).map(s => vari(33, `  ! ${s}`))].join('\n')
+  const syyt = t.agentit.filter(a => a.tila === 'tarvitsee').slice(0, 2).map(a => `${a.nimi}: ${a.syy} (tiimi avaa ${a.nimi})`)
+  const neuvot = ['avaa lista: tiimi katso', t.agentit.some(a => a.tila === 'kaatunut') && 'palauta: /tiimi jatka', t.paatokset.length && 'vastaa: /tiimi päätökset'].filter(Boolean)
+  const alku = 'Tiimi  ', osat = yhteenveto(t, leveys - alku.length), pituus = osat.map(([x]) => x).join(' · ').length
+  const samalle = neuvot.length === 1 && !syyt.length && alku.length + pituus + 3 + neuvot[0].length <= leveys
+  return [lyhennaOsat([[alku, 0], ...osat.map(([x, huomio], i) => [`${i ? ' · ' : ''}${x}`, huomio ? 33 : 0]), ...(samalle ? [[` · ${neuvot[0]}`, 0]] : [])], leveys),
+    ...syyt.map(s => vari(33, lyhenna(`  ! ${s}`, leveys))), ...(samalle ? [] : [lyhenna(`  ${neuvot.join(' · ')}`, leveys)])].join('\n')
 }
 
 // Aikaraja lopettaa koko prosessiryhmän: pelkän sh:n jälkeen sen lapsi pitäisi putken auki ja tilarivi odottaisi sitä.
@@ -105,7 +109,7 @@ async function tilarivi() {
   if (nimi && tilakansio && /^[\w-]+$/.test(nimi)) try { kirjaaTila(t, tilakansio, nimi) } catch { /* lista näyttää vanhan tilan */ }
   const sid = /^[\w-]+$/.test(t.conversation_id ?? '') ? t.conversation_id : ''
   const johtaja = sid && lueJson(join(OSAT, 'johtajat', `${sid}.json`))
-  const [oma, tiimi] = await Promise.all([ajaOma(kayttajanRivi(), syote), johtaja ? tiiminYhteenveto(johtaja).catch(() => '') : ''])
+  const [oma, tiimi] = await Promise.all([ajaOma(kayttajanRivi(), syote), johtaja ? tiiminYhteenveto(johtaja, Number(t.terminal_width) || Infinity).catch(() => '') : ''])
   process.stdout.write([oma, tiimi].filter(Boolean).join('\n'))
 }
 

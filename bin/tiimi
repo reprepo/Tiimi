@@ -159,6 +159,7 @@ paahaara() {
   virhe "päähaaraa ei löytynyt"
 }
 
+maara() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $3"; fi; } # maara <luku> <yksikkö> <monikko>
 yksi_rivi() { printf '%s' "$1" | tr '\n\t' '  '; }
 nyt() { date +%s; }
 kello() { date -d "@$1" '+%d.%m. %H:%M' 2>/dev/null || date -r "$1" '+%d.%m. %H:%M'; }
@@ -169,8 +170,11 @@ tarvitsee_tmuxin() { command -v tmux >/dev/null || virhe "tmux puuttuu"; }
 on_kaynnissa() { command -v tmux >/dev/null && tmux has-session -t "=$istunto" 2>/dev/null; }
 ikkuna_on() { tmux list-windows -t "=$istunto" -F '#{window_name}' 2>/dev/null | grep -Fxq "$1"; }
 
+ikkunat() { tmux list-windows -t "=$istunto" -F '#{window_name}' | paste -sd' '; }
+terminaalissa() { [ -t 0 ] && [ -t 1 ] || virhe "tämä komento tarvitsee terminaalin"; }
+
 liity_istuntoon() {
-  if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$istunto"; else tmux attach-session -t "=$istunto"; fi
+  if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$istunto"; else terminaalissa; tmux attach-session -t "=$istunto"; fi
 }
 
 # avaa_ikkuna <nimi> <komentorivi>: ensimmäinen ikkuna luo tmux-istunnon, muut liittyvät siihen.
@@ -189,9 +193,10 @@ avaa_ikkuna() {
 avaa() {
   local nimi="${1:-}" tulos=0
   katselu="$istunto-katselu-$$"
-  [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen (tiimi tila)"
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
-  ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi"
+  [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
+  ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
+  terminaalissa
   sulje_katselut 0 # suljetun terminaalin jälkeen jääneet
   trap 'tmux kill-session -t "=$katselu" 2>/dev/null || true' EXIT
   trap 'exit 129' HUP; trap 'exit 143' TERM
@@ -841,12 +846,13 @@ kaynnista() {
     printf '%s\t%s\t%s\t%s\n' "$nimi" "$tunniste" "$lupatila" "$kehote" >> "$kokoonpano.uusi"
     mv "$kokoonpano.uusi" "$kokoonpano"
     [ "$valittu" = claude ] || gemini_alusta "$nimi"
+    echo "  $nimi käynnistyy."
     avaa_ikkuna "$nimi" "$ajo"
     avattu=$((avattu + 1))
   done
   [ "$kuiva" = 1 ] && return 0
 
-  echo "Käynnistetty $avattu istuntoa ($istunto). Istunto, jolle ei annettu valmista ohjetta, kysyy alussa omat kysymyksensä."
+  echo "Käynnistetty $(maara "$avattu" istunto istuntoa) ($istunto). Istunto, jolle ei annettu valmista ohjetta, kysyy alussa omat kysymyksensä."
   if [ "$liity" = 1 ]; then liity_istuntoon; else echo "Liity: tiimi liity"; fi
 }
 
@@ -879,7 +885,7 @@ jatka() {
     avattu=$((avattu + 1))
   done < "$kokoonpano"
   [ "$kuiva" = 1 ] && return 0
-  echo "Käynnistetty uudelleen $avattu istuntoa ($istunto)."
+  echo "Käynnistetty uudelleen $(maara "$avattu" istunto istuntoa) ($istunto)."
   if [ "$liity" = 1 ]; then liity_istuntoon; else echo "Liity: tiimi liity"; fi
 }
 
@@ -917,7 +923,7 @@ case "${1:-}" in
     vuoro_tila
     selain_tila
     ajo_tila
-    if [ -s "$paatokset" ]; then echo "Päätösjonossa $(wc -l < "$paatokset") kysymystä."; else echo "Päätösjono on tyhjä."; fi
+    if [ -s "$paatokset" ]; then echo "Päätösjonossa $(maara "$(wc -l < "$paatokset")" kysymys kysymystä): tiimi paatos lista"; else echo "Päätösjono on tyhjä."; fi
     muisti
     paivitystieto ;;
   lopeta)
