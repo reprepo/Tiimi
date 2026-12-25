@@ -790,7 +790,7 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
   const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}|#{pane_id}|#{pane_pid}')).map(x => x.split('|'))
   const etsi = (istunto, nimi) => { const [, , id, pid] = ruudut().find(x => x[0] === istunto && x[1] === nimi); return { id, pid } }
   const kats = etsi(y.istunto, 'katselmus'), lis = etsi(y.istunto, 'lisays-1'), vieras = etsi('tiimi-Muu', 'lisays-1')
-  const bash = `istunto='${y.istunto}'; tilakansio='${y.tila}'; kokoonpano='${y.tila}/kokoonpano.tsv'; eval "$(sed -n '/^agentin_ruutu() {/,/^}/p; /^tilan_tunnus() {/p; /^AVATTU_AGENTILLE=/p' '${KOMENTO}')"; for n in katselmus lisays-1; do agentin_ruutu $n | awk -v n=$n '{ print n, $2 }'; done; true`
+  const bash = `istunto='${y.istunto}'; tilakansio='${y.tila}'; juuri='${y.repo}'; repo="$(basename "$juuri")"; eval "$(sed -n '/^agentin_ruutu() {/,/^}/p; /^istunnon_nimi() {/,/^}/p; /^on_kaynnissa() {/p; /^tilan_tunnus() {/p; /^AVATTU_AGENTILLE=/p' '${KOMENTO}')"; for n in katselmus lisays-1; do agentin_ruutu $n | awk -v n=$n '{ print n, $2 }'; done; true`
   const node = `import { tiiminIkkunat } from '${OSAT}/agentit.mjs'; for (const [n, p] of [...tiiminIkkunat('${y.istunto}', '${y.tila}')].sort()) if (['katselmus', 'lisays-1'].includes(n)) console.log(n, p)`
   const sama = (kuvaus, ...odotettu) => {
     const o = odotettu.join('\n'), aja = (...a) => execFileSync(...a, { cwd: y.repo, env: y.env, encoding: 'utf8' }).trim()
