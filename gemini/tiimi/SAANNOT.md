@@ -18,7 +18,7 @@ Osio voi olla myös `GEMINI.md`- tai `CLAUDE.md`-tiedostossa: samaa projektia vo
 ohjeissa lukee `AGENTS.md`, se tarkoittaa tiedostoa, josta osio löytyy. Osion maininnat Claude Codesta koskevat myös sinua.
 
 Jos osiota ei ole, kerro se käyttäjälle ja ehdota komentoa `/tiimi-alusta`. Jos käyttäjä haluaa jatkaa
-ilman sitä, käytä alla olevia oletuksia ja kysy lupa ennen jokaista pushia.
+ilman sitä, käytä alla olevia oletuksia. Pushin oletus on kohdassa 5.
 
 Toimeksiannon alku kertoo, miten aloitat:
 
@@ -93,7 +93,20 @@ ohjeessa lukee "vie päähaaraan merge-vuorolla" tai "ota merge-vuoro ja mergeä
 4. Ristiriidan tai punaisen testin korjaa haaran tekijä. Jos korjaus kestää, haara siirtyy seuraavaan erään.
 5. Poista työpuu ja haara, kun johtaja kertoo niiden olevan päähaarassa. Seuraajarooli siirtää viitteensä heti luovutuksen jälkeen.
 
-Projektin pushsääntö sitoo myös johtajaa.
+### Pushsääntö
+
+Oletus kaikissa projekteissa: johtaja kokoaa muiden valmiit haarat ja pushaa ne yhdellä pushilla, kun yhdistetyn version koko
+testisarja on vihreä. Lupaa ei kysytä erikseen.
+
+- Projektin osioon kirjattu tiukempi sääntö voittaa oletuksen ja sitoo myös johtajaa. "Aina kysytään": johtaja kysyy luvan ennen
+  jokaista pushia. "Vain korjaukset": johtaja pushaa kysymättä erän, jossa on vain bugijahdin ja katselmuksen korjauksia, ja kysyy
+  luvan muihin.
+- Sääntö, joka antaa roolin pushata itse, koskee vain istuntoa, jolla ei ole johtajaa. Johtajan kanssa pushaa aina vain johtaja.
+- Jos sääntöä ei ole kirjattu, johtaja kertoo oletuksen käyttäjälle ennen käynnistystä ja sanoo samalla, jos push laukaisee
+  julkaisun. Ilman johtajaa istunto kysyy silloin luvan ennen jokaista pushia.
+- Jos projektissa ei ole testejä, johtaja näyttää, mitä erä muuttaa, ja pushaa sen vasta, kun käyttäjä hyväksyy juuri sen erän. Jos
+  hän ei ole paikalla, kysymys menee päätösjonoon.
+- Punaista erää ei pushata, eikä koskaan force-pushia.
 
 ### Kun projektilla ei ole etärepoa
 
@@ -163,7 +176,7 @@ yhtäaikaiseen testiajoon ja kahden mergen osumisen päällekkäin.
    Yritä korjata sekin. Jos se ei onnistu, toimi projektin säännön mukaan tai vie asia päätösjonoon.
 5. Tee merge-commit päähaaran päälle: `Merge branch 'feat/<nimi>': <mitä muuttui, yhdellä rivillä>`.
    Ei fast-forwardia, ei squashia, ei koskaan force-pushia.
-6. Pushaa vain, jos projektin pushsääntö sallii sen tälle roolille. Muuten vie kysymys päätösjonoon tai
+6. Pushaa vain, jos projektiin on kirjattu pushsääntö, joka sallii sen tälle roolille. Muuten vie kysymys päätösjonoon tai
    kysy käyttäjältä, jos hän on paikalla.
 7. Jos jokin muutos rikkoo testejä eikä korjaudu, jätä se pois mergestä ja raportoi se.
 8. Vapauta vuoro heti pushin jälkeen, ja myös silloin, kun merge epäonnistuu tai jää kesken:
