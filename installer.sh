@@ -161,9 +161,10 @@ asenna_tiedostot() {
   tiedostolista "$1" > "$TMP/lista" || virhe "asennettavien tiedostojen luettelo ei valmistunut."
   while IFS=$'\t' read -r lahde kohde; do
     [ ! -d "$kohde" ] || virhe "tiedoston paikalla on kansio: $kohde. Siirrä se muualle ja aja asennin uudestaan."
-    paikka="${kohde%/*}"; while [ ! -e "$paikka" ]; do paikka="${paikka%/*}"; done
-    [ -d "$paikka" ] || virhe "kansion paikalla on tiedosto: $paikka. Siirrä se muualle ja aja asennin uudestaan."
+    paikka="${kohde%/*}"; while [ ! -e "$paikka" ] && [ ! -L "$paikka" ]; do paikka="${paikka%/*}"; done
+    [ -d "$paikka" ] || virhe "kansion paikalla on tiedosto tai rikkinäinen linkki: $paikka. Siirrä se muualle ja aja asennin uudestaan."
   done < "$TMP/lista"
+  mkdir -p "$TIIMI"
   while IFS=$'\t' read -r lahde kohde; do
     uusi="$(summa "$lahde")"; vanha=""; paikka="$kohde"
     if [ -e "$kohde" ]; then
@@ -273,8 +274,9 @@ main() {
     lahde="$TMP/repo"
   fi
   [ -f "$lahde/claude/skills/tiimi/SKILL.md" ] && [ -f "$lahde/gemini/config/skills/tiimi/SKILL.md" ] || virhe "paketista puuttuu tiedostoja."
-  mkdir -p "$TIIMI"
+  exec 9<"$HOME"; flock -n 9 || { sano "Odotetaan, että toinen asennus valmistuu."; flock 9; }
   asenna_tiedostot "$lahde"
+  exec 9<&-
   if [ "$CLAUDE" = 1 ] && on claude; then lisaosa; fi
   if [ "$GEMINI" = 1 ]; then tilarivi; fi
   polku
