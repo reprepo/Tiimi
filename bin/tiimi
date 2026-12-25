@@ -701,17 +701,17 @@ siivoa() {
   local lahto="$PWD"; cd "$juuri" # poistettavasta kansiosta ei voi ajaa git-komentoja
   git fetch -q origin 2>/dev/null || echo "Huom: git fetch ei onnistunut, vertailu tehdään paikalliseen tietoon." >&2
   local paa; paa="$(paahaara)"
-  local polku="" haara="" loytyi=0
+  local polku="" haara="" loytyi=0 paakopio=1 # listan ensimmäinen; alimoduulilla sen polku on git-hakemisto eikä $juuri
   # Porcelain-tuloste: lohkot erotettu tyhjällä rivillä; viimeinen lohko käsitellään lopun tyhjällä rivillä.
   while IFS= read -r rivi || [ -n "$rivi" ]; do
     case "$rivi" in
       "worktree "*) polku="${rivi#worktree }"; haara="" ;;
       "branch "*) haara="${rivi#branch refs/heads/}" ;;
       "")
-        if [ -n "$polku" ] && [ "$polku" != "$juuri" ] && [ -d "$polku" ]; then
+        if [ "$paakopio" = 0 ] && [ -n "$polku" ] && [ -d "$polku" ]; then
           siivoa_yksi "$polku" "$haara" "$paa" "$ika" "$poista" "$lahto" && loytyi=$((loytyi + 1))
         fi
-        polku="" ;;
+        polku=""; paakopio=0 ;;
     esac
   done < <(git worktree list --porcelain; echo)
   if [ "$loytyi" = 0 ]; then echo "Ei siivottavaa: yhtään mergettyä, puhdasta ja vähintään $ika tuntia koskematonta työpuuta ei löytynyt."

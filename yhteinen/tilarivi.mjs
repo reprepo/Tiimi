@@ -76,7 +76,8 @@ function kirjaaTila(t, tilakansio, nimi) {
   kirjoita(polku, JSON.stringify({ kaynnistetty: ennen.kaynnistetty ?? Date.now(), ...nyt, pid, hetki: kaynnistyshetki(pid), vaihtui: sama ? ennen.vaihtui : Date.now() }))
   // Viesti, jota ei voitu toimittaa kesken kysymyksen tai kirjoittamisen, toimitetaan, kun tila vaihtuu.
   if (listaa(join(tilakansio, 'viestit', nimi)).some(f => f.endsWith('.txt'))) {
-    spawn(process.env.TIIMI_KOMENTO || join(homedir(), '.local/bin/tiimi'), ['toimita', nimi], { cwd: dirname(dirname(tilakansio)), detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+    // Komento ajetaan git-hakemistossa: siitä repo löytyy myös alimoduulissa, jonka git-hakemisto on toisen repon sisällä.
+    spawn(process.env.TIIMI_KOMENTO || join(homedir(), '.local/bin/tiimi'), ['toimita', nimi], { cwd: dirname(tilakansio), detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
   }
 }
 

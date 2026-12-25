@@ -1,7 +1,7 @@
 // Gemini-tiimin tilan lukeminen, tilarivi ja johtajan seuranta. Aja: node --test testit/
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -158,6 +158,14 @@ test('epäonnistunut käynnistys ei siirrä aliagenttien nimiä', t => {
   y.loki('sid-a', 'null\n' + tilaa('Eka') + rivi({ type: 'GENERIC', content: 'Error: failed' }) + tilaa('Toka') + rivi({ type: 'GENERIC', content: 'Created the following subagent:\n{"conversationId": "ali-2"}' }))
   y.loki('ali-2', vastaus('', ['run_command', { CommandLine: 'x' }]))
   assert.deepEqual(y.tila().agentit[0].alit.map(x => x.kuvaus), ['Toka'])
+})
+
+test('tilarivi toimittaa odottavan viestin git-hakemistosta, josta myös alimoduulin repo löytyy', async t => {
+  const y = ymparisto(t), d = join(y.juuri, 'tila/viestit/a'), ulos = join(y.juuri, 'ulos'), komento = join(y.juuri, 'bin/tiimi-koe'); mkdirSync(d, { recursive: true }); writeFileSync(join(d, '1.txt'), 'x')
+  writeFileSync(komento, `#!/bin/sh\necho "$* $(pwd -P)" > '${ulos}.uusi'; mv '${ulos}.uusi' '${ulos}'\n`); chmodSync(komento, 0o755)
+  y.aja('tilarivi.mjs', [], { syote: JSON.stringify({ conversation_id: 'sid-a', agent_state: 'idle' }), env: { TIIMI_NIMI: 'a', TIIMI_TILAKANSIO: y.tiimi[0], TIIMI_KOMENTO: komento } })
+  for (let i = 0; i < 100 && !existsSync(ulos); i++) await new Promise(r => setTimeout(r, 50))
+  assert.equal(readFileSync(ulos, 'utf8').trim(), `toimita a ${realpathSync(y.juuri)}`)
 })
 
 test('rinnakkaiset seurannat jakavat viestit: mikään ei kaadu eikä katoa', async t => {
