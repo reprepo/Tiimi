@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { kello, listanTila, lyhenna, nappainrivi, sarakkeet, sarakkeita, tapahtumat, tayta, toiminta, yhteenveto } from '../yhteinen/esitys.mjs'
+import { kello, listanTila, lyhenna, nappainrivi, neuvo, sarakkeet, sarakkeita, tapahtumat, tayta, toiminta, yhteenveto } from '../yhteinen/esitys.mjs'
 import { kappale, markdown } from '../yhteinen/markdown.mjs'
 
 const ilmanVareja = rivit => rivit.map(r => r.replace(/\x1b\[\d+m/g, ''))
@@ -34,6 +34,7 @@ test('syy, joka ei mahdu tilan sarakkeeseen, on toiminnan alussa eikä katkea', 
 test('jos kaatuneen agentin keskustelu on käynnissä taustalla, neuvo ei ole tiimi jatka', () => {
   const a = { nimi: 'a', tila: 'kaatunut', syy: '', toiminta: '', ehkaTaustalla: 'ty', alkoi: 1 }
   assert.equal(toiminta(a, '/tiimi jatka'), 'jatkuu taustalla: claude agents')
+  assert.equal(neuvo({ nimi: 'a', tila: 'toissa', taustatyo: 'x1' }), 'työskentelee taustalla: claude attach x1'); assert.equal(neuvo({ nimi: 'a' }), 'palauta: tiimi jatka')
   assert.deepEqual(tapahtumat({ agentit: [a], paatokset: [] }).map(x => x.teksti), ['a on suljettu, mutta sen keskustelu jatkuu taustalla: claude agents'])
 })
 

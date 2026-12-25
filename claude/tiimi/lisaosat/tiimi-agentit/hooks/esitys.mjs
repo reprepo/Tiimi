@@ -55,9 +55,9 @@ export const tilanNimi = a => a.syy ? `${NIMI[a.tila]}: ${a.syy}` : NIMI[a.tila]
 const LEVEIN_TILA = 26
 /** Tila listan sarakkeessa. Pitkä syy katkeaisi siinä, joten se on toiminnan alussa. */
 export const listanTila = a => sarakkeita(tilanNimi(a)) > LEVEIN_TILA ? NIMI[a.tila] : tilanNimi(a)
-/** Miten kaatuneen saa takaisin. Jos sen keskustelu on käynnissä taustalla, tiimi jatka ei avaa sitä, ennen kuin käyttäjä on pysäyttänyt taustaistunnon. */
+/** Miten kaatuneen tai ruuduttoman saa näkyviin. Jos sen keskustelu on käynnissä taustalla, tiimi jatka ei avaa sitä, ennen kuin käyttäjä on pysäyttänyt taustaistunnon. */
 const TAUSTALLA = 'jatkuu taustalla: claude agents'
-export const neuvo = (a, palautus = 'tiimi jatka') => a.ehkaTaustalla ? TAUSTALLA : `palauta: ${palautus}`
+export const neuvo = (a, palautus = 'tiimi jatka') => a.ehkaTaustalla ? TAUSTALLA : a.taustatyo ? `työskentelee taustalla: claude attach ${a.taustatyo}` : `palauta: ${palautus}`
 /** Ilmoitus kaatuneesta. Ohje lisätään vain, jos se auttaa. */
 export const kaatumisteksti = (a, ohje = '') => a.ehkaTaustalla ? `${a.nimi} on suljettu, mutta sen keskustelu ${TAUSTALLA}` : `${a.nimi} on kaatunut${ohje}`
 /** Mitä agentti tekee. Ensin kerrotaan, miten kaatuneen saa takaisin, ja syy, joka ei mahtunut tilan sarakkeeseen. */

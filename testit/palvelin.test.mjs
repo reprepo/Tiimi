@@ -85,7 +85,7 @@ test('uutta tiimiä ei käynnistetä, kun edellisen tiimin agentti työskentelee
   const y = ymparisto(t); await y.kaynnista(...YKSI.slice(1)); y.kayttajanTmux('new-session', '-d', '-s', 'oma', 'cat'); const env = { TMUX: `${y.kayttajanTmux('display-message', '-p', '#{socket_path},#{pid}')},0` }
   y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto')
   const pid = Number(readFileSync(join(y.koti, 'tausta-ty-uusi'), 'utf8')), alussa = y.kokoonpano(); t.after(() => { try { process.kill(pid) } catch { /* jo päättynyt */ } }); y.tmux('kill-server')
-  const r = y.aja(...YKSI, { env }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työskentelee yhä taustalla: lisays-1\./); assert.deepEqual(y.kokoonpano(), alussa); process.kill(pid, 0)
+  const r = y.aja(...YKSI, { env }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työskentelee yhä taustalla: lisays-1\. Katso ne: claude agents\. Sulje ne: tiimi lopeta/); assert.deepEqual(y.kokoonpano(), alussa); process.kill(pid, 0)
   y.kaare('agy', '#!/bin/sh\nexec cat\n'); assert.match(y.aja(...YKSI, '--gemini', { env: { TIIMI_AGY: join(y.juuri, 'bin/agy') } }).virhe, /taustalla: lisays-1\./); assert.deepEqual(y.kokoonpano(), alussa) // myös, kun ohjelma vaihtuu
   assert.doesNotMatch(y.ok('lopeta', '--kylla', { env }), /Huom/); await odota(() => { try { process.kill(pid, 0); return false } catch { return true } }, 'taustaistunto pysähtyy')
 })

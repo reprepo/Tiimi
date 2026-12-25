@@ -36,7 +36,7 @@ test('lopeta pysäyttää myös taustalle siirtyneen agentin, ja jatka avaa sen 
 test('uusi tiimi ei käynnisty, kun edellisen agentti työskentelee taustalla: sitä ei enää löytäisi mikään', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t), uusi = () => y.aja('--ei-liity', '--ei-katselmusta', '--ei-jahtia', '1'); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); const alussa = y.kokoonpano()
   y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto'); y.tmux('kill-session', '-t', `=${y.istunto}`)
-  const r = uusi(); assert.equal(r.koodi, 1); assert.match(r.virhe, /taustalla: lisays-1\. .*tiimi jatka.*tiimi lopeta/); assert.deepEqual(y.kokoonpano(), alussa); assert.equal(y.kutsut().length, 1)
+  const r = uusi(); assert.equal(r.koodi, 1); assert.match(r.virhe, /taustalla: lisays-1\. Katso ne: claude agents\. Sulje ne: tiimi lopeta/); assert.deepEqual(y.kokoonpano(), alussa); assert.equal(y.kutsut().length, 1)
   assert.match(y.ok('lopeta', '--kylla'), /lisays-1 \(taustalla\)/); assert.equal(uusi().koodi, 0)
 })
 
@@ -47,6 +47,15 @@ test('lopeta ilman vahvistusta kertoo, ettei mitään suljettu', async t => {
     assert.match(y.ok('lopeta', ...a, { syote: 'e\n' }), /Ei suljettu\./) // käyttäjä vastasi itse
   }
   assert.deepEqual(y.agentit(), { 'lisays-1': 'odottaa' })
+})
+
+test('kun kaikki agentit ovat taustalla ilman ruutua, näkymä ja jatka neuvovat oikein', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto')
+  const pid = Number(readFileSync(join(y.koti, 'tausta-ty-uusi'), 'utf8')); t.after(() => { try { process.kill(pid) } catch { /* jo päättynyt */ } }); y.tmux('kill-session', '-t', `=${y.istunto}`)
+  const ruutu = () => y.kayttajanTmux('capture-pane', '-p', '-t', '=oma:'), oma = komento => y.kayttajanTmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `'${KOMENTO}' ${komento}; echo "koodi $?"; exec '${SLEEP}' 60`)
+  oma('katso'); await odota(() => /lisays-1/.test(ruutu()), 'tiimi katso avautuu'); y.kayttajanTmux('send-keys', '-t', '=oma:', 'a'); await odota(() => /Istunnolla ei ole ikkunaa/.test(ruutu()), 'näppäin a vastaa')
+  assert.match(ruutu(), /ikkunaa · työskentelee taustalla: claude attach ty-uusi/); y.kayttajanTmux('kill-session', '-t', '=oma')
+  oma('jatka'); await odota(() => /koodi \d/.test(ruutu()), 'jatka päättyy'); assert.match(ruutu(), /claude attach ty-uusi[^]*Yhtään ruutua ei ole auki[^]*koodi 0/); assert.equal(y.kutsut().length, 1); process.kill(pid, 0)
 })
 
 test('käyttäjän itse jatkama ja taustalle siirtämä keskustelu ei ole agentti', { skip: !existsSync('/proc/self/stat') }, async t => {
