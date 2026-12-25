@@ -679,6 +679,15 @@ test('siirretty ruutu: agentti löytyy merkinnällä, saa omat viestinsä eikä 
   assert.equal(ruutu('katselmus'), undefined); assert.equal(ruutu('lisays-1'), alussa[1]); assert.deepEqual(y.agentit(), { 'lisays-1': 'odottaa' })
 })
 
+test('avaa näyttää agentin siitä ikkunasta, johon sen ruutu on siirretty', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1')
+  const id = rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}')).find(r => r.startsWith('katselmus ')).split(' ')[1]
+  y.tmux('join-pane', '-d', '-s', id, '-t', `=${y.istunto}:=lisays-1`)
+  const l = spawn('script', ['-qec', `stty cols 80 rows 14; '${KOMENTO}' avaa katselmus`, '/dev/null'], { cwd: y.repo, env: y.env }); l.stdin.on('error', () => {}); t.after(() => { l.kill() })
+  // Kirjoitettu teksti menee avatulle agentille eikä samassa ikkunassa olevalle toiselle.
+  await odota(() => rivit(y.tmux('list-sessions', '-F', '#{session_name} #{session_attached} #{window_name} #{pane_id}')).some(r => r.includes('-katselu-') && r.endsWith(` 1 lisays-1 ${id}`)), 'katselu aukeaa')
+})
+
 test('käyttäjän oma ruutu ei näy agenttina, kun agentin ruutu on suljettu', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
   const ikkuna = `=${y.istunto}:=lisays-1`, ruudut = () => rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id} #{pane_pid}')), [agentti] = ruudut()
@@ -697,7 +706,8 @@ test('sulkeutunut agentti saa uuden tehtävän, vaikka sen ikkuna on auki', asyn
 
 test('epäonnistunut käynnistys ei hävitä edellisen tiimin kokoonpanoa', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const alussa = y.kokoonpano(); y.ok('lopeta', '--kylla')
-  assert.notEqual(levyTaynna(y, '--ei-liity').status, 0); assert.deepEqual(y.kokoonpano(), alussa)
+  const ohjelma = () => readFileSync(join(y.tila, 'ohjelma'), 'utf8'), ennen = ohjelma()
+  assert.notEqual(levyTaynna(y, '--ei-liity').status, 0); assert.deepEqual(y.kokoonpano(), alussa); assert.equal(ohjelma(), ennen) // ilman ohjelmaa Gemini-tiimi jatkuisi Claudella
 })
 
 test('jaettu ikkuna: jatka ei sulje työssä olevaa agenttia eikä käyttäjän omaa ruutua', async t => {
