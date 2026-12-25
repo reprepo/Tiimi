@@ -13,17 +13,17 @@ const ISO = 50 * 1024 * 1024, LUETAAN = 1024 * 1024, RIVEJA = 40, SAMASTA = 10
 const KESKEN = '.tiimi-repo-' // tekeillä olevan repon kansio
 
 // Nimet käsitellään tavuina (latin1), koska kaikki tiedostonimet eivät ole UTF-8:aa. Näytettäessä ne tulkitaan UTF-8:ksi.
-const tavuina = s => Buffer.from(s).toString('latin1')
-const polku = n => Buffer.from(n, 'latin1')
-const nayta = n => polku(n).toString('utf8').replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')
+export const tavuina = s => Buffer.from(s).toString('latin1')
+export const polku = n => Buffer.from(n, 'latin1')
+export const nayta = n => polku(n).toString('utf8').replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')
 
 class Este extends Error {}
-const este = teksti => { throw new Este(teksti) }
+export const este = teksti => { throw new Este(teksti) }
 
 // --- Git ----------------------------------------------------------------------------------------
 
 const YMPARISTO = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|NAMESPACE)$/.test(k)))
-function git(args, { ok = true, input } = {}) {
+export function git(args, { ok = true, input } = {}) {
   const r = spawnSync('git', args, { env: { ...YMPARISTO, LC_ALL: 'C' }, encoding: 'latin1', maxBuffer: 1 << 30, input: input ?? '' })
   if (r.error?.code === 'ENOENT') este('git puuttuu. Asenna se, esimerkiksi: sudo apt install git')
   if (ok && (r.error || r.status !== 0)) {
@@ -32,7 +32,7 @@ function git(args, { ok = true, input } = {}) {
   }
   return { koodi: r.status, ulos: r.stdout ?? '', virhe: polku(r.stderr ?? '').toString().trim() }
 }
-const nollista = s => s.split('\0').filter(Boolean)
+export const nollista = s => s.split('\0').filter(Boolean)
 const asetus = nimi => { const r = git(['config', '--get', nimi], { ok: false }); return r.koodi === 0 ? r.ulos.trim() : '' }
 
 /**
@@ -85,7 +85,7 @@ function kansionTila(kansio) {
 
 // --- Mitä jätetään pois -------------------------------------------------------------------------
 
-const RIIPPUVUUS = new Set(['node_modules', 'bower_components', '.venv', 'venv', '__pycache__', '.gradle', '.next', '.nuxt', '.svelte-kit', '.parcel-cache', '.pytest_cache', '.mypy_cache', '.tox'])
+export const RIIPPUVUUS = new Set(['node_modules', 'bower_components', '.venv', 'venv', '__pycache__', '.gradle', '.next', '.nuxt', '.svelte-kit', '.parcel-cache', '.pytest_cache', '.mypy_cache', '.tox'])
 // Näillä nimillä voi olla myös omia tiedostoja: kansio on käännöstulos vain, jos vieressä on sen työkalun tiedosto.
 const KAANNOS = { target: ['Cargo.toml', 'pom.xml'], dist: ['package.json', 'setup.py', 'pyproject.toml'], build: ['package.json', 'build.gradle', 'build.gradle.kts', 'setup.py', 'pyproject.toml', 'CMakeLists.txt'],
   bin: ['*.csproj'], obj: ['*.csproj'] }
@@ -240,7 +240,8 @@ export function luo(kansio, tunnus, valinnat = {}) {
 // --- Tulosteet ----------------------------------------------------------------------------------
 
 const kokona = b => b < 1024 ? 'alle 1 kt' : b < 1024 ** 2 ? `${Math.round(b / 1024)} kt` : b < 1024 ** 3 ? `${Math.round(b / 1024 ** 2)} Mt` : `${(b / 1024 ** 3).toFixed(1).replace('.', ',')} Gt`
-const tiedostoa = n => n === 1 ? '1 tiedosto' : `${n} tiedostoa`
+export const maara = (n, yksi, monta) => n === 1 ? `1 ${yksi}` : `${n} ${monta}`
+const tiedostoa = n => maara(n, 'tiedosto', 'tiedostoa')
 const summa = l => l.reduce((s, x) => s + x.koko, 0)
 
 /** Tiedostot kansioittain enintään RIVEJA rivillä: suurin kansio avataan niin kauan kuin sen sisältö mahtuu. */
@@ -298,15 +299,19 @@ function valinnat(args) {
   return v
 }
 
-if (process.argv[1] && basename(process.argv[1]) === 'repo.mjs') {
+/** Ajaa komennon nykyisessä kansiossa ja tulostaa sen palauttaman tekstin tai virheen. */
+export function aja(komento) {
   process.on('SIGINT', () => {}); process.on('SIGTERM', () => {}) // git pysähtyy keskeytykseen, ja luo siivoaa jälkensä
-  try {
-    const [komento, ...args] = process.argv.slice(2), kansio = realpathSync(process.cwd())
-    if (komento === 'tarkista') { const v = valinnat(args); process.stdout.write(kerro(tarkista(kansio, v), v.kaikki)) }
-    else if (komento === 'luo') {
-      const [tunnus, ...loput] = args; if (!/^[0-9a-f]{12}$/.test(tunnus ?? '')) este('anna listan tunnus: tiimi repo luo <tunnus> (tunnuksen tulostaa tiimi repo tarkista)')
-      const r = luo(kansio, tunnus, valinnat(loput))
-      process.stdout.write(`${r.uusi ? 'Repo on luotu tähän kansioon' : 'Ensimmäinen versio on tallennettu'}: ${tiedostoa(r.maara)}. Mitään ei lähetetty verkkoon.\n${r.osoite ? `Tallentaja: ${r.nimi}. Sähköpostin paikalla on keksitty osoite ${r.osoite}, vain tässä repossa.\n` : ''}`)
-    } else este('käyttö: tiimi repo tarkista | tiimi repo luo <tunnus>')
-  } catch (e) { process.stderr.write(`tiimi: ${e instanceof Este ? e.message : `odottamaton virhe: ${e.message}`}\n`); process.exitCode = 1 }
+  try { process.stdout.write(komento(realpathSync(process.cwd()))) }
+  catch (e) { process.stderr.write(`tiimi: ${e instanceof Este ? e.message : `odottamaton virhe: ${e.message}`}\n`); process.exitCode = 1 }
 }
+
+if (process.argv[1] && basename(process.argv[1]) === 'repo.mjs') aja(kansio => {
+  const [komento, ...args] = process.argv.slice(2)
+  if (komento === 'tarkista') { const v = valinnat(args); return kerro(tarkista(kansio, v), v.kaikki) }
+  if (komento !== 'luo') este('käyttö: tiimi repo tarkista | tiimi repo luo <tunnus> | tiimi repo pura [<tunnus>]')
+  const [tunnus, ...loput] = args
+  if (!/^[0-9a-f]{12}$/.test(tunnus ?? '')) este('anna listan tunnus: tiimi repo luo <tunnus> (tunnuksen tulostaa tiimi repo tarkista)')
+  const r = luo(kansio, tunnus, valinnat(loput))
+  return `${r.uusi ? 'Repo on luotu tähän kansioon' : 'Ensimmäinen versio on tallennettu'}: ${tiedostoa(r.maara)}. Mitään ei lähetetty verkkoon.\n${r.osoite ? `Tallentaja: ${r.nimi}. Sähköpostin paikalla on keksitty osoite ${r.osoite}, vain tässä repossa.\n` : ''}`
+})

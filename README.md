@@ -55,6 +55,7 @@ salaisuudet ja isot tiedostot), ja repo luodaan vasta, kun hyväksyt listan. Se 
 | `/tiimi siivoa` | poistaa valmiit työpuut luvallasi ja näyttää ensin, mitä gitin ohittamia tiedostoja niissä on |
 | `/tiimi lopeta` | sulkee tiimin; keskeneräinen työ jää talteen |
 | `/tiimi lopeta bugijahti` | sulkee yhden agentin, eikä `/tiimi jatka` palauta sitä |
+| `/tiimi pura` | poistaa tiimin luoman git-repon ja työpuut luvallasi ja näyttää ensin, mitä katoaa; tiedostosi säilyvät |
 | `/agentit` | avaa ja tiivistää agenttilistan (vain Claude Code) |
 | `/tiimi-tila` | näyttää työpuut, haarat ja istunnot |
 
