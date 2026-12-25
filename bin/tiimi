@@ -1482,7 +1482,7 @@ lopeta() {
   nimet_selitteella "toisessa tmux-istunnossa" "  " <<<"$siirretyt"
   nimet_selitteella "taustalla" "  " <<<"$taustalla"
   if [ "$kylla" = 0 ]; then
-    read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
+    read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus || [ -n "$vastaus" ] || virhe "ei suljettu, koska vahvistusta ei saatu"
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
@@ -1514,7 +1514,7 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   grep -Fxq -- "$nimi" <<<"$nimet" || virhe "istuntoa ei ole: $nimi. Istunnot: $(tr '\n' ' ' <<<"$nimet")"
   kokoonpanossa_on "$nimi" || agentin_ruutu "$nimi" >/dev/null || virhe "$nimi on oma ikkunasi, ei tiimin istunto: sulje se itse"
   if [ "$2" = 0 ]; then
-    read -r -p "Suljetaanko $nimi? Keskeneräinen työ jää työpuihin, mutta tiimi jatka ei palauta istuntoa. [k/E] " vastaus || true
+    read -r -p "Suljetaanko $nimi? Keskeneräinen työ jää työpuihin, mutta tiimi jatka ei palauta istuntoa. [k/E] " vastaus || [ -n "$vastaus" ] || virhe "ei suljettu, koska vahvistusta ei saatu"
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
