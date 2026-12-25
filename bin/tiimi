@@ -209,10 +209,12 @@ paahaara() {
   for h in origin/main origin/master main master; do
     if git rev-parse -q --verify "$h" >/dev/null 2>&1; then printf '%s' "$h"; return; fi
   done
+  if h="$(git -C "$juuri" symbolic-ref -q --short HEAD)"; then printf '%s' "$h"; return; fi # pääkopiossa on auki päähaara
   virhe "päähaaraa ei löytynyt"
 }
 
 maara() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $3"; fi; } # maara <luku> <yksikkö> <monikko>
+istunnon_nimella() { case "$1" in ''|-*) virhe "$2 vaatii istunnon nimen" ;; esac; } # istunnon_nimella <nimi> <komento>
 yksi_rivi() { printf '%s' "$1" | tr '\n\t' '  '; }
 nyt() { date +%s; }
 kello() { date -d "@$1" '+%d.%m. %H:%M' 2>/dev/null || date -r "$1" '+%d.%m. %H:%M'; }
@@ -233,13 +235,20 @@ liity_istuntoon() {
 
 TYOKANSIO="${juuri//#/##}" # tmux tulkitsee kansion muotoiluna
 
+# lyhyena <nimi> <komentorivi>: tmux ei ota vastaan yli 16 kilotavun komentoa, joten pitkä toimeksianto ajetaan tiedostosta.
+lyhyena() {
+  if [ "$(printf '%s' "$2" | wc -c)" -lt 8000 ]; then printf '%s' "$2"; return; fi
+  mkdir -p "$tilakansio/komennot"; printf '%s\n' "$2" > "$tilakansio/komennot/$1.sh"
+  printf 'exec bash %q' "$tilakansio/komennot/$1.sh"
+}
+
 # avaa_ikkuna <nimi> <komentorivi>: ensimmäinen ikkuna luo tmux-istunnon, muut liittyvät siihen.
 avaa_ikkuna() {
   if on_kaynnissa; then
-    tmux new-window -d -t "=$istunto:" -n "$1" -c "$TYOKANSIO" "$2" 8>&-
+    tmux new-window -d -t "=$istunto:" -n "$1" -c "$TYOKANSIO" "$(lyhyena "$1" "$2")" 8>&-
     sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
   else
-    tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" "$2" 8>&- # palvelin jäisi pitämään käynnistysvuoroa
+    tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" "$(lyhyena "$1" "$2")" 8>&- # palvelin jäisi pitämään käynnistysvuoroa
   fi
 }
 
@@ -289,7 +298,7 @@ johtaja() {
   if [ "${1:-}" = "--gemini" ]; then gemini=1; shift; fi
   local tunniste="${1:-}"
   if [ -z "$tunniste" ]; then if [ "$gemini" = 1 ]; then tunniste="${ANTIGRAVITY_CONVERSATION_ID:-}"; else tunniste="${CLAUDE_CODE_SESSION_ID:-}"; fi; fi
-  case "$tunniste" in ''|*[!A-Za-z0-9-]*) virhe "johtaja: istunnon tunniste puuttuu (aja agentin istunnossa)" ;; esac
+  case "$tunniste" in -*) virhe "tuntematon valinta: $tunniste" ;; ''|*[!A-Za-z0-9-]*) virhe "johtaja: istunnon tunniste puuttuu (aja agentin istunnossa)" ;; esac
   lukittuna johtajat kirjaa_johtaja "$tunniste" "$johtajat"
   if [ "$gemini" = 1 ]; then
     # Tilarivi ajetaan joka istunnossa: johtajan se tunnistaa tästä tiedostosta.
@@ -412,9 +421,12 @@ vuoro() {
   case "$toiminto" in
     tila) lukittuna vuoro vuoro_tila ;;
     ota)
-      local nimi="${1:-}"; [ -n "$nimi" ] || virhe "vuoro ota vaatii istunnon nimen"; shift
+      local nimi="${1:-}"; istunnon_nimella "$nimi" "vuoro ota"; shift
       local odota=0
-      if [ "${1:-}" = "--odota" ]; then odota="${2:-}"; case "$odota" in ''|*[!0-9]*) virhe "--odota vaatii minuutit" ;; esac; fi
+      case "${1:-}" in
+        --odota) odota="${2:-}"; case "$odota" in ''|*[!0-9]*) virhe "--odota vaatii minuutit" ;; esac ;;
+        ?*) virhe "tuntematon valinta: $1" ;;
+      esac
       local loppu=$(( $(nyt) + 10#$odota * 60 )) # 10#: 08 ei ole oktaaliluku
       while :; do
         if lukittuna vuoro vuoro_yrita "$nimi"; then echo "Vuoro on sinun ($nimi). Vapauta: tiimi vuoro vapauta \"$nimi\""; return 0; fi
@@ -441,8 +453,9 @@ paatos_tee() {
   case "$toiminto" in
     lisaa)
       [ $# -ge 2 ] || virhe "paatos lisaa <nimi> <kysymys> [<vaihtoehto>...]"
+      { [ -n "${1//[[:space:]]/}" ] && [ -n "${2//[[:space:]]/}" ]; } || virhe "nimi ja kysymys eivät saa olla tyhjiä"
       local rivi; rivi="$(nyt)"$'\t'"$(yksi_rivi "$1")"$'\t'"$(yksi_rivi "$2")"; shift 2
-      local v; for v in "$@"; do rivi+=$'\t'"$(yksi_rivi "$v")"; done
+      local v; for v in "$@"; do [ -z "$v" ] || rivi+=$'\t'"$(yksi_rivi "$v")"; done
       printf '%s\n' "$rivi" >> "$paatokset"
       echo "Lisätty päätösjonoon (jonossa $(wc -l < "$paatokset"))." ;;
     lista)
@@ -484,7 +497,7 @@ muisti() {
 #
 # Selaimia on koko tiimissä auki yksi kerrallaan. Otteluajot ja muut pitkät mittaukset kulkevat yhteisen jonon
 # kautta. Nopeustesti ajetaan komennolla hiljaa, joka pysäyttää jonon ajot (SIGSTOP) ja jatkaa ne lopuksi.
-# Tila: ajot/jono/<pid> odottavat, ajot/kaynnissa/<pid> käynnissä olevat (pid = prosessiryhmä).
+# Tila: ajot/jono/<pid> odottavat, ajot/kaynnissa/<pid> käynnissä olevat (pid = prosessi-istunto).
 
 ajot="$tilakansio/ajot"
 selainlukko="$tilakansio/selain"
@@ -511,15 +524,21 @@ kirjanpito_kiinni() {
 kirjanpito_auki() { kirjanpito_minulla=0; rmdir "$ajot/lukko" 2>/dev/null || true; }
 kirjanpito_vapauta() { if [ "$kirjanpito_minulla" = 1 ]; then kirjanpito_auki; fi; }
 
+# viesti_ajolle <signaali> <pid>: ajolla on oma istuntonsa (setsid). Pelkkä prosessiryhmä ei riitä: esimerkiksi timeout tekee omansa.
+viesti_ajolle() { pkill "-$1" -s "$2" 2>/dev/null || true; }
 viesti_ajoille() { # viesti_ajoille STOP|CONT
   local f
-  for f in "$ajot"/kaynnissa/*; do [ -f "$f" ] || continue; kill "-$1" -- "-$(basename "$f")" 2>/dev/null || true; done
-  return 0
+  for f in "$ajot"/kaynnissa/*; do [ -f "$f" ] || continue; viesti_ajolle "$1" "$(basename "$f")"; done
 }
 
 # Poistaa kuolleiden prosessien jäljet. Jos hiljaisuuden pyytäjä on kaatunut, ajot jatkuvat.
 ajot_siivoa() {
-  local f
+  local f kone; kone="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+  if [ "$kone" != "$(cat "$ajot/kone" 2>/dev/null)" ]; then
+    # Kone on käynnistetty uudestaan: samat numerot voivat olla jo muilla prosesseilla.
+    if [ -f "$ajot/kone" ]; then rm -f "$ajot"/jono/* "$ajot"/kaynnissa/*; rm -rf "$hiljaisuus"; fi
+    printf '%s\n' "$kone" > "$ajot/kone"
+  fi
   for f in "$ajot"/jono/* "$ajot"/kaynnissa/*; do
     [ -f "$f" ] || continue
     elossa "$(basename "$f")" || rm -f "$f"
@@ -538,7 +557,7 @@ jonon_karki() { jonon_alku 1; }
 ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se on vielä käynnissä
   kirjanpito_vapauta; rm -f "$ajot/jono/$$"
   if [ -n "${ajo_pid:-}" ]; then
-    if elossa "$ajo_pid"; then kill -TERM -- "-$ajo_pid" 2>/dev/null || true; kill -CONT -- "-$ajo_pid" 2>/dev/null || true; fi
+    if elossa "$ajo_pid"; then viesti_ajolle TERM "$ajo_pid"; viesti_ajolle CONT "$ajo_pid"; fi
     rm -f "$ajot/kaynnissa/$ajo_pid"
   fi
   return 0
@@ -560,10 +579,13 @@ ajo() {
     esac
   done
   [ $# -gt 0 ] || virhe "ajo vaatii komennon: tiimi ajo \"<nimi>\" -- <komento>"
+  local koneessa; koneessa="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)"
+  # Ajo, joka ei voi koskaan alkaa, tukkisi jonon.
+  [ "${koneessa:-0}" = 0 ] || [ "$raja" -lt "$koneessa" ] || virhe "ajo vaatii muistia $raja Mt, mutta koneessa on yhteensä $koneessa Mt"
   ajo_pid=""
   trap ajo_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
-  mkdir -p "$ajot/jono" "$ajot/kaynnissa"
-  printf '%s\t%s\t%s\t%s\t%s\n' "$tarkeys" "$(nyt)" "$$" "$(yksi_rivi "$nimi")" "$(yksi_rivi "$*")" > "$ajot/jono/$$"
+  kirjanpito_kiinni; ajot_siivoa; kirjanpito_auki # vanhat jäljet pois ennen omaa merkintää
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tarkeys" "$(nyt)" "$$" "$(yksi_rivi "$nimi")" "$raja" "$(yksi_rivi "$*")" > "$ajot/jono/$$"
   while [ -z "$ajo_pid" ]; do
     kirjanpito_kiinni; ajot_siivoa
     local edellinen; edellinen="$(cat "$ajot/edellinen" 2>/dev/null || echo 0)"
@@ -596,8 +618,8 @@ ajo_tila() {
     IFS=$'\t' read -r nimi alku komento < "$f"
     printf '  käynnissä: %s, %d min, %.70s\n' "$nimi" $(( ($(nyt) - alku) / 60 )) "$komento"
   done
-  { cat "$ajot"/jono/* 2>/dev/null || true; } | sort -t$'\t' -k1,1n -k2,2n -k3,3n | while IFS=$'\t' read -r tarkeys _ _ nimi komento; do
-    printf '  jonossa: %s, tärkeys %s, %.70s\n' "$nimi" "$tarkeys" "$komento"
+  { cat "$ajot"/jono/* 2>/dev/null || true; } | sort -t$'\t' -k1,1n -k2,2n -k3,3n | while IFS=$'\t' read -r tarkeys _ _ nimi raja komento; do
+    printf '  jonossa: %s, tärkeys %s%s, %.70s\n' "$nimi" "$tarkeys" "$(muisti "$raja" >/dev/null 2>&1 || echo ", odottaa muistia ($raja Mt)")" "$komento"
   done
   if [ -d "$hiljaisuus" ]; then echo "  Hiljainen hetki: $(cat "$hiljaisuus/kuka" 2>/dev/null || echo tuntematon), ajot ovat tauolla."; fi
 }
@@ -609,7 +631,7 @@ hiljaa_lopeta() {
 }
 
 hiljaa() {
-  local nimi="${1:-}"; [ -n "$nimi" ] || virhe "hiljaa vaatii istunnon nimen"; shift
+  local nimi="${1:-}"; istunnon_nimella "$nimi" hiljaa; shift
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || virhe "hiljaa vaatii komennon: tiimi hiljaa \"<nimi>\" -- <komento>"
   trap hiljaa_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
@@ -628,6 +650,9 @@ hiljaa() {
   return "$tulos"
 }
 
+# Kaatuneen pyytäjän jälki ei ole hiljainen hetki. Aivan alussa numeroa ei ole vielä kirjattu.
+on_hiljaista() { [ -d "$hiljaisuus" ] && { [ ! -s "$hiljaisuus/pid" ] || elossa "$(cat "$hiljaisuus/pid" 2>/dev/null)"; }; }
+
 selain_tila() { haltijan_tila Selain "$selainlukko"; }
 
 selain_yrita() { # selain_yrita <nimi> <raja>; ajetaan lukittuna
@@ -637,7 +662,7 @@ selain_yrita() { # selain_yrita <nimi> <raja>; ajetaan lukittuna
     rm -rf "$selainlukko"
   fi
   # Hiljaisen hetken aikana selaimen saa vain sen pitäjä (selainmittaus).
-  if [ -d "$hiljaisuus" ] && [ "$(cat "$hiljaisuus/kuka" 2>/dev/null)" != "$1" ]; then return 1; fi
+  if on_hiljaista && [ "$(haltija "$hiljaisuus")" != "$1" ]; then return 1; fi
   muisti "$2" >/dev/null || return 1
   kirjaa_haltija "$selainlukko" "$1"
 }
@@ -661,7 +686,7 @@ selain() {
   case "$toiminto" in
     tila) lukittuna selain selain_tila ;;
     ota)
-      local nimi="${1:-}" raja=3500 odota=0; [ -n "$nimi" ] || virhe "selain ota vaatii istunnon nimen"; shift
+      local nimi="${1:-}" raja=3500 odota=0; istunnon_nimella "$nimi" "selain ota"; shift
       while [ $# -gt 0 ]; do
         case "$1" in
           --webgl) raja=4500; shift ;;
@@ -673,7 +698,9 @@ selain() {
       local loppu=$(( $(nyt) + 10#$odota * 60 )) # 10#: 08 ei ole oktaaliluku
       while :; do
         if lukittuna selain selain_yrita "$nimi" "$raja"; then echo "Selain on sinun ($nimi). Vapauta heti, kun suljet sen: tiimi selain vapauta \"$nimi\""; return 0; fi
-        if [ "$(nyt)" -ge "$loppu" ]; then selain_tila; muisti "$raja" || true; echo "Selainta ei saa avata nyt."; return 1; fi
+        if [ "$(nyt)" -ge "$loppu" ]; then
+          selain_tila; if on_hiljaista; then echo "Hiljainen hetki: $(haltija "$hiljaisuus")."; fi
+          muisti "$raja" || true; echo "Selainta ei saa avata nyt."; return 1; fi
         sleep 5
       done ;;
     vapauta)
@@ -857,7 +884,11 @@ kaynnista() {
     lupatila="${lupatila:-oletus}"
     case "$lupatila" in oletus|auto|accept-edits|plan|always-proceed|proceed-in-sandbox|request-review|strict) ;; *) virhe "tuntematon lupatila: $lupatila" ;; esac
     gemini_luvat_riittavat "$lupatila" || echo "Huom: näillä luvilla istunnot eivät pääse työpuihin, tmuxiin eivätkä verkkoon ilman lupakysymyksiä. Ilman kysymyksiä: --tila always-proceed"
-  else lupatila="${lupatila:-auto}"; fi
+  else
+    command -v "$CLAUDE" >/dev/null || virhe "Claude Code (claude) puuttuu"
+    lupatila="${lupatila:-auto}"
+    case "$lupatila" in auto|acceptEdits|bypassPermissions|manual|dontAsk|plan|default) ;; *) virhe "tuntematon lupatila: $lupatila" ;; esac
+  fi
 
   # Valmiit tehtävät määräävät lisäysistuntojen määrän, ellei suurempaa määrää annettu erikseen.
   local tehtavia="${#lisays_tehtavat[@]}"
@@ -888,6 +919,12 @@ kaynnista() {
     [ "$maarite" != "$rooli" ] && ohje="${maarite#*=}"
     case "$rooli" in ''|*[!a-z0-9-]*) virhe "roolin nimi saa sisältää vain merkkejä a–z, 0–9 ja -: $rooli" ;; esac
     skilli_on "$valittu" "$rooli" || virhe "roolia ei ole: $rooli (ei skilliä $(skillikansiot "$valittu" | head -n1)/$rooli)"
+    # Oletusrooliin voi antaa ohjeen myös näin. Muuten sama rooli on tiimissä vain kerran.
+    for i in ${roolit[@]+"${!roolit[@]}"}; do
+      [ "${roolit[$i]%%$'\t'*}" = "$rooli" ] || continue
+      [ "${roolit[$i]#*$'\t'}" = "/$rooli" ] || virhe "rooli on annettu kahdesti: $rooli"
+      unset "roolit[$i]"
+    done
     roolit+=("$rooli"$'\t'"/$rooli${ohje:+ $(yksi_rivi "$ohje")}")
   done
   if [ "${#roolit[@]}" = 0 ]; then
@@ -902,24 +939,25 @@ kaynnista() {
 
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
     : > "$kokoonpano"; echo "$valittu" > "$tilakansio/ohjelma"
-    { git rev-parse "$(paahaara)" 2>/dev/null || echo "-"; nyt; } > "$tilakansio/alku"
+    { git rev-parse -q --verify "$(paahaara 2>/dev/null)" || echo "-"; nyt; } > "$tilakansio/alku"
   fi
 
   [ "$kuiva" = 1 ] || rm -f "$tilakansio/lopetettu"
 
-  local rivi nimi kehote tunniste ajo avattu=0
+  local rivi nimi kehote tunniste ajo avattu=0 varatut=" "
   for rivi in "${roolit[@]}"; do
     nimi="${rivi%%$'\t'*}"; kehote="${rivi#*$'\t'}"
     if [ "$lisataan" = 1 ]; then
       # Lisäysistunnot numeroidaan olemassa olevien perään, muut roolit ovat kukin vain kerran.
       if [ "${nimi#lisays-}" != "$nimi" ]; then
-        local n=1; while ikkuna_on "lisays-$n" || grep -q "^lisays-$n"$'\t' "$kokoonpano" 2>/dev/null; do n=$((n + 1)); done
+        local n=1; while ikkuna_on "lisays-$n" || grep -q "^lisays-$n"$'\t' "$kokoonpano" 2>/dev/null || [[ "$varatut" == *" lisays-$n "* ]]; do n=$((n + 1)); done
         nimi="lisays-$n"
         [ "$kehote" = "/lisays" ] && continue # tyhjää lisäysistuntoa ei lisätä käynnissä olevaan tiimiin
       elif ikkuna_on "$nimi"; then
         echo "  $nimi on jo käynnissä, ohitetaan."; continue
       fi
     fi
+    varatut+="$nimi "
     tunniste="$(uusi_tunniste)"
     ajo="$(komentorivi "$nimi" "$tunniste" "$kehote" "$lupatila" 0)"
     if [ "$kuiva" = 1 ]; then echo "[$nimi] (cd $juuri && $ajo)"; continue; fi
@@ -960,7 +998,7 @@ jatka() {
     if [ "$kuiva" = 1 ]; then echo "[$nimi] $tapa: (cd $juuri && $ajo)"; continue; fi
     echo "  $nimi $tapa."
     [ "$(ohjelma)" = claude ] || gemini_uudestaan "$nimi"
-    if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$TYOKANSIO" "$ajo"
+    if on_kaynnissa && ikkuna_on "$nimi"; then tmux respawn-window -k -t "=$istunto:=$nimi" -c "$TYOKANSIO" "$(lyhyena "$nimi" "$ajo")"
     else avaa_ikkuna "$nimi" "$ajo"; fi
     avattu=$((avattu + 1))
   done < "$kokoonpano"
