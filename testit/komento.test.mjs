@@ -168,6 +168,12 @@ test('siivoa näyttää .env-tiedostot aina ensimmäisinä, myös ohitetun kansi
   writeFileSync(join(polku, '.env.malli'), 'x'); assert.match(y.ok('siivoa', '--ika', '0'), /Ei siivottavaa/) // ei ohitettu: työ on kesken
 })
 
+test('siivoa: tiedostonimi, joka ei ole UTF-8:aa, ei katkaise ohitettujen listaa', t => {
+  const y = ymparisto(t, { origin: true }), polku = join(y.juuri, 'Koe-a'); writeFileSync(join(y.repo, '.git/info/exclude'), '*.o\n')
+  y.git('worktree', 'add', '-q', polku, '-b', 'feat/a', 'origin/main'); for (const f of ['a.o', 'ty\xf6.o', 'z.o']) writeFileSync(Buffer.from(join(polku, f), 'latin1'), '')
+  const r = y.aja('siivoa', '--ika', '0', { env: { LC_ALL: 'C.UTF-8' } }); assert.equal(r.virhe, ''); assert.match(r.ulos, /\n {4}a\.o\n {4}ty.+\.o\n {4}z\.o\n/)
+})
+
 test('siivoa: pelkkä tarkistus ei tee työpuusta tuoretta', t => {
   const y = ymparisto(t, { origin: true }), polku = join(y.juuri, 'Koe-a')
   y.git('worktree', 'add', '-q', polku, '-b', 'feat/a', 'origin/main')

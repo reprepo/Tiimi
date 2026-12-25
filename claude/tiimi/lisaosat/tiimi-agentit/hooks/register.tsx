@@ -158,6 +158,9 @@ const avaaIstunto = async ($: EngineInterface, nimi: string) => {
     if (nyt && !nyt.agentit.some(a => a.nimi === nimi)) await kerro(`${nimi} suljettiin`)
   } catch (v) {
     // Claude Code ei anna terminaalia esimerkiksi silloin, kun käynnissä oleva vuoro alkoi toisen istunnon viestistä.
+    // Windows Terminalissa istunto avataan silloin uuteen välilehteen, muualla neuvotaan toinen tapa.
+    await kerro(`Avataan ${nimi} uuteen välilehteen…`)
+    if (await tiimiKomento($, ['avaa', '--valilehti', nimi]).then(() => true, () => false)) return await kerro(`${nimi} avattiin uuteen välilehteen`)
     await kerro(`Claude Code ei anna avata istuntoa juuri nyt. Yritä uudestaan, kun tämä vuoro on päättynyt, tai aja toisessa terminaalissa projektin kansiossa: tiimi avaa ${nimi} (${virheteksti(v).replace(/^.* refused: /, '')})`)
   } finally {
     avataan = false

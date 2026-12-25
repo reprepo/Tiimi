@@ -35,7 +35,7 @@ mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"
 [ -e "$HOME/.claude/projects/p/$sid.jsonl" ] || printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"johtajan-sid","via":"subprocess","started":"%s"}]}\n' "$sid" "$sid" > "$HOME/.claude/projects/p/$sid.jsonl"
 [ -e "$HOME/ei-vastaa" ] || echo '{"type":"assistant"}' >> "$HOME/.claude/projects/p/$sid.jsonl"
 tila="$HOME/.claude/sessions/$$.json"; trap 'rm -f "$tila"' EXIT
-kirjaa() { printf '{"pid":%s,"procStart":"%s","sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$(cut -d' ' -f22 /proc/$$/stat)" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
+kirjaa() { printf '{"pid":%s,"procStart":"%s","sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$(cut -d' ' -f22 /proc/$$/stat)" "$sid" "\${nimi//\\"/\\\\\\"}" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
 kirjaa
 while printf '> '; read -r rivi; do
   printf '%s: %s\\n' "$nimi" "$rivi" >> "$HOME/saadut"
@@ -50,9 +50,9 @@ while printf '> '; read -r rivi; do
 done
 `
 
-export function ymparisto(t, { origin = false } = {}) {
+export function ymparisto(t, { origin = false, nimi = 'Koe repo.v1' } = {}) {
   const juuri = realpathSync(mkdtempSync(join(tmpdir(), 'tiimi-komento-')))
-  const koti = join(juuri, 'koti'), repo = join(juuri, 'Koe repo.v1'), kaareet = join(juuri, 'bin'), pistoke = join(juuri, 'tmux.sock')
+  const koti = join(juuri, 'koti'), repo = join(juuri, nimi), kaareet = join(juuri, 'bin'), pistoke = join(juuri, 'tmux.sock')
   for (const d of [koti, repo, kaareet]) mkdirSync(d)
   const kaare = (nimi, sisalto) => { writeFileSync(join(kaareet, nimi), sisalto); chmodSync(join(kaareet, nimi), 0o755) }
   // Tiedosto katkaise: komento, jonka jälkeen sen ajanut tiimi-komento tapetaan.
@@ -83,7 +83,7 @@ yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" 
   const valinnat = (lisaa = {}) => ({ cwd: lisaa.cwd ?? repo, env: { ...env, ...lisaa.env } })
   const tulos = r => ({ koodi: r.status, ulos: r.stdout, virhe: r.stderr, kaikki: r.stdout + r.stderr })
   const y = {
-    juuri, koti, repo, env, git, muisti, istunto: 'tiimi-Koe repo-v1', tila: join(repo, '.git/tiimi'),
+    juuri, koti, repo, env, git, muisti, kaare, istunto: `tiimi-${nimi.replace(/[.:#]/g, '-')}`, tila: join(repo, '.git/tiimi'),
     aja: (...a) => { const v = typeof a.at(-1) === 'object' ? a.pop() : {}; return tulos(spawnSync(KOMENTO, a, { ...valinnat(v), input: v.syote ?? '', encoding: 'utf8', timeout: 60e3 })) },
     // Onnistunut ajo: palauttaa tulosteen.
     ok: (...a) => { const r = y.aja(...a); assert.equal(r.koodi, 0, `tiimi ${a.filter(x => typeof x === 'string').join(' ')}: ${r.kaikki}`); return r.ulos },

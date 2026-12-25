@@ -71,10 +71,11 @@ export function ikkunanProsessi(pid) {
   } catch { return { ika: 0, sulkeutunut: false } }
 }
 
-/** Prosessin käynnistyshetki: erottaa saman numeron saaneen toisen ohjelman. */
+/** Kenttä tiedostosta /proc/<pid>/stat, laskettuna ohjelman nimen jälkeen: 0 = tila. Tyhjä, jos prosessia ei ole. */
 const prosessinTieto = (pid, kentta) => {
   try { const stat = readFileSync(`/proc/${pid}/stat`, 'utf8'); return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[kentta] } catch { return '' }
 }
+/** Prosessin käynnistyshetki: erottaa saman numeron saaneen toisen ohjelman. */
 export const kaynnistyshetki = pid => prosessinTieto(pid, 19)
 // Agentin ruutu alkaa komennolla (bash -c … tai pitkänä tiedostosta), ja agentin sulkeuduttua sen tilalla on komentorivi.
 export const komentorivilla = pid => { const valinta = lueTeksti(`/proc/${pid}/cmdline`).split('\0')[1] ?? ''; return valinta !== '-c' && !valinta.includes('/tiimi/komennot/') }
