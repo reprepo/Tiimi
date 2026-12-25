@@ -294,6 +294,9 @@ toimita() ( # oma alikuori: lukko vapautuu aina
   echo "Viesti toimitettu: $nimi."
 )
 
+# lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
+lukittuna() { ( flock 9; "${@:2}" ) 9>"$tilakansio/$1.flock"; }
+
 # --- Merge-vuoro --------------------------------------------------------------------------------
 
 vuoro_tila() {
@@ -307,46 +310,44 @@ vuoro_tila() {
   fi
 }
 
-vuoro_yrita() { # paluuarvo 0, jos vuoro saatiin
+vuoro_yrita() { # paluuarvo 0, jos vuoro saatiin; ajetaan lukittuna
   local nimi="$1"
-  if mkdir "$vuorolukko" 2>/dev/null; then
-    printf '%s\n' "$nimi" > "$vuorolukko/kuka"; nyt > "$vuorolukko/alku"; return 0
+  if [ -d "$vuorolukko" ]; then
+    local kuka alku
+    kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
+    alku="$(cat "$vuorolukko/alku" 2>/dev/null || echo 0)"
+    if [ "$kuka" = "$nimi" ]; then return 0; fi # sama istunto kysyy uudestaan
+    [ $(( ($(nyt) - alku) / 60 )) -ge "$VUORO_VANHENEE_MIN" ] || return 1
+    rm -rf "$vuorolukko" # haltija on luultavasti kaatunut
+    echo "Vanhentunut vuoro vapautettu (oli: $kuka, $(kello "$alku"))." >&2
   fi
-  local kuka alku
-  kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
-  alku="$(cat "$vuorolukko/alku" 2>/dev/null || echo 0)"
-  if [ "$kuka" = "$nimi" ]; then return 0; fi # sama istunto kysyy uudestaan
-  if [ $(( ($(nyt) - alku) / 60 )) -ge "$VUORO_VANHENEE_MIN" ]; then
-    # Vanhentunut vuoro: haltija on luultavasti kaatunut. Siirto nimeämällä on atominen.
-    if mv "$vuorolukko" "$vuorolukko.vanha.$$" 2>/dev/null; then
-      rm -rf "$vuorolukko.vanha.$$"
-      echo "Vanhentunut vuoro vapautettu (oli: $kuka, $(kello "$alku"))." >&2
-      vuoro_yrita "$nimi"; return $?
-    fi
-  fi
-  return 1
+  mkdir "$vuorolukko" && nyt > "$vuorolukko/alku" && printf '%s\n' "$nimi" > "$vuorolukko/kuka"
+}
+
+vuoro_vapauta() {
+  [ -d "$vuorolukko" ] || { echo "Vuoro oli jo vapaa."; return 0; }
+  local kuka; kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
+  [ "$kuka" = "$1" ] || virhe "vuoro ei ole sinun vaan istunnon \"$kuka\""
+  rm -rf "$vuorolukko"; echo "Vuoro vapautettu."
 }
 
 vuoro() {
   local toiminto="${1:-tila}"; shift || true
   case "$toiminto" in
-    tila) vuoro_tila ;;
+    tila) lukittuna vuoro vuoro_tila ;;
     ota)
       local nimi="${1:-}"; [ -n "$nimi" ] || virhe "vuoro ota vaatii istunnon nimen"; shift
       local odota=0
       if [ "${1:-}" = "--odota" ]; then odota="${2:-}"; case "$odota" in ''|*[!0-9]*) virhe "--odota vaatii minuutit" ;; esac; fi
-      local loppu=$(( $(nyt) + odota * 60 ))
+      local loppu=$(( $(nyt) + 10#$odota * 60 )) # 10#: 08 ei ole oktaaliluku
       while :; do
-        if vuoro_yrita "$nimi"; then echo "Vuoro on sinun ($nimi). Vapauta: tiimi vuoro vapauta \"$nimi\""; return 0; fi
+        if lukittuna vuoro vuoro_yrita "$nimi"; then echo "Vuoro on sinun ($nimi). Vapauta: tiimi vuoro vapauta \"$nimi\""; return 0; fi
         if [ "$(nyt)" -ge "$loppu" ]; then vuoro_tila; echo "Vuoroa ei saatu. Yritä uudelleen: tiimi vuoro ota \"$nimi\" --odota 9"; return 1; fi
         sleep 15
       done ;;
     vapauta)
       local nimi="${1:-}"; [ -n "$nimi" ] || virhe "vuoro vapauta vaatii istunnon nimen"
-      [ -d "$vuorolukko" ] || { echo "Vuoro oli jo vapaa."; return 0; }
-      local kuka; kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
-      [ "$kuka" = "$nimi" ] || virhe "vuoro ei ole sinun vaan istunnon \"$kuka\""
-      rm -rf "$vuorolukko"; echo "Vuoro vapautettu." ;;
+      lukittuna vuoro vuoro_vapauta "$nimi" ;;
     pakota-vapautus)
       [ -d "$vuorolukko" ] || { echo "Vuoro oli jo vapaa."; return 0; }
       vuoro_tila; rm -rf "$vuorolukko"; echo "Vuoro vapautettu pakolla." ;;
@@ -546,12 +547,12 @@ selain_tila() {
   else echo "Selain: vapaa."; fi
 }
 
-selain_yrita() { # selain_yrita <nimi> <raja>
+selain_yrita() { # selain_yrita <nimi> <raja>; ajetaan lukittuna
   if [ -d "$selainlukko" ]; then
     [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$1" ] && return 0
-    local alku; alku="$(cat "$selainlukko/alku" 2>/dev/null || nyt)"
+    local alku; alku="$(cat "$selainlukko/alku" 2>/dev/null || echo 0)"
     [ $(( ($(nyt) - alku) / 60 )) -ge "$SELAIN_VANHENEE_MIN" ] || return 1
-    mv "$selainlukko" "$selainlukko.vanha.$$" 2>/dev/null && rm -rf "$selainlukko.vanha.$$"
+    rm -rf "$selainlukko"
   fi
   # Hiljaisen hetken aikana selaimen saa vain sen pitäjä (selainmittaus).
   if [ -d "$hiljaisuus" ] && [ "$(cat "$hiljaisuus/kuka" 2>/dev/null)" != "$1" ]; then return 1; fi
@@ -560,8 +561,14 @@ selain_yrita() { # selain_yrita <nimi> <raja>
   nyt > "$selainlukko/alku"; printf '%s\n' "$1" > "$selainlukko/kuka"
 }
 
+selain_vapauta() {
+  [ -d "$selainlukko" ] || { echo "Selain oli jo vapaa."; return 0; }
+  [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$1" ] || virhe "selain ei ole sinun. $(selain_tila)"
+  rm -rf "$selainlukko"; echo "Selain vapautettu."
+}
+
 selain_odota() { # odottaa enintään <min>, että selain sulkeutuu
-  local loppu=$(( $(nyt) + $1 * 60 ))
+  local loppu=$(( $(nyt) + 10#$1 * 60 ))
   while [ -d "$selainlukko" ]; do
     [ "$(nyt)" -lt "$loppu" ] || { selain_tila; return 1; }
     sleep 3
@@ -571,7 +578,7 @@ selain_odota() { # odottaa enintään <min>, että selain sulkeutuu
 selain() {
   local toiminto="${1:-tila}"; shift || true
   case "$toiminto" in
-    tila) selain_tila ;;
+    tila) lukittuna selain selain_tila ;;
     ota)
       local nimi="${1:-}" raja=3500 odota=0; [ -n "$nimi" ] || virhe "selain ota vaatii istunnon nimen"; shift
       while [ $# -gt 0 ]; do
@@ -582,17 +589,15 @@ selain() {
           *) virhe "tuntematon valinta: $1" ;;
         esac
       done
-      local loppu=$(( $(nyt) + odota * 60 ))
+      local loppu=$(( $(nyt) + 10#$odota * 60 )) # 10#: 08 ei ole oktaaliluku
       while :; do
-        if selain_yrita "$nimi" "$raja"; then echo "Selain on sinun ($nimi). Vapauta heti, kun suljet sen: tiimi selain vapauta \"$nimi\""; return 0; fi
+        if lukittuna selain selain_yrita "$nimi" "$raja"; then echo "Selain on sinun ($nimi). Vapauta heti, kun suljet sen: tiimi selain vapauta \"$nimi\""; return 0; fi
         if [ "$(nyt)" -ge "$loppu" ]; then selain_tila; muisti "$raja" || true; echo "Selainta ei saa avata nyt."; return 1; fi
         sleep 5
       done ;;
     vapauta)
       local nimi="${1:-}"; [ -n "$nimi" ] || virhe "selain vapauta vaatii istunnon nimen"
-      [ -d "$selainlukko" ] || { echo "Selain oli jo vapaa."; return 0; }
-      [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$nimi" ] || virhe "selain ei ole sinun. $(selain_tila)"
-      rm -rf "$selainlukko"; echo "Selain vapautettu." ;;
+      lukittuna selain selain_vapauta "$nimi" ;;
     odota) local m="${1:-3}"; luku "$m" "selain odota"; selain_odota "$m" && echo "Selain on vapaa." ;;
     *) virhe "tuntematon selainkomento: $toiminto" ;;
   esac
