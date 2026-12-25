@@ -172,8 +172,10 @@ juuri="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 yhteinen="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 tilakansio="$yhteinen/tiimi"
 mkdir -p "$tilakansio"
+# Git siirtää pääkopion asetukset tiedostoon config.worktree, kun työpuilla on omia asetuksia (esim. git sparse-checkout).
+paakopion_asetus() { git config --file "$yhteinen/config" "$1" || git config --file "$yhteinen/config.worktree" "$1" 2>/dev/null || true; }
 # Alimoduulin rivillä on sen git-hakemisto. Oikea kansio on asetuksissa.
-tyokansio="$(git config --file "$yhteinen/config" core.worktree || git config --file "$yhteinen/config.worktree" core.worktree 2>/dev/null || true)"
+tyokansio="$(paakopion_asetus core.worktree)"
 if [ -n "$tyokansio" ]; then juuri="$(cd "$yhteinen" && cd "$tyokansio" && pwd || true)"
 elif [ ! -e "$juuri/.git" ]; then
   # Git-hakemisto on erillään (git init --separate-git-dir). Pääkopion tietää vain siinä ajettu komento, joten se kirjataan muistiin.
@@ -181,7 +183,7 @@ elif [ ! -e "$juuri/.git" ]; then
     juuri="$tyokansio"
     [ "$(cat "$tilakansio/juuri" 2>/dev/null)" = "$juuri" ] || { printf '%s\n' "$juuri" > "$tilakansio/juuri"; } 2>/dev/null || true
   elif [ -s "$tilakansio/juuri" ]; then juuri="$(cat "$tilakansio/juuri")"
-  elif [ "$(git config --file "$yhteinen/config" core.bare || true)" != true ]; then virhe "pääkopiota ei tunneta, koska git-hakemisto on erillään. Aja tiimi ensin pääkopiossa"; fi
+  elif [ "$(paakopion_asetus core.bare)" != true ]; then virhe "pääkopiota ei tunneta, koska git-hakemisto on erillään. Aja tiimi ensin pääkopiossa"; fi
 fi
 [ -d "$juuri" ] || virhe "pääkopiota ei löytynyt"
 repo="$(basename "$juuri")"
@@ -397,9 +399,9 @@ toimita() ( # oma alikuori: lukko vapautuu aina
 # lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
 tarvitsee_flockin() { command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"; }
 lukittuna_jos_voi() { if [ -w "$tilakansio" ]; then lukittuna "$@"; else "${@:2}"; fi; } # pelkkä luku onnistuu myös kirjoitussuojatussa repossa
+tarvitsee_kirjoitusoikeuden() { [ -w "$tilakansio" ] || virhe "tiimin tietoihin ei voi kirjoittaa: $tilakansio"; }
 lukittuna() {
-  tarvitsee_flockin
-  [ -w "$tilakansio" ] || virhe "tiimin tietoihin ei voi kirjoittaa: $tilakansio"
+  tarvitsee_flockin; tarvitsee_kirjoitusoikeuden
   ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
 }
 
@@ -541,6 +543,7 @@ elossa() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
 # muuten kaikki muut odottaisivat lukon vanhenemista 30 sekuntia.
 kirjanpito_minulla=0
 kirjanpito_kiinni() {
+  tarvitsee_kirjoitusoikeuden # muuten lukkoa odotettaisiin loputtomasti
   mkdir -p "$ajot/jono" "$ajot/kaynnissa"
   while ! mkdir "$ajot/lukko" 2>/dev/null; do
     local ika; ika="$(ika_s "$ajot/lukko")"
@@ -568,8 +571,8 @@ viesti_ajolle() {
     }')"
   for signaali in "${@:2}"; do kill "-$signaali" $pidit 2>/dev/null || true; done
 }
-# Tämä komento ja sen kutsujat. Ajo, jonka sisällä komento on, on yksi niistä.
-kutsujat() { ps -eo pid=,ppid= | awk -v p="$$" '{ vanhempi[$1] = $2 } END { while (p > 1 && (p in vanhempi)) { print p; p = vanhempi[p] } }'; }
+# Tämä komento, sen kutsujat ja niiden istunnot. Ajo, jonka sisällä komento on, on yksi niistä, vaikka välistä olisi kuollut kutsuja.
+kutsujat() { ps -eo pid=,ppid=,sid= | awk -v p="$$" '{ vanhempi[$1] = $2; istunto[$1] = $3 } END { while (p > 1 && (p in vanhempi)) { print p; print istunto[p]; p = vanhempi[p] } }'; }
 viesti_ajoille() { # viesti_ajoille STOP|CONT
   local f omat; omat="$(kutsujat)"
   for f in "$ajot"/kaynnissa/*; do
@@ -605,7 +608,7 @@ tarkista_ajot() { kirjanpito_kiinni; ajot_siivoa; kirjanpito_auki; }
 ajoja_kaynnissa() { find "$ajot/kaynnissa" -type f 2>/dev/null | wc -l; }
 jono() { { cat "$ajot"/jono/* 2>/dev/null || true; } | sort -t$'\t' -k1,1n -k2,2n -k3,3n; } # rivit vuorojärjestyksessä
 jonon_alku() { jono | sed -n "1,${1}p" | cut -f3; } # ensimmäisten prosessit
-jonon_pituus() { find "$ajot/jono" -type f | wc -l; }
+jonon_pituus() { find "$ajot/jono" -type f 2>/dev/null | wc -l; }
 
 ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se on vielä käynnissä
   kirjanpito_vapauta; rm -f "$ajot/jono/$$"
@@ -666,7 +669,7 @@ ajo() {
 }
 
 ajo_tila() {
-  tarkista_ajot
+  [ ! -w "$tilakansio" ] || tarkista_ajot # pelkkä luku onnistuu myös kirjoitussuojatussa repossa
   local f nimi alku komento
   echo "Ajoja käynnissä $(ajoja_kaynnissa)/$(ajoja_enintaan), jonossa $(jonon_pituus)."
   for f in "$ajot"/kaynnissa/*; do
