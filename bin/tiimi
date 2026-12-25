@@ -535,6 +535,7 @@ kirjanpito_auki() { kirjanpito_minulla=0; rmdir "$ajot/lukko" 2>/dev/null || tru
 kirjanpito_vapauta() { if [ "$kirjanpito_minulla" = 1 ]; then kirjanpito_auki; fi; }
 
 # viesti_ajolle <signaali> <pid>: ajolla on oma istuntonsa (setsid). Pelkkä prosessiryhmä ei riitä: esimerkiksi timeout tekee omansa.
+tarvitsee_pkillin() { command -v pkill >/dev/null || virhe "pkill puuttuu (paketti procps tai procps-ng)"; } # ilman sitä tauko jäisi hiljaa tekemättä
 viesti_ajolle() { pkill "-$1" -s "$2" 2>/dev/null || true; }
 viesti_ajoille() { # viesti_ajoille STOP|CONT
   local f
@@ -592,6 +593,7 @@ ajo() {
   local koneessa; koneessa="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)"
   # Ajo, joka ei voi koskaan alkaa, tukkisi jonon.
   [ "${koneessa:-0}" = 0 ] || [ "$raja" -lt "$koneessa" ] || virhe "ajo vaatii muistia $raja Mt, mutta koneessa on yhteensä $koneessa Mt"
+  tarvitsee_pkillin
   ajo_pid=""
   trap ajo_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   kirjanpito_kiinni; ajot_siivoa; kirjanpito_auki # vanhat jäljet pois ennen omaa merkintää
@@ -644,6 +646,7 @@ hiljaa() {
   local nimi="${1:-}"; istunnon_nimella "$nimi" hiljaa; shift
   [ "${1:-}" = "--" ] && shift
   [ $# -gt 0 ] || virhe "hiljaa vaatii komennon: tiimi hiljaa \"<nimi>\" -- <komento>"
+  tarvitsee_pkillin
   trap hiljaa_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   local saatu=0
   while [ "$saatu" = 0 ]; do

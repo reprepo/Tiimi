@@ -11,7 +11,7 @@ tar czf "$T/paketti.tar.gz" -C "$T/paketti" Tiimi-main
 # koti <nimi>: tyhjä koti ja claude-jäljitelmä, joka kirjaa kutsut. Koneen omat claude ja agy eivät näy polussa.
 koti() {
   local k="$T/$1" o; mkdir -p "$k/.local/bin" "$k/ohjelmat"
-  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rm rmdir dirname basename readlink uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
+  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free pkill sha256sum mktemp mkdir mv cp rm rmdir dirname basename readlink uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
   printf '#!/bin/bash\n[ "$1" = --version ] && { echo "2.1.358 (Claude Code)"; exit; }\necho "$*" >> "%s/claude.loki"\n' "$k" > "$k/.local/bin/claude"; chmod +x "$k/.local/bin/claude"
   echo "$k"
 }
@@ -48,6 +48,8 @@ testi_puuttuvat() {
   printf '#!/bin/bash\nexec "$@"\n' > "$k/ohjelmat/sudo"; chmod +x "$k/ohjelmat/"{apt-get,sudo}
   u="$(aja "$k")"; ok "puuttuva ohjelma: ilman lupaa vain komento" 'grep -q "install -y tmux" <<<"$u" && [ ! -e $k/apt.loki ] && [ ! -e $k/.local/bin/tiimi ]' || { echo "$u"; return 1; }
   u="$(aja "$k" --kylla)"; ok "puuttuva ohjelma: luvan kanssa asennetaan" 'grep -qx "install -y tmux" $k/apt.loki && [ -x $k/.local/bin/tiimi ]' || { echo "$u"; return 1; }
+  rm "$k/ohjelmat/pkill"; u="$(aja "$k")"; ok "puuttuva pkill: ehdotetaan pakettia procps" 'grep -q "install -y procps" <<<"$u"' || { echo "$u"; return 1; }
+  ln -s "$(command -v pkill)" "$k/ohjelmat/pkill"
   rm "$k/ohjelmat/flock"; u="$(aja "$k")"; ok "puuttuva flock: ehdotetaan pakettia util-linux" 'grep -q "install -y util-linux" <<<"$u"' || { echo "$u"; return 1; }
 }
 testi_gemini() {

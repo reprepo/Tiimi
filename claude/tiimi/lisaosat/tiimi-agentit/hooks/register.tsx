@@ -120,7 +120,10 @@ const avaaNakyma = async ($: EngineInterface, valinta: Valinta) => {
 const avaaIstunto = async ($: EngineInterface, nimi: string) => {
   try {
     const r = await $.process.run(['tiimi', 'avaa', nimi], { cwd: juuri ?? hakemisto, terminal: true })
-    if (r.exitCode !== 0) $.ui.toast(`Istuntoa ${nimi} ei voitu avata. Jos se on kaatunut: /tiimi jatka`)
+    if (r.exitCode !== 0) return $.ui.toast(`Istuntoa ${nimi} ei voitu avata. Jos se on kaatunut: /tiimi jatka`)
+    // tiimi lopeta <ikkuna> päättää myös katselun: ilman ilmoitusta agentti vain katoaisi listasta.
+    const nyt = JSON.parse(await tiimiKomento($, ['agentit', '--json']).catch(() => 'null')) as Tiimi | null
+    if (nyt && !nyt.agentit.some(a => a.nimi === nimi)) $.ui.toast(`${nimi} suljettiin`)
   } catch (v) {
     $.ui.toast(`Istuntoa ei voitu avata: ${virheteksti(v)}`)
   }
