@@ -1285,6 +1285,7 @@ lopeta() {
   # Katseluistunnot pitäisivät ikkunat hengissä, joten ne suljetaan ensin.
   sulje_katselut
   merkitse_vanhat
+  trap '' HUP # komento voi olla itse suljettavassa istunnossa: siirretyt agentit suljetaan vasta sen jälkeen
   if on_kaynnissa; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
   # Muualle siirretyt sekä ikkunat, jotka käyttäjä on liittänyt omaan tmux-istuntoonsa.
   muualla | while read -r nimi ruutu; do tmux kill-pane -t "$ruutu" 2>/dev/null || true; done
