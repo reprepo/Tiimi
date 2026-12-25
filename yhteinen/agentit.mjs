@@ -78,7 +78,7 @@ function tulkitse(rivit, paattynyt) {
     }
   }
   if (paattynyt) raportoi(ehdokas)
-  return { vaiheet, raportit, kesken: ehdokas }
+  return { vaiheet, raportit }
 }
 
 // Kasvattaa luettavaa osuutta, kunnes riittää: yhdellä rivillä voi olla megatavujen kuvakaappaus.
