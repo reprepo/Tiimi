@@ -131,6 +131,6 @@ export function lahde(tilakansio, muisti, nyt) {
     else if (s.tila === 'error') tila = ['tarvitsee', 'virhe']
     else if (s.tila !== 'idle' && st && lueKokonaan(loki(sid), st).kysymys) tila = ['tarvitsee', 'kysymys']
     else if (s.tila !== 'idle' || alit.some(a => a.tila === 'toissa')) tila = ['toissa', '']
-    return { sid, elossa: kaynnissa, alkoi: Math.max(s.vaihtui ?? 0, kaynnissa ? 0 : kaynnistetty), loki: loki(sid), alit, tila, jumissa, kaynnistyy: s.pid === -1 }
+    return { sid, elossa: kaynnissa, alkoi: Math.max(s.vaihtui ?? 0, kaynnistetty), loki: loki(sid), alit, tila, jumissa, kaynnistyy: s.pid === -1 }
   }
 }
