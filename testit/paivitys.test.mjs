@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { odota, rivit, ymparisto } from './ymparisto.mjs'
+import { KOMENTO, odota, rivit, ymparisto } from './ymparisto.mjs'
 
 const REPO = new URL('..', import.meta.url).pathname
 const git = (...a) => execFileSync('git', a, { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1e8 })
@@ -62,6 +62,11 @@ test('päivitys rakenteessa Peli/.bare: vanha tiimi pitää nimensä, ja vasta u
   // Käynnissä: tila, jatko ja lisäys osuvat vanhaan tiimiin, eikä rinnalle synny toista.
   assert.match(y.ok('tila', { cwd }), /katselmus[^]*lisays-1/); assert.match(y.ok('jatka', '--ei-liity', { cwd }), /katselmus on käynnissä[^]*lisays-1 on käynnissä/); assert.deepEqual(paikat(), alussa)
   y.ok('--ei-liity', '--lisays', 'b', { cwd }); await odota(() => y.kutsut().length === 3, 'lisäys'); assert.equal(paikat().length, 3); assert.ok(paikat().every(x => x.startsWith('tiimi--bare|')))
+  // Näkymä ja agentin avaaminen löytävät vanhan tiimin.
+  y.kayttajanTmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '24', '-c', cwd, `'${KOMENTO}' katso`); const kuva = () => y.kayttajanTmux('capture-pane', '-p', '-t', '=oma:')
+  await odota(() => /katselmus/.test(kuva()) && /lisays-2/.test(kuva()), 'näkymä'); assert.match(kuva(), /Tiimi \.bare  0 töissä · 3 odottaa/); y.kayttajanTmux('kill-session', '-t', '=oma')
+  y.kayttajanTmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '24', '-c', cwd, `'${KOMENTO}' avaa '.bare: katselmus'`); await odota(() => /^tiimi--bare-katselu-\d+\|1\|katselmus$/m.test(y.tmux('list-sessions', '-F', '#{session_name}|#{session_attached}|#{window_name}')), 'katselu'); y.kayttajanTmux('kill-session', '-t', '=oma')
+  await odota(() => !/katselu/.test(y.tmux('list-sessions', '-F', '#{session_name}')), 'katselu päättyy')
   // Tallennettu: jatko avaa saman tiimin samalla nimellä.
   y.ok('lopeta', '--kylla', { cwd }); assert.deepEqual(paikat(), []); y.ok('jatka', '--ei-liity', { cwd }); await odota(() => y.kutsut().length === 6 && tilat().every(x => x === 'odottaa'), 'jatko'); assert.ok(paikat().every(x => x.startsWith('tiimi--bare|'))); assert.ok(nimet().every(n => n.startsWith('.bare: ')))
   // Uusi tiimi: projektin nimi, myös --kuiva kertoo sen. Sen jälkeen kaikki komennot käyttävät uutta nimeä.
