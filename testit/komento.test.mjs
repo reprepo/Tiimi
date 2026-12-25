@@ -1,7 +1,7 @@
 // Merge-vuoro, päätösjono, selainlukko, siivous, ohje ja kansio ilman git-repoa. Aja: node --test testit/komento.test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { KOMENTO, SLEEP, nuku, rivit, odota, ymparisto, levyTaynna, mista } from './ymparisto.mjs'
@@ -235,6 +235,17 @@ test('puuttuva git ja repo, jota git ei suostu avaamaan, kerrotaan omina virhein
   const r = y.aja('tila', { env: { PATH: polku } }); assert.equal(r.koodi, 1); assert.match(r.virhe, /^tiimi: git puuttuu\. Asenna se/)
   const v = y.aja('tila', { env: { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } }); assert.equal(v.koodi, 1)
   assert.match(v.virhe, /^tiimi: git ei avaa tätä repoa: .*dubious ownership[^]*safe\.directory/); assert.doesNotMatch(v.virhe, /ei ole git-repo/)
+})
+
+test('työpuu, jonka pääkopio on siirretty, ei ole kansio ilman repoa: virhe kertoo puuttuvan polun', t => {
+  const y = ymparisto(t), cwd = join(y.juuri, 'tyopuu'); y.git('worktree', 'add', '-q', cwd, '-b', 'feat/x'); renameSync(y.repo, join(y.juuri, 'siirretty'))
+  const r = y.aja('tila', { cwd }); assert.equal(r.koodi, 1); assert.match(r.virhe, /^tiimi: git ei avaa tätä repoa: .*\/Koe repo\.v1\/\.git\/worktrees\/tyopuu/); assert.doesNotMatch(r.virhe, /tiimi-alusta/)
+})
+
+test('tiimi ei käynnisty repossa, jossa ei ole yhtään committia: agentit eivät voisi luoda työpuita', t => {
+  const y = ymparisto(t), cwd = join(y.juuri, 'tyhja'); execFileSync('git', ['init', '-q', '-b', 'main', cwd])
+  for (const a of ['--ei-liity', '--kuiva']) { const r = y.aja(a, { cwd }); assert.equal(r.koodi, 1); assert.match(r.virhe, /ei ole vielä yhtään committia[^]*\/tyhja\n.*\/tiimi-alusta/) }
+  assert.equal(y.kutsut().length, 0); assert.equal(y.aja('tila', { cwd }).koodi, 0)
 })
 
 test('ohje mahtuu 80 merkin terminaaliin', () => {
