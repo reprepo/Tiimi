@@ -30,7 +30,9 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 
 ### Push
 
-- `<sääntö: kaikki roolit vihreänä / vain bugijahti ja katselmus / aina kysytään>`
+- Johtaja (istunto, jossa ajettiin `/tiimi`) yhdistää muiden valmiit haarat ja pushaa ne yhdellä pushilla, kun yhdistetyn version koko
+  testisarja on vihreä. Lupaa ei kysytä erikseen. Muut roolit luovuttavat haaransa johtajalle eivätkä pushaa. Ilman johtajaa rooli
+  kysyy luvan ennen pushia. `<tai käyttäjän valitsema muu sääntö>`
 - `<mitä push laukaisee, esim. julkaisun>`
 
 ### Avoimet asiat

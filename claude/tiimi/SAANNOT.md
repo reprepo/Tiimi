@@ -17,7 +17,7 @@ asioiden lista, tarkoitukselliset valinnat ja sudenkuopat.
 Osio voi olla myös `AGENTS.md`- tai `GEMINI.md`-tiedostossa, jos projekti on alustettu Gemini-tiimille.
 
 Jos osiota ei ole, kerro se käyttäjälle ja ehdota komentoa `/tiimi-alusta`. Jos käyttäjä haluaa jatkaa
-ilman sitä, käytä alla olevia oletuksia ja kysy lupa ennen jokaista pushia.
+ilman sitä, käytä alla olevia oletuksia. Pushin oletus on kohdassa 5.
 
 Toimeksiannon alku kertoo, miten aloitat:
 
@@ -88,7 +88,20 @@ ohjeessa lukee "vie päähaaraan merge-vuorolla" tai "ota merge-vuoro ja mergeä
 4. Ristiriidan tai punaisen testin korjaa haaran tekijä. Jos korjaus kestää, haara siirtyy seuraavaan erään.
 5. Poista työpuu ja haara, kun johtaja kertoo niiden olevan päähaarassa. Seuraajarooli siirtää viitteensä heti luovutuksen jälkeen.
 
-Projektin pushsääntö sitoo myös johtajaa.
+### Pushsääntö
+
+Oletus kaikissa projekteissa: johtaja kokoaa muiden valmiit haarat ja pushaa ne yhdellä pushilla, kun yhdistetyn version koko
+testisarja on vihreä. Lupaa ei kysytä erikseen.
+
+- Projektin osioon kirjattu tiukempi sääntö voittaa oletuksen ja sitoo myös johtajaa. "Aina kysytään": johtaja kysyy luvan ennen
+  jokaista pushia. "Vain korjaukset": johtaja pushaa kysymättä erän, jossa on vain bugijahdin ja katselmuksen korjauksia, ja kysyy
+  luvan muihin.
+- Sääntö, joka antaa roolin pushata itse, koskee vain istuntoa, jolla ei ole johtajaa. Johtajan kanssa pushaa aina vain johtaja.
+- Jos sääntöä ei ole kirjattu, johtaja kertoo oletuksen käyttäjälle ennen käynnistystä ja sanoo samalla, jos push laukaisee
+  julkaisun. Ilman johtajaa istunto kysyy silloin luvan ennen jokaista pushia.
+- Jos projektissa ei ole testejä, johtaja näyttää, mitä erä muuttaa, ja pushaa sen vasta, kun käyttäjä hyväksyy juuri sen erän. Jos
+  hän ei ole paikalla, kysymys menee päätösjonoon.
+- Punaista erää ei pushata, eikä koskaan force-pushia.
 
 ### Kun projektilla ei ole etärepoa
 
@@ -108,32 +121,39 @@ git -C <pääkopio> merge --ff-only --no-overwrite-ignore --no-autostash julkais
 ```
 
 1. Yhdistä haarat ja aja koko testisarja työpuussa `../<repo>-julkaisu`. Punaista erää ei siirretä.
-2. Kun koko testisarja on ajettu ja vihreä, lupaa ei kysytä. Jos projektissa ei ole testejä, näytä käyttäjälle, mitä erä muuttaa,
-   ja siirrä se vasta, kun hän hyväksyy juuri sen erän. Jos hän ei ole paikalla, vie kysymys päätösjonoon ja pidä erä haarassa
-   `julkaisu`. Ajamatta jäänyt testi ei ole vihreä: jos testejä ei saa ajettua (esim. ohjelma puuttuu), kerro syy ja toimi samoin
-   kuin testejä ei olisi.
+2. Kun koko testisarja on ajettu ja vihreä, lupaa ei kysytä. Jos testejä ei ole tai niitä ei saa ajettua (esim. ohjelma puuttuu),
+   kerro syy, näytä käyttäjälle, mitä erä muuttaa, ja siirrä se vasta, kun hän hyväksyy juuri sen erän. Jos hän ei ole paikalla,
+   vie kysymys päätösjonoon ja pidä erä haarassa `julkaisu`.
 3. Tarkista toisella komennolla, että pääkopiossa on auki päähaara. Jos siinä on muu haara, älä vaihda sitä, vaan kysy käyttäjältä.
-   Tarkista työpuussa myös, lopettaako erä sellaisen tiedoston seurannan, joka on nyt `.gitignore`ssa (esim. `.env`):
-   `git diff --no-renames --diff-filter=D --name-only <päähaara> julkaisu | git check-ignore --stdin`. Siirto poistaisi listatut
-   tiedostot käyttäjän kansiosta, myös silloin, kun erä vain nimeää ne uudelleen (`.env` → `.env.example`). Älä siirrä erää, vaan
-   pyydä käyttäjää ajamaan ensin `git rm --cached <tiedosto>` ja committaamaan se: silloin tiedosto säilyy. Yhdistä päähaara
-   sitten työpuussa: `git merge --no-edit -X no-renames <päähaara>` (ilman valintaa uudelleen nimetystä tiedostosta tulee
-   ristiriita), aja testit ja tee tarkistus uudestaan. Erän saa siirtää, kun se ei listaa mitään.
-4. Siirrä erä kolmannella komennolla. Älä jätä valintoja pois: ilman niitä git voi korvata käyttäjän tiedoston, joka on
-   `.gitignore`ssa, tai sotkea hänen tallentamattomat muutoksensa. Kun siirto on valmis, poista työpuu ja haara
-   `julkaisu` ja kerro käyttäjälle, mitkä tiedostot muuttuivat.
-5. Jos siirto ei onnistu, mikään ei ole muuttunut. Jos päähaara on liikkunut, yhdistä se haaraan `julkaisu`, aja testit uudestaan
+4. Tarkista, poistaisiko siirto käyttäjän kansiosta tiedoston, jota hän yhä tarvitsee (alla).
+5. Siirrä erä kolmannella komennolla. Älä jätä valintoja pois: ilman niitä git voi korvata käyttäjän tiedoston, joka on
+   `.gitignore`ssa, tai sotkea hänen tallentamattomat muutoksensa. Poista lopuksi työpuu ja haara `julkaisu` ja kerro
+   käyttäjälle, mitkä tiedostot muuttuivat.
+6. Jos siirto ei onnistu, mikään ei ole muuttunut. Jos päähaara on liikkunut, yhdistä se haaraan `julkaisu`, aja testit uudestaan
    ja yritä uudelleen. Jos git luettelee tiedostoja, käyttäjällä on niissä omia muutoksia: toimi alla olevan kohdan mukaan.
+
+**Poistuvat tiedostot.** Tämä listaa työpuussa ajettuna ohitetut (`.gitignore`) ja salaisuustiedostot, jotka erä poistaa tai nimeää uudelleen:
+
+```bash
+poistuvat() { git -c core.quotePath=false diff --no-renames --diff-filter=D --name-only <päähaara> julkaisu "$@"; }
+{ poistuvat | git -c core.quotePath=false check-ignore --stdin
+  poistuvat -- '*.env' '.env.*' '*/.env.*' '*.pem' '*.key' '*.p12' '*.pfx' '*id_rsa' '*id_ed25519' ':!*.example' ':!*.sample'; } | sort -u
+```
+
+Jos lista ei ole tyhjä, älä siirrä erää. Pyydä käyttäjää ajamaan `git rm --cached <tiedosto>` ja committaamaan se: silloin tiedosto
+säilyy hänen kansiossaan. Yhdistä sitten työpuussa `git merge --no-edit -X no-renames <päähaara>`, lisää tiedosto `.gitignore`en,
+jos se puuttuu sieltä, ja aja testit ja tarkistus uudestaan.
 
 **Käyttäjän omat muutokset.** Käyttäjä saa muokata kansiotaan milloin vain, mutta agentit näkevät vain tallennetut versiot.
 Katso `git -C <pääkopio> status --short` ennen tiimin käynnistystä ja ennen jokaista siirtoa. Jos muutoksia on, luettele tiedostot
-ja kysy, tallennetaanko ne versioksi. Luvan saatuasi committaa pääkopiossa vain ne tiedostot, jotka hän hyväksyi. Tallennus ja
-siirto ovat ainoat poikkeukset kohtaan 2. Älä koskaan aja pääkopiossa komentoja `git stash`, `git reset`, `git checkout`,
-`git restore` tai `git clean`, äläkä siirrä, poista tai korvaa käyttäjän tiedostoa, jotta siirto onnistuisi. Älä tarjoa sitä edes
-vaihtoehtona, älä varmuuskopionkaan kanssa. Vaihtoehdot ovat: muutokset tallennetaan versioksi, tai erä odottaa haarassa `julkaisu`.
+ja kysy, tallennetaanko ne versioksi vai odottaako erä haarassa `julkaisu`. Muita vaihtoehtoja ei tarjota. Committaa pääkopiossa vain
+ne tiedostot, jotka hän hyväksyi, mutta älä koskaan salaisuustiedostoa (esim. `.env`): se kuuluu `.gitignore`en. Tallennus ja siirto
+ovat ainoat poikkeukset kohtaan 2. Älä aja pääkopiossa komentoja `git stash`, `git reset`, `git checkout`, `git restore` tai
+`git clean`, äläkä siirrä, poista tai korvaa käyttäjän tiedostoa, älä varmuuskopionkaan kanssa.
 
 **Peruminen.** Kun käyttäjä haluaa perua erän muutoksen, tee kumoava commit (`git revert -m 1 <merge-commit>`) samanlaisessa
-työpuussa, aja testit ja siirrä se samalla tavalla. Historiaa ei poisteta.
+työpuussa, aja testit ja siirrä se samalla tavalla. Historiaa ei poisteta. Salaisuustiedosto ja sen `.gitignore`-rivi jäävät
+ennalleen: jos kumoaminen toi tiedoston takaisin repoon, poista se työpuussa (`git rm <tiedosto>`), palauta rivi ja committaa.
 
 ### Kun johtajaa ei ole
 
@@ -151,7 +171,7 @@ yhtäaikaiseen testiajoon ja kahden mergen osumisen päällekkäin.
    Yritä korjata sekin. Jos se ei onnistu, toimi projektin säännön mukaan tai vie asia päätösjonoon.
 5. Tee merge-commit päähaaran päälle: `Merge branch 'feat/<nimi>': <mitä muuttui, yhdellä rivillä>`.
    Ei fast-forwardia, ei squashia, ei koskaan force-pushia.
-6. Pushaa vain, jos projektin pushsääntö sallii sen tälle roolille. Muuten vie kysymys päätösjonoon tai
+6. Pushaa vain, jos projektiin on kirjattu pushsääntö, joka sallii sen tälle roolille. Muuten vie kysymys päätösjonoon tai
    kysy käyttäjältä, jos hän on paikalla.
 7. Jos jokin muutos rikkoo testejä eikä korjaudu, jätä se pois mergestä ja raportoi se.
 8. Vapauta vuoro heti pushin jälkeen, ja myös silloin, kun merge epäonnistuu tai jää kesken:

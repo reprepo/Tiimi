@@ -388,8 +388,8 @@ merkitse_vanhat() {
     [ -n "$(tmux show-options -pqv -t "$ruutu" @tiimi_tila)" ] || merkitse_ruutu "$ruutu" "$nimi"
   done
 }
-# elossa_ruudutta <nimi>: agentin viimeksi nähty prosessi, jos se on yhä elossa. Juuri suljetun ruudun prosessi ehtii päättyä odottaessa.
-elossa_ruudutta() { # elossa_ruudutta <nimi> <takaraja>
+# elossa_ruudutta <nimi> <takaraja>: agentin viimeksi nähty prosessi, jos se on yhä elossa. Juuri suljetun ruudun prosessi ehtii päättyä odottaessa.
+elossa_ruudutta() {
   local yritys pid
   for yritys in 1 2 3 4 5 6 7 8 9 10; do
     pid="$(node "$OSAT/agentit.mjs" prosessi "$tilakansio" "$1" 2>/dev/null || true)"; [ -n "$pid" ] || return 1
@@ -411,6 +411,8 @@ muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
     tiimin_ruutu "$ruutu" || printf '%s %s\n' "$nimi" "$ruutu"
   done
 }
+# nimet_selitteella <selite> [sisennys]: riveistä "nimi muuta" tulee "nimi (selite)"
+nimet_selitteella() { sed -n "s/^\([^ ]*\) .*/${2:-}\1 ($1)/p"; }
 # avaa_agentti <nimi> <komento>: omaan ruutuunsa, jos se on jäljellä; muuten ikkunaansa, johon käyttäjän ruutu on jäänyt, tai uuteen ikkunaan.
 avaa_agentti() {
   local ruutu=""; unset TIIMI_AJOT # agentti ei ole osa ajoa, jonka sisältä se tai tmux-palvelin käynnistettiin
@@ -426,9 +428,6 @@ avaa_agentti() {
   merkitse_ruutu "$ruutu" "$1"
 }
 
-# avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.
-# Katselu suljetaan vasta irrotuksen jälkeen, ja agentin istunto jatkuu. Asetusta destroy-unattached ei saa käyttää:
-# tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
 # avaa_valilehteen <nimi>: istunto Windows Terminalin uuteen välilehteen. wt.exe jakaa komentorivinsä puolipisteistä ja tulkitsee
 # lainaukset omalla tavallaan, joten polut ja nimet eivät kulje siinä: ne ovat bashille lainattuina tiedostossa, jonka nimi on
 # aina turvallinen. Välilehti poistaa tiedoston käynnistyessään, ja siitä tiedetään, että se todella avautui.
@@ -451,6 +450,9 @@ avaa_valilehteen() {
   rm -f -- "$tiedosto"; virhe "uusi välilehti ei avautunut"
 }
 
+# avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.
+# Katselu suljetaan vasta irrotuksen jälkeen, ja agentin istunto jatkuu. Asetusta destroy-unattached ei saa käyttää:
+# tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
 avaa() {
   local valilehti=0; if [ "${1:-}" = --valilehti ]; then valilehti=1; shift; fi
   local nimi="${1:-}" tulos=0; nimi="${nimi#"$repo: "}"
@@ -458,6 +460,9 @@ avaa() {
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
   local ruutu ikkuna; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  if [ -z "$ruutu" ] && ! ikkuna_on "$nimi" && taustatyot | awk -v n="$nimi" '$1 == n { on = 1 } END { exit !on }'; then
+    virhe "$nimi työskentelee taustalla ilman ruutua. Palauta se: tiimi jatka"
+  fi
   [ -n "$ruutu" ] || ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
   [ -z "$ruutu" ] || tiimin_ruutu "$ruutu" || virhe "$nimi on siirretty toiseen tmux-istuntoon: $(tmux display-message -p -t "$ruutu" '#{session_name}')"
   if [ "$valilehti" = 1 ]; then avaa_valilehteen "$nimi"; return; fi
@@ -472,11 +477,11 @@ avaa() {
     nayta=(select-window -t "=$katselu:$ikkuna"); [ "$(tmux display-message -p -t "$ikkuna" '#{@tiimi}|#{window_name}')" = "|$nimi" ] || nayta+=(\; select-pane -t "$ruutu")
   fi
   # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
-  local paluu; paluu="$(irrotus): takaisin johtajan luo"; [ -z "${TIIMI_VALILEHTI:-}" ] || paluu="$(irrotus): sulje välilehti"
+  local paluu="takaisin johtajan luo"; [ -z "${TIIMI_VALILEHTI:-}" ] || paluu="sulje välilehti"
   local -a palvelin=(${PALVELIN[@]+"${PALVELIN[@]}"}); if [ "${#palvelin[@]}" = 0 ] && [ -n "${TMUX:-}" ]; then palvelin=(-S "${TMUX%%,*}"); fi
   env -u TMUX TMUX_TMPDIR="$TMUX_KANSIO" tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option detach-on-destroy on \; set-option status-right-length 60 \; \
-    set-option status-right " $paluu " \; "${nayta[@]}" || tulos=$?
+    set-option status-right " $(irrotus): $paluu " \; "${nayta[@]}" || tulos=$?
   if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>
   return "$tulos"
 }
@@ -1420,8 +1425,8 @@ lopeta() {
     if tiimi_auki; then : > "$tilakansio/lopetettu"; fi # agenttien ruudut on suljettu yksitellen: tiimi voi nyt käynnistyä alusta
     echo "Tiimi ei ole käynnissä ($istunto)."; kerro_ehka "$ehka" "Sitä ei pysäytetty."; return 0
   fi
-  if [ -n "$siirretyt" ]; then sed 's/^\([^ ]*\) .*/  \1 (toisessa tmux-istunnossa)/' <<<"$siirretyt"; fi
-  if [ -n "$taustalla" ]; then sed 's/^\([^ ]*\) .*/  \1 (taustalla)/' <<<"$taustalla"; fi
+  nimet_selitteella "toisessa tmux-istunnossa" "  " <<<"$siirretyt"
+  nimet_selitteella "taustalla" "  " <<<"$taustalla"
   if [ "$kylla" = 0 ]; then
     read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
@@ -1512,7 +1517,7 @@ case "${1:-}" in
       echo "Tiimi ei ole käynnissä ($istunto)."
       [ -s "$kokoonpano" ] && echo "Tallennettu kokoonpano: $(cut -f1 "$kokoonpano" | tr '\n' ' ') (tiimi jatka)"
     fi
-    muualla | sed 's/^\([^ ]*\) .*/\1 (toisessa tmux-istunnossa)/'
+    muualla | nimet_selitteella "toisessa tmux-istunnossa"
     vuoro_tila
     selain_tila
     ajo_tila

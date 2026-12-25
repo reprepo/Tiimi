@@ -46,7 +46,7 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
   ```bash
   TYOPUU="$PWD"; KOE="$(mktemp -d)"; git init -q -b main "$KOE/koe"; cd "$KOE/koe"; git commit -q --allow-empty -m alku
   env -u TMUX TMUX_TMPDIR="$KOE" TIIMI_OSAT="$TYOPUU/yhteinen" "$TYOPUU/bin/tiimi" tila
-  tmux -S "$KOE/tmux-$(id -u)/default" kill-server; cd "$TYOPUU"; rm -rf "$KOE"   # lopuksi, tässä järjestyksessä
+  tmux -S "$KOE/tmux-$(id -u)/tiimi" kill-server; cd "$TYOPUU"; rm -rf "$KOE"   # lopuksi, tässä järjestyksessä
   ```
 
   `--kuiva` näyttää käynnistyksen käynnistämättä. Oikeat istunnot kuluttavat käyttörajaa: käytä niiden tilalla jäljitelmää
@@ -94,4 +94,6 @@ Näitä ei raportoida bugeina eikä muuteta ilman käyttäjän pyyntöä:
   kansioon, tmux siirtyy hiljaa oletuspalvelimelle ja komento kaataa koko tiimin (näin kävi 25.12.2026). Kokeilupalvelin suljetaan
   valinnalla `-S` ja ennen kansion poistamista.
 - tmuxin asetusta `destroy-unattached` ei saa käyttää: tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
+- Tiimi on omalla tmux-palvelimellaan (`tmux -L tiimi`), ja agentin omat tmux-komennot menevät kolmannelle palvelimelle. Kiellot
+  ovat silti voimassa: ennen versiota 1.4.0 käynnistetty tiimi on oletuspalvelimella, ja käyttäjän omat istunnot ovat siellä aina.
 - `bin/tiimi` ja `installer.sh` ajetaan `set -euo pipefail` -tilassa: epäonnistuva `grep` putkessa lopettaa skriptin.
