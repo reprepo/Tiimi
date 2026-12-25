@@ -41,9 +41,10 @@ while printf '> '; read -r rivi; do
   printf '%s: %s\\n' "$nimi" "$rivi" >> "$HOME/saadut"
   case "$rivi" in sulje) break ;; "/background "*) # keskustelu jatkuu omassa prosessissaan uudella tunnisteella, ja ruutu jää auki
     uusi="\${rivi#* }"; loki="$HOME/.claude/projects/p"; cp "$loki/$sid.jsonl" "$loki/$uusi.jsonl"
-    printf '{"type":"continued-in","sessionId":"%s","continuedInSessionId":"%s"}\n' "$sid" "$uusi" >> "$loki/$sid.jsonl"
+    printf '{"type":"continued-in","timestamp":"%s","sessionId":"%s","continuedInSessionId":"%s"}\n' "$(date -u +%FT%T.%3NZ)" "$sid" "$uusi" >> "$loki/$sid.jsonl"
     setsid '${SLEEP}' 60 </dev/null >/dev/null 2>&1 & echo $! > "$HOME/tausta-ty-$uusi"
     printf '{"pid":%s,"procStart":"%s","kind":"bg","jobId":"ty-%s","sessionId":"%s","name":"%s","status":"busy","startedAt":1,"statusUpdatedAt":1}' "$!" "$(cut -d' ' -f22 /proc/$!/stat)" "$uusi" "$uusi" "$nimi" > "$HOME/.claude/sessions/$!.json"
+    [ ! -e "$HOME/siirto-paattaa" ] || break # näin toimii /background <tehtävä>: ruudun Claude päättyy, eikä siitä jää tiedostoa
     printf '{"pid":%s,"procStart":"%s","sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1,"parkedJobId":"ty-%s"}' "$$" "$(cut -d' ' -f22 /proc/$$/stat)" "$sid" "$nimi" "$uusi" > "$tila.uusi"; mv "$tila.uusi" "$tila" ;; "/clear "*) # vaihtaa tunnisteen ja luo heti tiedoston, joka viittaa edelliseen keskusteluun
     printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"%s","via":"clear"}]}\n' "\${rivi#* }" "$sid" > "$HOME/.claude/projects/p/\${rivi#* }.jsonl"
     sid="\${rivi#* }"; kirjaa ;; esac
