@@ -219,9 +219,14 @@ test('Clauden asetuskansio välittyy agentille, vaikka tmux-palvelin on käynnis
 test('roolit etsitään Clauden asetuskansiosta, ja jos ne on asennettu muualle, komento neuvoo', t => {
   const y = ymparisto(t), osat = join(y.juuri, 'osat'), tyo = join(y.juuri, 'tyo'), rooli = (k, n) => { mkdirSync(join(k, 'skills', n), { recursive: true }); writeFileSync(join(k, 'skills', n, 'SKILL.md'), '') }
   execFileSync('cp', ['-r', OSAT, osat]); rooli(join(y.koti, '.claude'), 'tiimi'); writeFileSync(join(osat, 'asennetut.sha256'), ['.claude', '.gemini/config'].map(k => `${'0'.repeat(64)}  ${join(y.koti, k)}/skills/tiimi/SKILL.md\n`).join(''))
-  const env = { TIIMI_OSAT: osat, CLAUDE_CONFIG_DIR: tyo }; y.ok('--kuiva', { env: { TIIMI_OSAT: osat } }); y.ok(...YKSI, { env: { TIIMI_OSAT: osat } })
-  for (const a of [['--kuiva'], ['jatka', '--kuiva']]) {
+  const env = { TIIMI_OSAT: osat, CLAUDE_CONFIG_DIR: tyo }, oletus = { env: { TIIMI_OSAT: osat } }
+  const neuvoo = (...a) => {
     const r = y.aja(...a, { env }); assert.equal(r.koodi, 1); assert.ok(r.virhe.includes(`asetuskansiossa ${tyo}\n  Ne on asennettu tänne: ${y.koti}/.claude\n`), r.virhe); assert.ok(r.virhe.includes(`\n  CLAUDE_CONFIG_DIR=${tyo} tiimi paivita\n`), r.virhe)
   }
+  y.ok('--kuiva', oletus); neuvoo('--kuiva'); y.ok(...YKSI, oletus)
+  rmSync(join(y.repo, '.git/tiimi/asetuskansio')); neuvoo('jatka', '--kuiva') // vanhemman version tiimi: kansiota ei ole kirjattu
+  y.ok('lopeta', '--kylla', oletus); neuvoo('--kuiva')
+  // Roolit on poistettu käsin ainoasta kansiostaan: neuvo ei väitä niiden olevan siellä.
+  rmSync(join(y.koti, '.claude/skills'), { recursive: true }); assert.doesNotMatch(y.aja('--kuiva', oletus).virhe, /asennettu tänne/); rooli(join(y.koti, '.claude'), 'tiimi')
   y.ok('tila', { env }); rooli(tyo, 'tiimi'); rooli(tyo, 'oma'); y.ok('--kuiva', '--rooli', 'oma', { env }); assert.equal(y.aja('--kuiva', '--rooli', 'oma', { env: { TIIMI_OSAT: osat } }).koodi, 1)
 })

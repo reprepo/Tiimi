@@ -190,7 +190,6 @@ case "${1:-}" in
   paivita) shift; paivita "$@"; exit ;;
   muisti) shift; muisti "$@"; exit ;;
   repo) if [ "${2:-}" != pura ]; then shift; exec node "$OSAT/repo.mjs" "$@"; fi ;;
-  lue) shift; node "$OSAT/agentit.mjs" lue "$@"; exit ;; # agenttilistan lukunäkymälle
 esac
 
 CLAUDE="${TIIMI_CLAUDE:-claude}"
@@ -199,9 +198,21 @@ CLAUDE="${TIIMI_CLAUDE:-claude}"
 if [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$HOME/.claude/settings.json" ] && [[ "$(<"$HOME/.claude/settings.json")" == *CLAUDE_CONFIG_DIR* ]]; then
   CLAUDE_CONFIG_DIR="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).env?.CLAUDE_CONFIG_DIR ?? ""' "$HOME/.claude/settings.json" 2>/dev/null || true)"
 fi
-if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then export CLAUDE_CONFIG_DIR; else unset CLAUDE_CONFIG_DIR; fi
-CLAUDEN="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-KESKUSTELUT="$CLAUDEN/projects" # kuten yhteinen/agentit.mjs
+kayta_asetuskansiota() { # kayta_asetuskansiota <muuttujan arvo>; tyhjä: muuttujaa ei ole
+  if [ -n "$1" ]; then export CLAUDE_CONFIG_DIR="$1"; else unset CLAUDE_CONFIG_DIR; fi
+  CLAUDEN="${1:-$HOME/.claude}"; KESKUSTELUT="$CLAUDEN/projects" # kuten yhteinen/agentit.mjs
+}
+TERMINAALIN_KANSIO="${CLAUDE_CONFIG_DIR:-}"; kayta_asetuskansiota "$TERMINAALIN_KANSIO"
+# Tiimin keskustelut ovat siinä asetuskansiossa, jossa se luotiin. Terminaalissa voi olla toinen: moni asettaa muuttujan vain aliaksessa.
+# Jos kirjattua kansiota ei enää ole, käyttäjä on siirtänyt sen. Vanhemman version tiimillä kirjausta ei ole.
+tiimin_asetuskansio() { # tiimin_asetuskansio <tilakansio>
+  local kirjattu; [ -s "$1/kokoonpano.tsv" ] && [ -e "$1/asetuskansio" ] || return 0
+  kirjattu="$(cat "$1/asetuskansio")"; [ ! -d "${kirjattu:-$HOME/.claude}/projects" ] || kayta_asetuskansiota "$kirjattu"
+}
+if [ "${1:-}" = lue ]; then # agenttilistan lukunäkymälle; toimii myös git-repon ulkopuolella
+  shift; tiimin_asetuskansio "$(git rev-parse --git-common-dir 2>/dev/null || true)/tiimi"
+  node "$OSAT/agentit.mjs" lue "$@"; exit
+fi
 AGY="${TIIMI_AGY:-agy}"
 VUORO_VANHENEE_MIN="${TIIMI_VUORO_VANHENEE_MIN:-180}"
 
@@ -271,6 +282,9 @@ istunnon_nimi() {
 kokoonpano="$tilakansio/kokoonpano.tsv"
 paatokset="$tilakansio/paatokset.tsv"
 vuorolukko="$tilakansio/vuoro"
+
+tiimin_asetuskansio "$tilakansio"; TIIMIN_KANSIO="${CLAUDE_CONFIG_DIR:-}"
+kirjaa_asetuskansio() { printf '%s\n' "${CLAUDE_CONFIG_DIR:-}" > "$tilakansio/asetuskansio"; }
 viestit="$tilakansio/viestit"
 
 # Tiimin ohjelma: claude tai gemini. Vanhoissa tiimeissä tiedostoa ei ole.
@@ -1237,7 +1251,7 @@ skilli_on() { local k; while IFS= read -r k; do [ -f "$k/$2/SKILL.md" ] && retur
 # Roolit on asennettu, mutta ei siihen asetuskansioon, jota Claude nyt käyttää: agentit eivät tuntisi omaa komentoaan.
 vaadi_roolit() {
   local muualla; [ "$(ohjelma)" = claude ] && ! skilli_on claude tiimi || return 0
-  muualla="$(cut -c67- "$OSAT/asennetut.sha256" 2>/dev/null | sed -n 's|/skills/tiimi/SKILL\.md$||p' | grep -Fxv -- "$HOME/.gemini/config" | paste -sd' ' || true)"
+  muualla="$(cut -c67- "$OSAT/asennetut.sha256" 2>/dev/null | sed -n 's|/skills/tiimi/SKILL\.md$||p' | grep -Fxv -e "$HOME/.gemini/config" -e "$CLAUDEN" | paste -sd' ' || true)"
   [ -z "$muualla" ] || virhe "tiimin rooleja ei ole Clauden asetuskansiossa $CLAUDEN
   Ne on asennettu tänne: $muualla
   Kansion määrää muuttuja CLAUDE_CONFIG_DIR. Asenna roolit myös nykyiseen kansioon:
@@ -1360,6 +1374,7 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
   elif [ -z "$valittu" ]; then
     if ! command -v "$CLAUDE" >/dev/null && command -v "$AGY" >/dev/null; then valittu=gemini; else valittu=claude; fi
   fi
+  [ "$tiimi_auki" = 1 ] || kayta_asetuskansiota "$TERMINAALIN_KANSIO"
   ohjelma() { echo "$valittu"; } # --kuiva ei kirjoita tiedostoa
   vaadi_roolit
   if [ "$valittu" = gemini ]; then
@@ -1421,6 +1436,7 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
   fi
 
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
+    kayta_asetuskansiota "$TIIMIN_KANSIO" # tarkistukset koskevat edellistä tiimiä
     # Taustalla työskentelevän agentin tuntee vain vanha kokoonpano: sen jälkeen mikään ei enää sulkisi agenttia.
     local taustalla; taustalla="$(ohjelma() { echo claude; }; taustatyot | cut -d' ' -f1 | paste -sd' ')" # uuden tiimin ohjelma voi olla toinen
     [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
@@ -1438,7 +1454,8 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
     # Jos kirjoitus silti epäonnistuu, edellinen tiimi säilyy: tiedostot vaihdetaan vasta, kun molemmat on kirjoitettu.
     echo "$valittu" > "$tilakansio/ohjelma.uusi"
     { git rev-parse -q --verify "$(paahaara 2>/dev/null)" || echo "-"; nyt; } > "$tilakansio/alku.uusi"
-    mv "$tilakansio/ohjelma.uusi" "$tilakansio/ohjelma"; mv "$tilakansio/alku.uusi" "$tilakansio/alku"; nimea_tiimi 0; : > "$kokoonpano"
+    mv "$tilakansio/ohjelma.uusi" "$tilakansio/ohjelma"; mv "$tilakansio/alku.uusi" "$tilakansio/alku"; nimea_tiimi 0
+    kayta_asetuskansiota "$TERMINAALIN_KANSIO"; kirjaa_asetuskansio; : > "$kokoonpano"
   elif [ "$lisataan" = 0 ]; then nimea_tiimi 1
   fi
 
@@ -1521,6 +1538,7 @@ jatka() {
   else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"
     merkitse_vanhat
     rm -f "$tilakansio/lopetettu"
+    kirjaa_asetuskansio # käyttäjä on voinut siirtää kansion, ja vanhemman version tiimiltä kirjaus puuttuu
   fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue

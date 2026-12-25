@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { mista, SLEEP, vaihda, nuku, rivit, odota, ymparisto, valinta, levyTaynna } from './ymparisto.mjs'
+import { mista, SLEEP, vaihda, nuku, rivit, odota, ymparisto, valinta, levyTaynna, YKSI } from './ymparisto.mjs'
 
 test('jatka palauttaa suljetun tiimin ja jatkaa keskusteluja', async t => {
   const y = ymparisto(t)
@@ -172,4 +172,19 @@ test('jatka löytää keskustelun, kun Claude Coden kansio on vaihdettu muuttuja
   const muu = join(y.juuri, 'muu-claude'), sid = y.kokoonpano()[0][1]; renameSync(join(y.koti, '.claude'), muu)
   assert.match(y.ok('jatka', '--ei-liity', { env: { CLAUDE_CONFIG_DIR: muu } }), /lisays-1 jatkaa keskustelua/)
   await odota(() => y.kutsut().length === 2, 'palautus'); assert.deepEqual(y.kutsut()[1].slice(0, 2), ['--resume', sid])
+})
+
+test('tiimi muistaa Clauden asetuskansionsa, vaikka toisessa terminaalissa sitä ei ole asetettu', async t => {
+  const y = ymparisto(t), tyo = join(y.juuri, 'tyo'), env = { CLAUDE_CONFIG_DIR: tyo }, claude = join(y.juuri, 'bin/claude'), tilat = e => JSON.parse(y.ok('agentit', '--json', { env: e })).agentit.map(a => a.tila).join()
+  writeFileSync(claude, readFileSync(claude, 'utf8').replaceAll('$HOME/.claude', '${CLAUDE_CONFIG_DIR:-$HOME/.claude}')); mkdirSync(join(y.koti, '.claude/projects'), { recursive: true }) // käyttäjän oma Claude
+  y.ok(...YKSI, { env }); await odota(() => tilat({}) === 'odottaa', 'agentti näkyy ilman muuttujaa'); const sid = y.kokoonpano()[0][1]
+  appendFileSync(join(tyo, `projects/p/${sid}.jsonl`), `${JSON.stringify({ type: 'assistant', uuid: 'u', timestamp: '2026-01-01T10:00:00Z', message: { id: 'm', content: [{ type: 'text', text: 'Raportti' }] } })}\n`)
+  assert.match(y.ok('lue', sid), /Raportti/); assert.doesNotMatch(y.ok('lue', sid, { cwd: y.juuri }), /Raportti/) // agenttilistan lukunäkymä; jälkimmäinen on repon ulkopuolella
+  y.ok('--ei-liity', '--lisays', 'b'); await odota(() => tilat({}) === 'odottaa,odottaa', 'lisätty istunto on samassa kansiossa'); assert.equal(existsSync(join(y.koti, '.claude/sessions')), false)
+  y.ok('lopeta', '--kylla'); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 jatkaa keskustelua/); await odota(() => y.kutsut().length === 4 && tilat({}) === 'odottaa,odottaa', 'jatko'); assert.deepEqual(y.kutsut()[2].slice(0, 2), ['--resume', sid])
+  // Uusi tiimi ottaa terminaalin kansion, ja sen muistaa komento, jonka terminaalissa muuttuja on.
+  y.ok('lopeta', '--kylla'); y.ok(...YKSI); await odota(() => tilat(env) === 'odottaa', 'uusi tiimi oletuskansiossa'); assert.equal(readdirSync(join(y.koti, '.claude/sessions')).filter(n => n.endsWith('.json')).length, 1)
+  y.ok('lopeta', '--kylla'); assert.match(y.ok('jatka', '--ei-liity', { env }), /lisays-1 jatkaa keskustelua/); await odota(() => tilat({}) === 'odottaa', 'jatko oletuskansiossa')
+  // Vanhemman version tiimiltä kirjaus puuttuu: kansio on terminaalin, ja jatko kirjaa sen.
+  y.ok('lopeta', '--kylla'); rmSync(join(y.repo, '.git/tiimi/asetuskansio')); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 jatkaa keskustelua/); await odota(() => tilat(env) === 'odottaa', 'vanhan tiimin jatko')
 })

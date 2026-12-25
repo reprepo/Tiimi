@@ -162,6 +162,8 @@ testi_asetuskansio_vaihtuu() {
   aja "$k" --poista --kylla >/dev/null; ok "kaksi kansiota: poisto poistaa molemmista" '[ ! -e $k/.claude/skills ] && [ ! -e $k/.claude-tyo ] && [ ! -e $k/.local/bin/tiimi ] && grep -q "^oletus plugin uninstall" $k/kansiot.loki && grep -q "^$k/.claude-tyo plugin uninstall" $k/kansiot.loki' || { find "$k/.claude" "$k/.claude-tyo"; return 1; }
   k="$(koti siirretty)"; aja "$k" >/dev/null; mv "$k/.claude" "$k/uusi"; u="$(CLAUDE_CONFIG_DIR="$k/uusi" aja "$k")"
   ok "käyttäjä siirsi koko kansion: ei turhia varmuuskopioita eikä vanhaa kansiota takaisin" '[ ! -e $k/.claude ] && [ ! -e $k/.local/share/tiimi/varmuuskopiot ] && grep -qF "~/uusi/tiimi/SAANNOT.md" $k/uusi/skills/lisays/SKILL.md && ! grep -qF "$k/.claude/" $k/.local/share/tiimi/asennetut.sha256' || { echo "$u"; return 1; }
+  k="$(koti kenoviiva)"; CLAUDE_CONFIG_DIR="$k/a\\b" aja "$k" >/dev/null; u="$(CLAUDE_CONFIG_DIR="$k/a\\b" aja "$k")"
+  ok "kenoviiva kansion nimessä: toinen ajo ei muuta mitään" '[ -f "$k/a\\b/tiimi/SAANNOT.md" ] && grep -q "ajan tasalla" <<<"$u" && [ ! -e $k/.local/share/tiimi/varmuuskopiot ]' || { echo "$u"; return 1; }
   k="$(koti tilde)"; u="$(CLAUDE_CONFIG_DIR="~/.claude-tyo" aja "$k")"
   ok "laajentamaton ~: syy kerrotaan eikä mitään asenneta" 'grep -q "ei ole täysi polku: ~/.claude-tyo" <<<"$u" && [ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude ]' || { echo "$u"; return 1; }
   k="$(koti asetuksissa)"; mkdir "$k/.claude"; printf '{"env":{"CLAUDE_CONFIG_DIR":"%s/muu"}}' "$k" > "$k/.claude/settings.json"; u="$(aja "$k")"

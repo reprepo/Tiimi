@@ -34,7 +34,7 @@ CLAUDE=0; GEMINI=0 # mihin asennetaan
 sano() { printf '%s\n' "$*"; }
 virhe() { printf 'installer.sh: %s\n' "$*" >&2; exit 1; }
 on() { command -v "$1" >/dev/null 2>&1; }
-summa() { sha256sum "$1" | cut -d' ' -f1; }
+summa() { sha256sum < "$1" | cut -d' ' -f1; } # syötteestä: kenoviiva tiedoston nimessä muuttaisi tulostetta
 
 # Asennin tulee usein putkesta, joten vastaus luetaan suoraan päätteeltä.
 kysy() {

@@ -37,7 +37,8 @@ bash installer.sh
 - kopioi komennon tiedostoon `~/.local/bin/tiimi` ja sen osat kansioon `~/.local/share/tiimi`
 - Claude Code: kopioi roolit ja säännöt kansioon `~/.claude` ja lisää agenttilistan lisäosaksi (`tiimi-agentit`). Jos olet vaihtanut
   Claude Coden asetuskansion muuttujalla `CLAUDE_CONFIG_DIR`, roolit menevät sinne. Jos vaihdat kansion vasta asennuksen jälkeen, aja
-  `tiimi paivita`: roolit asennetaan myös uuteen kansioon. Vanhasta niitä ei poisteta, ja päivitys pitää molemmat ajan tasalla
+  `tiimi paivita`: roolit asennetaan myös uuteen kansioon. Vanhasta niitä ei poisteta, ja päivitys pitää molemmat ajan tasalla.
+  Tiimi muistaa kansion, jossa se käynnistettiin, joten `tiimi jatka` löytää keskustelut mistä terminaalista tahansa
 - Gemini: kopioi roolit ja säännöt kansioon `~/.gemini` ja lisää tiimin rivin tilariville (`statusLine` tiedostossa
   `~/.gemini/antigravity-cli/settings.json`). Oma tilarivisi näkyy edelleen, ja poisto palauttaa sen ennalleen
 - tallentaa muokkaamasi tiedostot kansioon `~/.local/share/tiimi/varmuuskopiot`, ennen kuin korvaa ne
