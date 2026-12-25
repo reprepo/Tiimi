@@ -48,6 +48,10 @@ testi_puuttuvat() {
   printf '#!/bin/bash\nexec "$@"\n' > "$k/ohjelmat/sudo"; chmod +x "$k/ohjelmat/"{apt-get,sudo}
   u="$(aja "$k")"; ok "puuttuva ohjelma: ilman lupaa vain komento" 'grep -q "install -y tmux" <<<"$u" && [ ! -e $k/apt.loki ] && [ ! -e $k/.local/bin/tiimi ]' || { echo "$u"; return 1; }
   u="$(aja "$k" --kylla)"; ok "puuttuva ohjelma: luvan kanssa asennetaan" 'grep -qx "install -y tmux" $k/apt.loki && [ -x $k/.local/bin/tiimi ]' || { echo "$u"; return 1; }
+  mv "$k/ohjelmat/find" "$k/find"; u="$(aja "$k")"; ok "puuttuva find: ehdotetaan pakettia findutils" 'grep -q "install -y findutils" <<<"$u"' || { echo "$u"; return 1; }
+  printf '#!/bin/bash\nexit 1\n' > "$k/ohjelmat/find"; chmod +x "$k/ohjelmat/find"; u="$(aja "$k")"
+  ok "keskeytynyt tiedostojen luettelo ei näytä valmiilta" 'grep -q "luettelo ei valmistunut" <<<"$u" && ! grep -q "Valmis:" <<<"$u"' || { echo "$u"; return 1; }
+  mv "$k/find" "$k/ohjelmat/find"
   rm "$k/ohjelmat/flock"; u="$(aja "$k")"; ok "puuttuva flock: ehdotetaan pakettia util-linux" 'grep -q "install -y util-linux" <<<"$u"' || { echo "$u"; return 1; }
 }
 testi_gemini() {

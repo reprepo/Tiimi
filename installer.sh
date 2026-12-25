@@ -75,6 +75,8 @@ ohjelmat() {
   local -a puuttuu=()
   local o
   for o in git tmux node curl tar; do on "$o" || puuttuu+=("$([ "$o" = node ] && echo nodejs || echo "$o")"); done
+  on find || puuttuu+=(findutils)
+  on grep || puuttuu+=(grep)
   { on ps && on free; } || puuttuu+=("$(case "$(paketinhallinta)" in apt-get|zypper) echo procps ;; *) echo procps-ng ;; esac)")
   { on flock && on setsid; } || puuttuu+=(util-linux)
   if [ "${#puuttuu[@]}" -gt 0 ]; then
@@ -117,14 +119,14 @@ claude_code() {
 
 # Tulostaa rivit "<lähde>\t<kohde>".
 tiedostolista() {
-  kansio "$1/yhteinen" "$TIIMI"
-  if [ "$CLAUDE" = 1 ]; then kansio "$1/claude" "$CLAUDEN"; fi
-  if [ "$GEMINI" = 1 ]; then kansio "$1/gemini" "$GEMININ"; fi
+  kansio "$1/yhteinen" "$TIIMI" || return 1
+  if [ "$CLAUDE" = 1 ]; then kansio "$1/claude" "$CLAUDEN" || return 1; fi
+  if [ "$GEMINI" = 1 ]; then kansio "$1/gemini" "$GEMININ" || return 1; fi
   printf '%s\t%s\n' "$1/bin/tiimi" "$HOME/.local/bin/tiimi" # viimeisenä: uusi komento tarvitsee uudet osat
 }
 kansio() {
   local f
-  while IFS= read -r f; do printf '%s\t%s\n' "$1/$f" "$2/$f"; done < <(cd "$1" && find . -type f -not -path '*/.claude-plugin/types/*' | sed 's|^\./||' | sort)
+  (cd "$1" && find . -type f -not -path '*/.claude-plugin/types/*' | sed 's|^\./||' | sort) | while IFS= read -r f; do printf '%s\t%s\n' "$1/$f" "$2/$f"; done
 }
 
 # Keskeytyneen asennuksen jälkeen luettelossa on samalle tiedostolle sekä vanha että uusi summa.
@@ -156,11 +158,12 @@ siirra_luettelo() { if [ -f "$VANHA_LUETTELO" ]; then mkdir -p "$TIIMI"; [ -f "$
 asenna_tiedostot() {
   local lahde kohde paikka vanha uusi rivi maara=0 uusi_luettelo="$TMP/luettelo"
   : > "$uusi_luettelo"
+  tiedostolista "$1" > "$TMP/lista" || virhe "asennettavien tiedostojen luettelo ei valmistunut."
   while IFS=$'\t' read -r lahde kohde; do
     [ ! -d "$kohde" ] || virhe "tiedoston paikalla on kansio: $kohde. Siirrä se muualle ja aja asennin uudestaan."
     paikka="${kohde%/*}"; while [ ! -e "$paikka" ]; do paikka="${paikka%/*}"; done
     [ -d "$paikka" ] || virhe "kansion paikalla on tiedosto: $paikka. Siirrä se muualle ja aja asennin uudestaan."
-  done < <(tiedostolista "$1")
+  done < "$TMP/lista"
   while IFS=$'\t' read -r lahde kohde; do
     uusi="$(summa "$lahde")"; vanha=""; paikka="$kohde"
     if [ -e "$kohde" ]; then
@@ -174,7 +177,7 @@ asenna_tiedostot() {
       # Vaihto nimeämällä: käynnissä oleva tiimi lukee vanhan version loppuun.
       KESKEN="$paikka.uusi.$$"; cp -p "$lahde" "$KESKEN"; mv -f "$KESKEN" "$paikka"; KESKEN=""; maara=$((maara + 1))
     fi
-  done < <(tiedostolista "$1")
+  done < "$TMP/lista"
   # Uudesta versiosta poistuneet tiedostot.
   if [ -f "$LUETTELO" ]; then
     while IFS= read -r rivi; do
