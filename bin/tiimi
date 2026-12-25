@@ -646,7 +646,7 @@ siivoa() {
     esac
   done < <(git worktree list --porcelain; echo)
   if [ "$loytyi" = 0 ]; then echo "Ei siivottavaa: yhtään mergettyä, puhdasta ja vähintään $ika tuntia koskematonta työpuuta ei löytynyt."
-  elif [ "$poista" = 0 ]; then echo "Poista nämä $loytyi: tiimi siivoa --poista${ika:+ --ika $ika}"
+  elif [ "$poista" = 0 ]; then echo "Poista nämä $loytyi: tiimi siivoa --poista --ika $ika"
   fi
 }
 
