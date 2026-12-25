@@ -310,36 +310,34 @@ lukittuna() {
   ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
 }
 
+# Merge-vuoro ja selain ovat kansioita, joissa on haltijan nimi (kuka) ja ottoaika (alku). Kesken jäänyt lukko näkyy vanhana.
+haltija() { cat "$1/kuka" 2>/dev/null || echo tuntematon; }
+otettu() { cat "$1/alku" 2>/dev/null || echo 0; }
+otettu_min() { echo $(( ($(nyt) - $(otettu "$1")) / 60 )); } # montako minuuttia sitten
+kirjaa_haltija() { mkdir "$1" && nyt > "$1/alku" && printf '%s\n' "$2" > "$1/kuka"; } # kirjaa_haltija <kansio> <nimi>
+haltijan_tila() { # haltijan_tila <otsikko> <kansio>
+  if [ -d "$2" ]; then echo "$1: $(haltija "$2"), otettu $(kello "$(otettu "$2")") ($(otettu_min "$2") min sitten)."; else echo "$1: vapaa."; fi
+}
+
 # --- Merge-vuoro --------------------------------------------------------------------------------
 
-vuoro_tila() {
-  if [ -d "$vuorolukko" ]; then
-    local kuka alku
-    kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
-    alku="$(cat "$vuorolukko/alku" 2>/dev/null || echo 0)"
-    echo "Vuoro: $kuka, otettu $(kello "$alku") ($(( ($(nyt) - alku) / 60 )) min sitten)."
-  else
-    echo "Vuoro: vapaa."
-  fi
-}
+vuoro_tila() { haltijan_tila Vuoro "$vuorolukko"; }
 
 vuoro_yrita() { # paluuarvo 0, jos vuoro saatiin; ajetaan lukittuna
   local nimi="$1"
   if [ -d "$vuorolukko" ]; then
-    local kuka alku
-    kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
-    alku="$(cat "$vuorolukko/alku" 2>/dev/null || echo 0)"
+    local kuka alku; kuka="$(haltija "$vuorolukko")"; alku="$(otettu "$vuorolukko")"
     if [ "$kuka" = "$nimi" ]; then return 0; fi # sama istunto kysyy uudestaan
-    [ $(( ($(nyt) - alku) / 60 )) -ge "$VUORO_VANHENEE_MIN" ] || return 1
+    [ "$(otettu_min "$vuorolukko")" -ge "$VUORO_VANHENEE_MIN" ] || return 1
     rm -rf "$vuorolukko" # haltija on luultavasti kaatunut
     echo "Vanhentunut vuoro vapautettu (oli: $kuka, $(kello "$alku"))." >&2
   fi
-  mkdir "$vuorolukko" && nyt > "$vuorolukko/alku" && printf '%s\n' "$nimi" > "$vuorolukko/kuka"
+  kirjaa_haltija "$vuorolukko" "$nimi"
 }
 
 vuoro_vapauta() {
   [ -d "$vuorolukko" ] || { echo "Vuoro oli jo vapaa."; return 0; }
-  local kuka; kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
+  local kuka; kuka="$(haltija "$vuorolukko")"
   [ "$kuka" = "$1" ] || virhe "vuoro ei ole sinun vaan istunnon \"$kuka\""
   rm -rf "$vuorolukko"; echo "Vuoro vapautettu."
 }
@@ -565,30 +563,23 @@ hiljaa() {
   return "$tulos"
 }
 
-selain_tila() {
-  if [ -d "$selainlukko" ]; then
-    local alku; alku="$(cat "$selainlukko/alku" 2>/dev/null || echo 0)"
-    echo "Selain: $(cat "$selainlukko/kuka" 2>/dev/null || echo tuntematon), otettu $(kello "$alku") ($(( ($(nyt) - alku) / 60 )) min sitten)."
-  else echo "Selain: vapaa."; fi
-}
+selain_tila() { haltijan_tila Selain "$selainlukko"; }
 
 selain_yrita() { # selain_yrita <nimi> <raja>; ajetaan lukittuna
   if [ -d "$selainlukko" ]; then
-    [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$1" ] && return 0
-    local alku; alku="$(cat "$selainlukko/alku" 2>/dev/null || echo 0)"
-    [ $(( ($(nyt) - alku) / 60 )) -ge "$SELAIN_VANHENEE_MIN" ] || return 1
+    [ "$(haltija "$selainlukko")" = "$1" ] && return 0
+    [ "$(otettu_min "$selainlukko")" -ge "$SELAIN_VANHENEE_MIN" ] || return 1
     rm -rf "$selainlukko"
   fi
   # Hiljaisen hetken aikana selaimen saa vain sen pitäjä (selainmittaus).
   if [ -d "$hiljaisuus" ] && [ "$(cat "$hiljaisuus/kuka" 2>/dev/null)" != "$1" ]; then return 1; fi
   muisti "$2" >/dev/null || return 1
-  mkdir "$selainlukko" 2>/dev/null || return 1
-  nyt > "$selainlukko/alku"; printf '%s\n' "$1" > "$selainlukko/kuka"
+  kirjaa_haltija "$selainlukko" "$1"
 }
 
 selain_vapauta() {
   [ -d "$selainlukko" ] || { echo "Selain oli jo vapaa."; return 0; }
-  [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$1" ] || virhe "selain ei ole sinun. $(selain_tila)"
+  [ "$(haltija "$selainlukko")" = "$1" ] || virhe "selain ei ole sinun. $(selain_tila)"
   rm -rf "$selainlukko"; echo "Selain vapautettu."
 }
 
