@@ -137,6 +137,22 @@ function keskustelukansio(sid) {
   return null
 }
 
+// Uusin keskustelu, jossa agentti on vastannut. /clear luo heti uuden tiedoston, jossa on vain viittaus edelliseen keskusteluun.
+function jatkettavaKeskustelu(sid, nahty = new Set()) {
+  const kansio = nahty.has(sid) ? null : keskustelukansio(sid)
+  if (!kansio) return null
+  nahty.add(sid)
+  const polku = join(kansio, `${sid}.jsonl`)
+  if (tiedot(polku).size > 5e6) return sid
+  const rivit = readFileSync(polku, 'utf8').split('\n')
+  if (rivit.some(r => r.includes('"type":"assistant"'))) return sid
+  for (const rivi of rivit.filter(r => r.includes('"derived-from"'))) {
+    let j; try { j = JSON.parse(rivi) } catch { continue }
+    for (const { id } of j.sessions ?? []) { const loydetty = jatkettavaKeskustelu(id, nahty); if (loydetty) return loydetty }
+  }
+  return null
+}
+
 // --- Istunnot -----------------------------------------------------------------------------------
 
 // Claude Code kirjaa jokaisen istunnon tilan tiedostoon sessions/<pid>.json. Tiedosto voi jäädä kaatuneen jälkeen.
@@ -324,7 +340,9 @@ function main([komento, ...arvot]) {
       if (!t.agentit.length) console.log('Tiimiä ei ole käynnistetty.')
       if (t.paatokset.length) console.log(`\nPäätösjonossa ${t.paatokset.length === 1 ? '1 kysymys' : `${t.paatokset.length} kysymystä`}: tiimi paatos lista`)
     }
-  } else if (komento === 'tunnisteet') for (const a of tila(...arvot).agentit) console.log(`${a.nimi}\t${a.sid}`) // tiimi jatka
+  } else if (komento === 'tunnisteet') { // tiimi jatka
+    for (const a of tila(...arvot).agentit) { const sid = jatkettavaKeskustelu(a.sid); if (sid) console.log(`${a.nimi}\t${sid}`) }
+  }
   else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
   else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | tunnisteet <tilakansio> <repo> <tmux-istunto> | lue <istunto> [<aliagentti>]'); process.exit(1) }
 }

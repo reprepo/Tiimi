@@ -1065,7 +1065,7 @@ sulkeutunut() {
   [ "$komento" = "bash" ] && [ -z "$(ps -o pid= --ppid "$pid")" ]
 }
 
-# /clear vaihtaa Claude-istunnon tunnisteen. Jatketaan uusimmasta keskustelusta, joka on tallessa, eikä siitä, jolla ikkuna avattiin.
+# /clear vaihtaa Claude-istunnon tunnisteen. Jatketaan uusimmasta keskustelusta, jossa on viestejä, eikä siitä, jolla ikkuna avattiin.
 tuore_kokoonpano() {
   local rivit nimi tunniste; rivit="$(cat "$kokoonpano")"
   if [ "$(ohjelma)" = claude ]; then

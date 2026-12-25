@@ -3,7 +3,7 @@
 // verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, appendFileSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -29,7 +29,9 @@ tila="$HOME/.claude/sessions/$$.json"; trap 'rm -f "$tila"' EXIT
 kirjaa() { printf '{"pid":%s,"sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
 kirjaa
 while read -r rivi; do
-  case "$rivi" in sulje) break ;; "/clear "*) sid="\${rivi#* }"; kirjaa ;; esac # /clear vaihtaa tunnisteen, keskustelu syntyy ensimmäisestä viestistä
+  case "$rivi" in sulje) break ;; "/clear "*) # vaihtaa tunnisteen ja luo heti tiedoston, joka viittaa edelliseen keskusteluun
+    printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"%s","via":"clear"}]}\n' "\${rivi#* }" "$sid" > "$HOME/.claude/projects/p/\${rivi#* }.jsonl"
+    sid="\${rivi#* }"; kirjaa ;; esac
 done
 `
 
@@ -567,13 +569,14 @@ test('jatka palauttaa keskustelun, joka alkoi /clear-komennosta', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '2')
   const alussa = y.kokoonpano(), sid = nimi => JSON.parse(y.ok('agentit', '--json')).agentit.find(a => a.nimi === nimi).sid
   const clear = async (nimi, uusi) => { y.tmux('send-keys', '-t', `=${y.istunto}:=${nimi}`, `/clear ${uusi}`, 'Enter'); await odota(() => readdirSync(join(y.koti, '.claude/sessions')).some(f => readFileSync(join(y.koti, '.claude/sessions', f), 'utf8').includes(uusi)), 'tunniste vaihtuu') }
-  const keskustelu = uusi => writeFileSync(join(y.koti, `.claude/projects/p/${uusi}.jsonl`), '')
+  const keskustelu = uusi => appendFileSync(join(y.koti, `.claude/projects/p/${uusi}.jsonl`), '{"type":"assistant"}\n')
   const jatkettu = async () => { const n = y.kutsut().length; y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); return Object.fromEntries(y.kutsut().slice(n).map(k => [valinta(k, '-n').split(': ')[1], valinta(k, '--resume')])) }
-  // Koko tiimi suljetaan, eikä kukaan ole kysynyt tilaa vaihdon jälkeen. Toisen uudessa keskustelussa ei ole vielä mitään.
-  await clear('katselmus', 'uusi-k'); keskustelu('uusi-k'); await clear('lisays-1', 'uusi-tyhja')
+  // Koko tiimi suljetaan, eikä kukaan ole kysynyt tilaa vaihdon jälkeen. Tyhjästä keskustelusta palataan viimeisimpään, jossa on viestejä.
+  await clear('katselmus', 'uusi-k'); keskustelu('uusi-k'); keskustelu(alussa[1][1]); await clear('lisays-1', 'uusi-tyhja')
+  await clear('lisays-2', 'uusi-l'); keskustelu('uusi-l'); await clear('lisays-2', 'tyhja-1'); await clear('lisays-2', 'tyhja-2')
   y.ok('lopeta', '--kylla'); assert.match(y.ok('jatka', '--kuiva'), /--resume uusi-k /); assert.deepEqual(y.kokoonpano(), alussa)
-  assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k', 'lisays-1': alussa[1][1], 'lisays-2': alussa[2][1] })
-  assert.deepEqual(y.kokoonpano(), alussa.map((r, i) => i ? r : [r[0], 'uusi-k', ...r.slice(2)]))
+  assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k', 'lisays-1': alussa[1][1], 'lisays-2': 'uusi-l' })
+  assert.deepEqual(y.kokoonpano(), alussa.map((r, i) => [r[0], ['uusi-k', r[1], 'uusi-l'][i], ...r.slice(2)]))
   // Yksi kaatuu toisen vaihdon jälkeen.
   await clear('katselmus', 'uusi-k2'); keskustelu('uusi-k2'); assert.equal(sid('katselmus'), 'uusi-k2'); await y.sulje('katselmus')
   assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k2' })
@@ -589,7 +592,7 @@ test('jatka palauttaa vain päättyneet ja kadonneet istunnot', async t => {
 test('jatka: istunto kaatuu heti /clear-komennon jälkeen, eikä kukaan ehdi lukea tilaa', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
   const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
-  process.kill(s.pid, 'SIGKILL'); writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi' })); writeFileSync(join(y.koti, '.claude/projects/p/uusi.jsonl'), '')
+  process.kill(s.pid, 'SIGKILL'); writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi' })); writeFileSync(join(y.koti, '.claude/projects/p/uusi.jsonl'), '{"type":"assistant"}\n')
   await odota(() => /jatkaa/.test(y.ok('jatka', '--kuiva')), 'istunto päättyy'); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa()
   assert.equal(valinta(y.kutsut().at(-1), '--resume'), 'uusi')
 })
