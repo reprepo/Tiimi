@@ -9,7 +9,7 @@ import { closeSync, copyFileSync, existsSync, lstatSync, mkdtempSync, openSync, 
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 
-const ISO = 50 * 1024 * 1024, LUETAAN = 1024 * 1024, RIVEJA = 40
+const ISO = 50 * 1024 * 1024, LUETAAN = 1024 * 1024, RIVEJA = 40, SAMASTA = 10
 const KESKEN = '.tiimi-repo-' // tekeillä olevan repon kansio
 
 // Nimet käsitellään tavuina (latin1), koska kaikki tiedostonimet eivät ole UTF-8:aa. Näytettäessä ne tulkitaan UTF-8:ksi.
@@ -23,8 +23,8 @@ const este = teksti => { throw new Este(teksti) }
 // --- Git ----------------------------------------------------------------------------------------
 
 const YMPARISTO = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|NAMESPACE)$/.test(k)))
-function git(args, { ok = true, env = {} } = {}) {
-  const r = spawnSync('git', args, { env: { ...YMPARISTO, LC_ALL: 'C', ...env }, encoding: 'latin1', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] })
+function git(args, { ok = true, input } = {}) {
+  const r = spawnSync('git', args, { env: { ...YMPARISTO, LC_ALL: 'C' }, encoding: 'latin1', maxBuffer: 1 << 30, input: input ?? '' })
   if (r.error?.code === 'ENOENT') este('git puuttuu. Asenna se, esimerkiksi: sudo apt install git')
   if (ok && (r.error || r.status !== 0)) {
     const komento = args.find((a, i) => !a.startsWith('-') && !/^-[cC]$/.test(args[i - 1] ?? ''))
@@ -35,14 +35,22 @@ function git(args, { ok = true, env = {} } = {}) {
 const nollista = s => s.split('\0').filter(Boolean)
 const asetus = nimi => { const r = git(['config', '--get', nimi], { ok: false }); return r.koodi === 0 ? r.ulos.trim() : '' }
 
-/** Väliaikainen git-hakemisto kansion ulkopuolella: sen avulla git luettelee tiedostot niin, ettei kansioon kirjoiteta mitään. */
-function luettele(kansio) {
+/**
+ * Tallennettavat tiedostot ja riippuvuuskansiot, jotka eivät ole vielä .gitignoressa. Git-hakemisto on väliaikainen ja kansion ulkopuolella,
+ * joten kansioon ei kirjoiteta mitään. Riippuvuuskansioita ei avata: niissä voi olla satojatuhansia tiedostoja.
+ */
+function luettele(kansio, ota) {
   const omat = join(kansio, '.git', 'info', 'exclude') // repo, jossa ei ole vielä versioita
   const vali = mkdtempSync(join(tmpdir(), 'tiimi-repo-'))
   try {
     git(['init', '-q', '--bare', vali]); git(['--git-dir', vali, 'config', 'core.bare', 'false'])
-    return nollista(git([`--git-dir=${vali}`, `--work-tree=${kansio}`, 'ls-files', '-z', '--others', '--exclude-standard', ...(existsSync(omat) ? [`--exclude-from=${omat}`] : [])]).ulos)
-      .filter(n => !n.startsWith(KESKEN))
+    if (existsSync(omat)) copyFileSync(omat, join(vali, 'info', 'exclude'))
+    const g = [`--git-dir=${vali}`, `--work-tree=${kansio}`], saannot = join(vali, 'saannot')
+    writeFileSync(saannot, polku([...[...RIIPPUVUUS].map(r => `${r}/`), ...ota.map(o => `!${saanto(o)}/`)].join('\n')))
+    const ls = (...a) => nollista(git([...g, 'ls-files', '-z', '--others', ...a, `--exclude-from=${saannot}`]).ulos).filter(n => !n.startsWith(KESKEN))
+    const kansiot = ls('--ignored', '--directory').filter(n => n.endsWith('/') && RIIPPUVUUS.has(basename(n)))
+    const ohitetut = new Set(kansiot.length ? nollista(git([...g, 'check-ignore', '-z', '--stdin'], { ok: false, input: polku(kansiot.join('\0')) }).ulos) : [])
+    return { tiedostot: ls('--exclude-standard'), riippuvuudet: kansiot.filter(k => !ohitetut.has(k)).map(k => k.slice(0, -1)) }
   } finally { rmSync(vali, { recursive: true, force: true }) }
 }
 
@@ -67,7 +75,7 @@ function kielletty(kansio, koti) {
 function kansionTila(kansio) {
   const r = git(['rev-parse', '--show-toplevel'], { ok: false })
   if (r.koodi !== 0) {
-    if (/not a git repository/.test(r.virhe) && !existsSync(join(kansio, '.git'))) return { tila: 'uusi' }
+    if (/not a git repository \(or any/.test(r.virhe) && !existsSync(join(kansio, '.git'))) return { tila: 'uusi' }
     este(`git ei avaa tätä kansiota. Gitin viesti:\n${r.virhe}`)
   }
   const juuri = polku(r.ulos.replace(/\n$/, '')).toString()
@@ -89,9 +97,11 @@ const SISALTO = [
   [/\bsk-(ant-|proj-)[A-Za-z0-9_-]{20}/, 'tekoälypalvelun avain'], [/\bxox[abprs]-[A-Za-z0-9-]{10}/, 'Slack-tunnus'], [/\bAIza[A-Za-z0-9_-]{35}/, 'Google-avain'], [/_authToken\s*=\s*[^\s$]/, 'npm-tunnus'],
 ]
 
+const SISALTOA = new RegExp(SISALTO.map(([ehto]) => ehto.source).join('|')) // nopea esitarkistus
+const PUSKURI = Buffer.alloc(LUETAAN)
 function alku(kansio, n, tavuja) {
   const fd = openSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(n)]), 'r')
-  try { const p = Buffer.alloc(tavuja); return p.toString('latin1', 0, readSync(fd, p, 0, tavuja, 0)) } finally { closeSync(fd) }
+  try { return PUSKURI.toString('latin1', 0, readSync(fd, PUSKURI, 0, tavuja, 0)) } finally { closeSync(fd) }
 }
 function salaisuus(kansio, n, tieto) {
   const nimi = n.split('/').pop()
@@ -100,6 +110,7 @@ function salaisuus(kansio, n, tieto) {
   if (/\.key$/i.test(nimi)) return alku(kansio, n, 2) === 'PK' ? '' : 'nimi viittaa salaisuuteen' // Keynote-esitys on zip-tiedosto
   if (tieto.size > LUETAAN) return ''
   const teksti = alku(kansio, n, tieto.size)
+  if (!SISALTOA.test(teksti)) return ''
   if (teksti.includes('\0')) return ''
   for (const [ehto, mika] of SISALTO) { const m = ehto.exec(teksti); if (m) return `sisältää: ${mika}, rivi ${teksti.slice(0, m.index).split('\n').length}` }
   return ''
@@ -110,31 +121,33 @@ const saanto = n => `/${n.replace(/[\\*?[\]]/g, '\\$&').replace(/[\n\r]/g, '?').
 
 /** Jakaa tiedostot tallennettaviin ja pois jätettäviin. Ei muuta mitään. */
 export function suunnittele(kansio, { ota = [], jata = [] } = {}) {
-  const kaikki = luettele(kansio), nimet = new Set(kaikki)
   const siisti = p => tavuina(p).replace(/^(\.\/)+/, '').replace(/\/+$/, '')
   ota = ota.map(siisti); jata = jata.map(siisti)
+  const { tiedostot: kaikki, riippuvuudet } = luettele(kansio, ota), nimet = new Set(kaikki)
   const viereinen = new Set(kaikki.map(n => { const v = n.lastIndexOf('/'); return n.slice(0, v + 1) + (n.endsWith('.csproj') ? '*.csproj' : n.slice(v + 1)) }))
   const otetut = new Set()
   const kansiosta = n => { // ylin osa polusta, joka on riippuvuus- tai käännöskansio
     const osat = n.split('/')
     for (let i = 0; i < osat.length - 1; i++) {
-      const yla = osat.slice(0, i).map(o => `${o}/`).join(''), p = yla + osat[i]
       const riippuvuus = RIIPPUVUUS.has(osat[i])
-      if (!riippuvuus && !(Object.hasOwn(KAANNOS, osat[i]) && KAANNOS[osat[i]].some(v => viereinen.has(yla + v)))) continue
+      if (!riippuvuus && !Object.hasOwn(KAANNOS, osat[i])) continue
+      const yla = osat.slice(0, i).map(o => `${o}/`).join(''), p = yla + osat[i]
+      if (!riippuvuus && !KAANNOS[osat[i]].some(v => viereinen.has(yla + v))) continue
       if (ota.includes(p)) { otetut.add(p); continue }
-      return riippuvuus ? { polku: p, syy: 'asentuu tai syntyy uudelleen', saanto: `${osat[i]}/` } : { polku: p, syy: 'käännöstulos', saanto: `${saanto(p)}/` }
+      return { polku: p, syy: 'käännöstulos', saanto: `${saanto(p)}/` } // muut riippuvuuskansiot ohitettiin jo
     }
   }
   const pois = new Map(), repot = []
-  const jataPois = (p, tiedot, koko = 0) => { const x = pois.get(p) ?? { polku: p, ...tiedot, maara: 0, koko: 0 }; x.maara++; x.koko += koko; pois.set(p, x) }
+  const jataPois = (p, tiedot, koko = 0) => { const x = pois.get(p) ?? { polku: p, ...tiedot, koko }; pois.set(p, x) }
+  for (const p of riippuvuudet) jataPois(p, { syy: 'asentuu tai syntyy uudelleen', saanto: `${basename(p)}/`, kansio: true })
   const ehdolla = []
   for (const n of kaikki) {
     const oma = jata.find(j => n === j || n.startsWith(`${j}/`))
     const k = oma === undefined ? kansiosta(n) : null
     if (n.endsWith('/') && oma === undefined && !k) { repot.push(n.slice(0, -1)); continue }
+    if (oma !== undefined) { jataPois(oma, { syy: 'oma valinta', saanto: saanto(oma) + (n === oma ? '' : '/'), kansio: n !== oma }); continue }
+    if (k) { jataPois(k.polku, { ...k, kansio: true }); continue }
     let tieto; try { tieto = lstatSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(n)])) } catch { este(`tiedostoa ei voi lukea: ${nayta(n)}`) }
-    if (oma !== undefined) { jataPois(oma, { syy: 'oma valinta', saanto: saanto(oma) + (n === oma ? '' : '/') }, tieto.size); continue }
-    if (k) { jataPois(k.polku, { syy: k.syy, saanto: k.saanto, kansio: true }, tieto.size); continue }
     let syy = ''
     const nimi = n.split('/').pop()
     try { syy = ROSKA.test(nimi) ? 'järjestelmän aputiedosto' : salaisuus(kansio, n, tieto) || (tieto.size > ISO ? 'iso tiedosto' : '') } catch (e) { este(`tiedostoa ei voi lukea: ${nayta(n)} (${e.code ?? e.message})`) }
@@ -230,23 +243,43 @@ const kokona = b => b < 1024 ? 'alle 1 kt' : b < 1024 ** 2 ? `${Math.round(b / 1
 const tiedostoa = n => n === 1 ? '1 tiedosto' : `${n} tiedostoa`
 const summa = l => l.reduce((s, x) => s + x.koko, 0)
 
-function lista(tiedostot, kaikki) {
-  if (kaikki || tiedostot.length <= RIVEJA) return tiedostot.map(x => `  ${nayta(x.nimi)}`)
-  const ryhmat = new Map()
-  for (const x of tiedostot) { const v = x.nimi.indexOf('/'), k = v < 0 ? '' : x.nimi.slice(0, v + 1); ryhmat.set(k, [...(ryhmat.get(k) ?? []), x]) }
-  const juuressa = ryhmat.get('') ?? []; ryhmat.delete('')
-  return [...[...ryhmat].map(([k, l]) => `  ${nayta(k)}  ${tiedostoa(l.length)}, ${kokona(summa(l))}`),
-    ...(juuressa.length > RIVEJA ? [`  tässä kansiossa  ${tiedostoa(juuressa.length)}, ${kokona(summa(juuressa))}`] : juuressa.map(x => `  ${nayta(x.nimi)}`)),
-    'Jokainen tiedosto omalla rivillään: tiimi repo tarkista --kaikki']
+/** Tiedostot kansioittain enintään RIVEJA rivillä: suurin kansio avataan niin kauan kuin sen sisältö mahtuu. */
+function lista(tiedostot) {
+  if (tiedostot.length <= RIVEJA) return tiedostot.map(x => `  ${nayta(x.nimi)}`)
+  const juuri = { nimi: '', maara: 0, koko: 0, lapset: new Map() }
+  for (const x of tiedostot) {
+    const osat = x.nimi.split('/'), viimeinen = osat.pop()
+    let k = juuri
+    for (const o of osat) { if (!k.lapset.has(`${o}/`)) k.lapset.set(`${o}/`, { nimi: `${k.nimi}${o}/`, maara: 0, koko: 0, lapset: new Map() }); k = k.lapset.get(`${o}/`); k.maara++; k.koko += x.koko }
+    k.lapset.set(viimeinen, { nimi: x.nimi, maara: 1, koko: x.koko })
+  }
+  let rivit = [...juuri.lapset.values()], muut = []
+  for (;;) {
+    const auki = rivit.filter(r => r.lapset && rivit.length - 1 + r.lapset.size <= RIVEJA).sort((a, b) => b.maara - a.maara)[0]
+    if (!auki) break
+    rivit.splice(rivit.indexOf(auki), 1, ...auki.lapset.values())
+  }
+  if (rivit.length > RIVEJA) { rivit.sort((a, b) => b.maara - a.maara || b.koko - a.koko); muut = rivit.splice(RIVEJA) }
+  rivit.sort((a, b) => a.nimi < b.nimi ? -1 : 1)
+  return [...rivit.map(r => r.lapset ? `  ${nayta(r.nimi)}  ${tiedostoa(r.maara)}, ${kokona(r.koko)}` : `  ${nayta(r.nimi)}`),
+    ...(muut.length ? [`  ja muualla ${tiedostoa(muut.reduce((n, r) => n + r.maara, 0))}, ${kokona(summa(muut))}`] : [])]
+}
+/** Pois jätettävät syittäin: samasta syystä näytetään ensimmäiset. */
+function poisLista(pois, kaikki) {
+  const syyt = new Map(); for (const p of pois) { const s = p.syy.split(':')[0]; syyt.set(s, [...(syyt.get(s) ?? []), p]) }
+  return [...syyt.values()].flatMap(l => { const n = kaikki || l.length <= SAMASTA + 1 ? l.length : SAMASTA
+    return [...l.slice(0, n).map(p => `  ${nayta(p.polku)}${p.kansio ? '/' : ''}  (${p.syy}${p.syy === 'iso tiedosto' ? `, ${kokona(p.koko)}` : ''})`), ...(n < l.length ? [`  ja ${l.length - n} muuta samasta syystä`] : [])] })
 }
 
 export function kerro(t, kaikki = false) {
   if (t.tila === 'valmis') return `Kansio on jo git-repo, ja siinä on tallennettu versio. Mitään ei tarvitse tehdä.\n`
   if (t.tila === 'sisalla') return `Kansio on git-repon ${nayta(tavuina(t.juuri))} sisällä. Sen sisään ei luoda toista repoa.\nTiimi voi käyttää ulompaa repoa: avaa istunto siinä kansiossa.\n`
   const ulos = [`Kansio: ${nayta(tavuina(t.kansio))}`, t.tila === 'uusi' ? 'Kansio ei ole git-repo. Sen voi luoda.' : 'Kansiossa on git-repo, mutta ei vielä yhtään tallennettua versiota. Sen voi tallentaa.', '']
-  ulos.push(t.ota.length ? `Tallennetaan ${tiedostoa(t.ota.length)}, ${kokona(summa(t.ota))}:` : 'Tallennettavia tiedostoja ei ole: ensimmäinen versio on tyhjä.', ...lista(t.ota, kaikki))
-  if (t.pois.length) ulos.push('', 'Jätetään pois (tiedostot säilyvät kansiossa):', ...t.pois.map(p => `  ${nayta(p.polku)}${p.kansio ? `/  ${tiedostoa(p.maara)}, ${kokona(p.koko)}` : ''}  (${p.syy}${p.syy === 'iso tiedosto' ? `, ${kokona(p.koko)}` : ''})`))
-  if (t.saannot.length) ulos.push('', 'Tiedostoon .gitignore lisätään:', ...t.saannot.map(s => `  ${nayta(s)}`))
+  ulos.push(t.ota.length ? `Tallennetaan ${tiedostoa(t.ota.length)}, ${kokona(summa(t.ota))}:` : 'Tallennettavia tiedostoja ei ole: ensimmäinen versio on tyhjä.', ...(kaikki ? t.ota.map(x => `  ${nayta(x.nimi)}`) : lista(t.ota)))
+  if (t.pois.length) ulos.push('', `Jätetään pois ${t.pois.length} (säilyvät kansiossa):`, ...poisLista(t.pois, kaikki))
+  const saannot = kaikki || t.saannot.length <= RIVEJA / 2 ? t.saannot : t.saannot.slice(0, RIVEJA / 2)
+  if (saannot.length) ulos.push('', 'Tiedostoon .gitignore lisätään:', ...saannot.map(s => `  ${nayta(s)}`), ...(saannot.length < t.saannot.length ? [`  ja ${t.saannot.length - saannot.length} muuta riviä`] : []))
+  if (!kaikki && (t.ota.length > RIVEJA || t.pois.length > SAMASTA || saannot.length < t.saannot.length)) ulos.push('', 'Kaikki omilla riveillään: tiimi repo tarkista --kaikki')
   if (t.huomiot.length) ulos.push('', ...t.huomiot.map(h => `Huom: ${h}`))
   ulos.push('', t.nimi ? `Tallentajan nimi: ${t.nimi}` : 'Tallentajan nimi puuttuu gitistä: kysy se ja lisää valinta --nimi "<nimi>".', `Tunnus: ${t.tunnus}`)
   return `${ulos.join('\n')}\n`

@@ -33,8 +33,8 @@ agentit voivat työskennellä omissa kopioissaan ja muutokset voi perua. Mitä t
 
 1. **Projekti on toisessa kansiossa**: "Avaat istunnon siinä kansiossa." Jos löysit alikansioista repoja, luettele ne selitteessä.
 2. **Projekti on GitHubissa tai muussa palvelussa**: "Se haetaan ensin omaan kansioonsa."
-3. **Otetaan git käyttöön tässä kansiossa**: "Repo syntyy vain tälle koneelle, piilokansioon .git. Nykyiset tiedostosi eivät muutu, eikä
-   mitään lähetetä verkkoon. Saat komennot ja ajat ne itse."
+3. **Otetaan git käyttöön tässä kansiossa**: "Tiimi luo repon puolestasi. Se syntyy vain tälle koneelle, piilokansioon .git, eikä mitään
+   lähetetä verkkoon. Näet ensin listan tallennettavista tiedostoista, ja mitään ei tehdä ennen kuin hyväksyt sen."
 4. **Ei nyt**: "Mitään ei muuteta."
 
 Jos alikansioissa on repoja, merkitse vaihtoehto 1 suositukseksi. Jos kansiossa on projektin tiedostoja eikä repoja löytynyt,
@@ -50,18 +50,26 @@ monta erillistä projektia, ja kerro syy: repoon päätyisi tiedostoja, jotka ei
 
 ### Repon luominen
 
-Käyttäjä ajaa komennot itse. Älä aja niitä hänen puolestaan.
+Komento `tiimi repo` tekee työn. Älä aja itse komentoja `git init`, `git add` tai `git commit` äläkä muokkaa tiedostoa `.gitignore`.
 
-1. Katso, mitä repoon tulisi: `ls -A` ja `du -ah --max-depth=2 . | sort -rh | head -30`. Etsi tiedostot, jotka eivät kuulu repoon:
-   salaisuudet (`.env`, `*.pem`, `*.key`, tunnukset; näytä vain nimet, älä sisältöä), riippuvuudet ja käännöstulokset (`node_modules`,
-   `.venv`, `target`, `dist`) ja yli 50 Mt:n tiedostot.
-2. Näytä käyttäjälle, mitä tallennetaan ja mitä jää pois, ja ehdota poisjätettävät rivit tiedostoon `.gitignore`. Kirjoita tiedosto
-   vasta, kun hän hyväksyy ne. Jos tiedosto on jo olemassa, lisää rivit sen loppuun.
-3. Anna komennot yksi kerrallaan: `git init -b main` (jätä pois, jos repo on jo olemassa), `git add -A`, `git status --short`. Tarkista
-   viimeisen tuloste: listalla ei saa olla mitään, minkä piti jäädä pois. Vasta sitten: `git commit -m "Ensimmäinen versio"`.
-   Jos git pyytää nimeä ja sähköpostia, neuvo asettamaan ne vain tähän repoon: `git config user.name "<nimi>"` ja
-   `git config user.email "<sähköposti>"`.
-4. Tarkista `git rev-parse --verify HEAD` ja jatka kohdasta 2. Etärepoa ei luoda eikä ehdoteta.
+1. Aja `tiimi repo tarkista`. Se ei muuta mitään. Jos se kieltäytyy, kerro syy ja sen neuvo ja lopeta. Älä kierrä kieltoa.
+2. Näytä käyttäjälle koko tuloste ja kerro selkokielellä: nämä tallennetaan, nämä jäävät pois ja miksi, nämä rivit lisätään tiedostoon
+   `.gitignore`. Pois jätetyt tiedostot säilyvät kansiossa, mutta agentit eivät näe niitä. Sano myös, että haku ei löydä kaikkia
+   salaisuuksia: jos listalla on jotain, mitä ei saa tallentaa, käyttäjän pitää sanoa se nyt.
+3. Jos pois jäi projektin oma koodi- tai asetustiedosto, koska siinä on salaisuus ("sisältää: ..."), sovellus ei luultavasti toimi
+   agenttien kopioissa ilman sitä. Kerro tiedosto ja rivi, älä salaisuutta, ja kysy jokaisesta:
+   - **Siirretään salaisuus .env-tiedostoon** (suositus): "Koodi lukee sen sieltä, ja tiedosto voidaan tallentaa." Tee muutos vasta,
+     kun käyttäjä valitsee tämän, ja näytä, mitä muutit.
+   - **Jätetään tiedosto pois**: "Agentit eivät näe tiedostoa eivätkä voi muuttaa sitä."
+   - **Otetaan tiedosto mukaan**: "Salaisuus jää repon historiaan, vaikka se myöhemmin poistettaisiin tiedostosta. Jos repo joskus
+     viedään verkkoon, salaisuus menee mukana." Valinta: `--ota <polku>`.
+4. Muut toiveet: `--ota <polku>` tallentaa pois jätettävän tiedoston tai kansion ja `--jata <polku>` jättää pois tallennettavan. Aja
+   tarkistus uudestaan jokaisen muutoksen jälkeen samoilla valinnoilla ja näytä uusi lista.
+5. Kysy lupa: "Luodaanko repo tällä listalla?" / "Muutetaan listaa" / "Ei luoda". Jos tallentajan nimi puuttuu, kysy samalla nimi. Kerro,
+   että se näkyy vain tämän repon versioissa ja sähköpostin paikalle tulee keksitty osoite.
+6. Vasta luvan jälkeen: `tiimi repo luo <tunnus>` samoilla valinnoilla, tarvittaessa `--nimi "<nimi>"`. Tunnus on viimeisen näytetyn
+   listan. Jos komento kertoo, että tiedostot ovat muuttuneet, palaa kohtaan 1 ja kysy lupa uudestaan. Vanha lupa ei koske uutta listaa.
+7. Kerro, että repo on luotu, ja jatka kohdasta 2. Etärepoa ei luoda eikä ehdoteta.
 
 ## 2. Tutki
 

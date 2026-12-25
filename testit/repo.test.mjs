@@ -121,11 +121,28 @@ test('epäonnistunut luominen ei jätä jälkiä, eivätkä käyttäjän git-kou
   y.luo(); assert.deepEqual(y.tallessa(), ['.gitignore', 'a.txt'])
 })
 
-test('tyhjä kansio, pitkä lista ja pilvikansion varoitus', t => {
+test('tyhjä kansio ja pilvikansion varoitus', t => {
   const y = koe(t, { kansio: 'OneDrive - Työ/projekti' }); assert.match(y.ok('tarkista'), /ensimmäinen versio on tyhjä[^]*synkronoituu pilveen \(OneDrive\)/)
-  for (let i = 0; i < 45; i++) y.kirjoita(`src/${i}.js`); y.kirjoita('a.txt')
-  const lyhyt = y.ok('tarkista'); assert.match(lyhyt, / {2}src\/ {2}45 tiedostoa, alle 1 kt\n {2}a\.txt\nJokainen tiedosto omalla rivillään: tiimi repo tarkista --kaikki/); assert.match(y.ok('tarkista', '--kaikki'), / {2}src\/44\.js\n/)
   const z = koe(t); z.luo(); assert.equal(z.git('log', '--format=%s'), 'Ensimmäinen versio')
+})
+
+test('pitkä lista ryhmitellään kansioittain, ja määrät täsmäävät', t => {
+  const y = koe(t); for (let i = 0; i < 60; i++) { y.kirjoita(`src/iso/${i}.js`); y.kirjoita(`k${i}/a.txt`); y.kirjoita(`k${i}/avain.pfx`) }
+  for (const n of ['src/pieni/a.js', 'src/pieni/b.js']) y.kirjoita(n)
+  const ulos = y.ok('tarkista'), tallennetaan = osa(ulos, 'Tallennetaan 122 tiedostoa').split('\n').slice(1), pois = osa(ulos, 'Jätetään pois 60').split('\n').slice(1)
+  assert.equal(tallennetaan.length, 41); assert.ok(tallennetaan.includes('  src/  62 tiedostoa, alle 1 kt'))
+  assert.equal(tallennetaan.reduce((n, r) => n + Number(/(\d+) tiedosto/.exec(r)?.[1] ?? 1), 0), 122)
+  assert.equal(pois.length, 11); assert.equal(pois.at(-1), '  ja 50 muuta samasta syystä'); assert.match(ulos, /Kaikki omilla riveillään: tiimi repo tarkista --kaikki/)
+  const kaikki = y.ok('tarkista', '--kaikki'); assert.match(kaikki, / {2}src\/iso\/44\.js\n/); assert.match(kaikki, / {2}k59\/avain\.pfx {2}/); assert.doesNotMatch(kaikki, /muuta|--kaikki/)
+  for (let i = 0; i < 60; i++) rmSync(join(y.k, `k${i}`), { recursive: true })
+  assert.deepEqual(osa(y.ok('tarkista'), 'Tallennetaan 62').split('\n').slice(1), ['  src/iso/  60 tiedostoa, alle 1 kt', '  src/pieni/a.js', '  src/pieni/b.js'])
+})
+
+test('riippuvuuskansiot: jo ohitettua ei lisätä uudestaan, ja yhden voi ottaa mukaan', t => {
+  const y = koe(t); for (const n of ['a/node_modules/x.js', 'b/node_modules/x.js', 'b/node_modules/y/node_modules/z.js', 'c/.venv/x.py', 'd/e/f/node_modules/x.js', 'src/a.js']) y.kirjoita(n)
+  y.kirjoita('.gitignore', '.venv/\n'); execFileSync('git', ['init', '-q', join(y.k, 'a/node_modules/repo')], { env: y.env })
+  assert.deepEqual(osa(y.ok('tarkista'), 'Jätetään pois 3').split('\n').slice(1), ['a', 'b', 'd/e/f'].map(k => `  ${k}/node_modules/  (asentuu tai syntyy uudelleen)`))
+  y.luo('--ota', 'b/node_modules'); assert.deepEqual(y.tallessa(), ['.gitignore', 'b/node_modules/x.js', 'src/a.js'])
 })
 
 test('puuttuva git kerrotaan', t => {
