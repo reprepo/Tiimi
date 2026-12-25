@@ -176,16 +176,17 @@ ikkunat() { tmux list-windows -t "=$istunto" -F '#{window_name}' | paste -sd' ';
 terminaalissa() { [ -t 0 ] && [ -t 1 ] || virhe "tämä komento tarvitsee terminaalin"; }
 
 liity_istuntoon() {
+  exec 8>&- # käynnistysvuoro vapautuu: liittyminen kestää, kunnes käyttäjä irrottaa
   if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$istunto"; else terminaalissa; tmux attach-session -t "=$istunto"; fi
 }
 
 # avaa_ikkuna <nimi> <komentorivi>: ensimmäinen ikkuna luo tmux-istunnon, muut liittyvät siihen.
 avaa_ikkuna() {
   if on_kaynnissa; then
-    tmux new-window -d -t "=$istunto:" -n "$1" -c "$juuri" "$2"
+    tmux new-window -d -t "=$istunto:" -n "$1" -c "$juuri" "$2" 8>&-
     sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
   else
-    tmux new-session -d -s "$istunto" -n "$1" -c "$juuri" "$2"
+    tmux new-session -d -s "$istunto" -n "$1" -c "$juuri" "$2" 8>&- # palvelin jäisi pitämään käynnistysvuoroa
   fi
 }
 
@@ -310,6 +311,14 @@ toimita() ( # oma alikuori: lukko vapautuu aina
 lukittuna() {
   command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
   ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
+}
+
+# Yksi komento kerrallaan käynnistää, jatkaa tai sulkee istuntoja. Muuten kaksi istuntoa voisi saada saman nimen, tai tiimi jatka
+# avaisi juuri suljetun. Vuoro kestää komennon loppuun tai liittymiseen asti ja vapautuu, vaikka prosessi kuolisi.
+kaynnistysvuoro() {
+  command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
+  exec 8>"$tilakansio/kaynnistys.flock"
+  flock -n 8 || { echo "Odotetaan, että toinen käynnistys tai sulkeminen valmistuu."; flock 8; }
 }
 
 # --- Merge-vuoro --------------------------------------------------------------------------------
@@ -783,6 +792,7 @@ kaynnista() {
     shift
   done
   tarvitsee_tmuxin
+  [ "$kuiva" = 1 ] || kaynnistysvuoro
 
   # Käynnissä olevan tiimin ohjelma ei vaihdu: samaan tiimiin ei sekoiteta kahta ohjelmaa.
   if on_kaynnissa; then
@@ -888,6 +898,7 @@ jatka() {
     case "$1" in --ei-liity) liity=0 ;; --kuiva) kuiva=1 ;; *) virhe "tuntematon valinta: $1" ;; esac; shift
   done
   tarvitsee_tmuxin
+  [ "$kuiva" = 1 ] || kaynnistysvuoro
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
   [ "$kuiva" = 1 ] || rm -f "$tilakansio/lopetettu"
   local nimi tunniste lupatila kehote ajo avattu=0 tapa
@@ -925,10 +936,12 @@ lopeta() {
     read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
+  kaynnistysvuoro
   : > "$tilakansio/lopetettu" # agenttilista ei ilmoita näitä kaatuneiksi
   # Katseluistunnot pitäisivät ikkunat hengissä, joten ne suljetaan ensin.
   sulje_katselut
-  tmux kill-session -t "=$istunto"; echo "Suljettu."
+  if on_kaynnissa; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
+  echo "Suljettu."
 }
 
 lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on suljettu: silloin vain kokoonpano muuttuu
@@ -939,6 +952,7 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
     read -r -p "Suljetaanko $nimi? Keskeneräinen työ jää työpuihin, mutta tiimi jatka ei palauta istuntoa. [k/E] " vastaus || true
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
+  kaynnistysvuoro
   # Kokoonpano ensin: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
   if on_kaynnissa && ikkuna_on "$nimi"; then tmux kill-window -t "=$istunto:=$nimi"; fi
