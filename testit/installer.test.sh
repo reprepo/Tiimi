@@ -2,6 +2,7 @@
 # Asentimen testit tyhjissä kotihakemistoissa. Ei verkkoa, ei pääkäyttäjän oikeuksia, ei kosketa omiin ~/.claude- ja ~/.gemini-kansioihin.
 # Aja: bash testit/installer.test.sh
 set -uo pipefail
+unset CLAUDE_CONFIG_DIR # testaajan oma asetuskansio ei saa vaikuttaa eikä muuttua
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 
@@ -16,7 +17,7 @@ koneen_rm() { printf '#!/bin/bash\nPATH=%q exec rm "$@"\n' "$PATH" > "$1/ohjelma
 koti() {
   local k="$T/$1" o; mkdir -p "$k/.local/bin" "$k/ohjelmat"
   for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rmdir dirname basename readlink uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done; koneen_rm "$k"
-  printf '#!/bin/bash\n[ "$1" = --version ] && { echo "2.1.358 (Claude Code)"; exit; }\necho "$*" >> "%s/claude.loki"\n' "$k" > "$k/.local/bin/claude"; chmod +x "$k/.local/bin/claude"
+  printf '#!/bin/bash\n[ "$1" = --version ] && { echo "2.1.358 (Claude Code)"; exit; }\necho "$*" >> "%s/claude.loki"; echo "${CLAUDE_CONFIG_DIR:-oletus} $*" >> "$HOME/kansiot.loki"\n' "$k" > "$k/.local/bin/claude"; chmod +x "$k/.local/bin/claude"
   echo "$k"
 }
 # aja <koti> [valinnat]: putkesta kuten käyttäjällä, ilman päätettä.
@@ -143,7 +144,30 @@ testi_keskeytynyt() {
   rm "$k/ohjelmat/mv"; ln -s "$mv" "$k/ohjelmat/mv"; koneen_rm "$k"; aja "$k" --poista --kylla >/dev/null
   ok "keskeytyneen asennuksen voi poistaa" '[ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude/skills ]' || { find "$k/.claude" "$k/.local"; return 1; }
 }
+testi_asetuskansio() {
+  local k u; k="$(koti asetus)"; u="$(CLAUDE_CONFIG_DIR="$k/oma kansio/" aja "$k")"
+  ok "vaihdettu asetuskansio: roolit, säännöt ja lisäosa sinne, ei mitään kansioon ~/.claude" '[ -x "$k/oma kansio/skills/muistivahti/vahti.sh" ] && [ -f "$k/oma kansio/tiimi/SAANNOT.md" ] && [ ! -e $k/.claude ] && grep -q "asetuskansiossa $k/oma kansio\." <<<"$u" && grep -qx "$k/oma kansio plugin marketplace add $k/oma kansio/tiimi/lisaosat" $k/kansiot.loki && ! grep -q "^oletus plugin" $k/kansiot.loki' || { echo "$u"; cat "$k/kansiot.loki"; return 1; }
+  ok "vaihdettu asetuskansio: ohjeiden polut osoittavat sinne" 'grep -qF "~/oma kansio/tiimi/SAANNOT.md" "$k/oma kansio/skills/lisays/SKILL.md" && grep -qF "~/oma kansio/skills/muistivahti/vahti.sh" "$k/oma kansio/skills/muistivahti/SKILL.md" && [ "$(grep -rlF "~/.claude/" --include="*.md" "$k/oma kansio")" = "$k/oma kansio/skills/tiimi-alusta/pohja.md" ]' || { grep -rnF "~/.claude/" "$k/oma kansio"; return 1; }
+  u="$(CLAUDE_CONFIG_DIR="$k/oma kansio" aja "$k")"; ok "vaihdettu asetuskansio: toinen ajo ei muuta mitään" 'grep -q "ajan tasalla" <<<"$u" && [ ! -e $k/.local/share/tiimi/varmuuskopiot ]' || { echo "$u"; return 1; }
+  u="$(aja "$k")"; ok "päivitys ilman muuttujaa päivittää sen kansion, johon roolit on asennettu" 'grep -q "ajan tasalla" <<<"$u" && [ ! -e $k/.claude ]' || { echo "$u"; return 1; }
+  echo oma > "$k/oma kansio/skills/oma.md"; u="$(aja "$k" --poista --kylla)"
+  ok "vaihdettu asetuskansio: poisto ilman muuttujaa" '[ "$(cd "$k/oma kansio" && find . -type f)" = ./skills/oma.md ] && [ ! -e $k/.local/share/tiimi ] && grep -qx "$k/oma kansio plugin uninstall tiimi-agentit@tiimi --scope user" $k/kansiot.loki' || { echo "$u"; find "$k/oma kansio"; return 1; }
+}
+testi_asetuskansio_vaihtuu() {
+  local k u; k="$(koti vaihtuu)"; aja "$k" >/dev/null; echo lisäys >> "$k/.claude/skills/lisays/SKILL.md"; u="$(CLAUDE_CONFIG_DIR="$k/.claude-tyo" aja "$k")"
+  ok "kansio vaihtuu asennuksen jälkeen: roolit molempiin, ja se kerrotaan" '[ -f $k/.claude/tiimi/SAANNOT.md ] && [ -f $k/.claude-tyo/tiimi/SAANNOT.md ] && grep -qx "  $k/.claude" <<<"$u" && grep -qx "  $k/.claude-tyo" <<<"$u" && grep -q "poistaa roolit niistä kaikista" <<<"$u" && grep -q "Muokkaamasi tiedostot" <<<"$u" && tail -1 $k/.local/share/tiimi/varmuuskopiot/*/.claude/skills/lisays/SKILL.md | grep -qx lisäys' || { echo "$u"; return 1; }
+  ok "kaksi kansiota: kummankin ohjeet osoittavat omaan kansioon" 'cmp -s $k/.claude/skills/lisays/SKILL.md $REPO/claude/skills/lisays/SKILL.md && grep -qF "~/.claude-tyo/tiimi/SAANNOT.md" $k/.claude-tyo/skills/lisays/SKILL.md' || return 1
+  echo vanha > "$k/.claude/tiimi/SAANNOT.md"; echo vanha > "$k/.claude-tyo/tiimi/SAANNOT.md"; aja "$k" >/dev/null
+  ok "kaksi kansiota: päivitys korjaa molemmat" 'cmp -s $k/.claude/tiimi/SAANNOT.md $REPO/claude/tiimi/SAANNOT.md && cmp -s $k/.claude-tyo/tiimi/SAANNOT.md $REPO/claude/tiimi/SAANNOT.md' || return 1
+  aja "$k" --poista --kylla >/dev/null; ok "kaksi kansiota: poisto poistaa molemmista" '[ ! -e $k/.claude/skills ] && [ ! -e $k/.claude-tyo ] && [ ! -e $k/.local/bin/tiimi ] && grep -q "^oletus plugin uninstall" $k/kansiot.loki && grep -q "^$k/.claude-tyo plugin uninstall" $k/kansiot.loki' || { find "$k/.claude" "$k/.claude-tyo"; return 1; }
+  k="$(koti siirretty)"; aja "$k" >/dev/null; mv "$k/.claude" "$k/uusi"; u="$(CLAUDE_CONFIG_DIR="$k/uusi" aja "$k")"
+  ok "käyttäjä siirsi koko kansion: ei turhia varmuuskopioita eikä vanhaa kansiota takaisin" '[ ! -e $k/.claude ] && [ ! -e $k/.local/share/tiimi/varmuuskopiot ] && grep -qF "~/uusi/tiimi/SAANNOT.md" $k/uusi/skills/lisays/SKILL.md && ! grep -qF "$k/.claude/" $k/.local/share/tiimi/asennetut.sha256' || { echo "$u"; return 1; }
+  k="$(koti tilde)"; u="$(CLAUDE_CONFIG_DIR="~/.claude-tyo" aja "$k")"
+  ok "laajentamaton ~: syy kerrotaan eikä mitään asenneta" 'grep -q "ei ole täysi polku: ~/.claude-tyo" <<<"$u" && [ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude ]' || { echo "$u"; return 1; }
+  k="$(koti asetuksissa)"; mkdir "$k/.claude"; printf '{"env":{"CLAUDE_CONFIG_DIR":"%s/muu"}}' "$k" > "$k/.claude/settings.json"; u="$(aja "$k")"
+  ok "muuttuja tiedostossa ~/.claude/settings.json" '[ -f $k/muu/tiimi/SAANNOT.md ] && [ ! -e $k/.claude/skills ]' || { echo "$u"; return 1; }
+}
 
-pidit=(); for t in uusi muokattu puuttuvat gemini vanha_versio katkennut paivita klooni erikoiset pitka_luettelo linkki_ja_kilpa keskeytynyt; do "testi_$t" & pidit+=($!); done
+pidit=(); for t in uusi muokattu puuttuvat gemini vanha_versio katkennut paivita klooni erikoiset pitka_luettelo linkki_ja_kilpa keskeytynyt asetuskansio asetuskansio_vaihtuu; do "testi_$t" & pidit+=($!); done
 viat=0; for p in "${pidit[@]}"; do wait "$p" || viat=$((viat + 1)); done
 [ "$viat" = 0 ] && echo "Kaikki läpi." || { echo "Epäonnistuneita ryhmiä: $viat"; exit 1; }

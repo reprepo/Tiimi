@@ -201,3 +201,27 @@ test('monta työpuuta: gitin pitkä lista ei katkaise komentoa', t => {
   const y = ymparisto(t); for (let i = 0; i < 30; i++) y.git('worktree', 'add', '-q', '--detach', join(y.juuri, `${i}-${'pitkä'.repeat(35)}`))
   assert.ok(y.git('worktree', 'list', '--porcelain').length > 6000); for (let i = 0; i < 12; i++) assert.equal(y.aja('polku').koodi, 0, `kerta ${i}`)
 })
+
+// Agentin prosessin ympäristö: tmux-palvelimella on ensimmäisen käynnistäjän ympäristö, joten muuttuja ei välity sieltä oikein.
+test('Clauden asetuskansio välittyy agentille, vaikka tmux-palvelin on käynnistetty eri asetuksella', async t => {
+  const y = ymparisto(t), tyo = join(y.juuri, 'työ claude'), b = toinenRepo(y, 'b'), c = toinenRepo(y, 'c')
+  y.kaare('claude', `#!/bin/bash\necho "$(basename "$PWD")|\${CLAUDE_CONFIG_DIR-ei ole}" >> '${y.juuri}/kansiot'; exec sleep 60\n`)
+  const kansiot = () => existsSync(join(y.juuri, 'kansiot')) ? rivit(readFileSync(join(y.juuri, 'kansiot'), 'utf8')) : []
+  y.ok(...YKSI, { cwd: b }); await odota(() => kansiot().length === 1, 'ilman muuttujaa'); y.ok(...YKSI, { cwd: c, env: { CLAUDE_CONFIG_DIR: tyo } }); await odota(() => kansiot().length === 2, 'muuttujalla')
+  // Muuttuja voi olla myös Clauden asetuksissa.
+  mkdirSync(join(y.koti, '.claude'), { recursive: true }); writeFileSync(join(y.koti, '.claude/settings.json'), JSON.stringify({ env: { CLAUDE_CONFIG_DIR: `${tyo}2` } })); y.ok(...YKSI); await odota(() => kansiot().length === 3, 'asetuksista')
+  assert.deepEqual(kansiot(), ['b|ei ole', `c|${tyo}`, `Koe repo.v1|${tyo}2`])
+  // Toisin päin: palvelimen käynnisti tiimi, jolla on oma asetuskansio.
+  y.tmux('kill-server'); rmSync(join(y.koti, '.claude/settings.json')); rmSync(join(y.juuri, 'kansiot')); const d = toinenRepo(y, 'd'), e = toinenRepo(y, 'e')
+  y.ok(...YKSI, { cwd: d, env: { CLAUDE_CONFIG_DIR: tyo } }); await odota(() => kansiot().length === 1, 'palvelin muuttujalla'); y.ok(...YKSI, { cwd: e }); await odota(() => kansiot().length === 2, 'toinen ilman'); assert.deepEqual(kansiot(), [`d|${tyo}`, 'e|ei ole'])
+})
+
+test('roolit etsitään Clauden asetuskansiosta, ja jos ne on asennettu muualle, komento neuvoo', t => {
+  const y = ymparisto(t), osat = join(y.juuri, 'osat'), tyo = join(y.juuri, 'tyo'), rooli = (k, n) => { mkdirSync(join(k, 'skills', n), { recursive: true }); writeFileSync(join(k, 'skills', n, 'SKILL.md'), '') }
+  execFileSync('cp', ['-r', OSAT, osat]); rooli(join(y.koti, '.claude'), 'tiimi'); writeFileSync(join(osat, 'asennetut.sha256'), ['.claude', '.gemini/config'].map(k => `${'0'.repeat(64)}  ${join(y.koti, k)}/skills/tiimi/SKILL.md\n`).join(''))
+  const env = { TIIMI_OSAT: osat, CLAUDE_CONFIG_DIR: tyo }; y.ok('--kuiva', { env: { TIIMI_OSAT: osat } }); y.ok(...YKSI, { env: { TIIMI_OSAT: osat } })
+  for (const a of [['--kuiva'], ['jatka', '--kuiva']]) {
+    const r = y.aja(...a, { env }); assert.equal(r.koodi, 1); assert.ok(r.virhe.includes(`asetuskansiossa ${tyo}\n  Ne on asennettu tänne: ${y.koti}/.claude\n`), r.virhe); assert.ok(r.virhe.includes(`\n  CLAUDE_CONFIG_DIR=${tyo} tiimi paivita\n`), r.virhe)
+  }
+  y.ok('tila', { env }); rooli(tyo, 'tiimi'); rooli(tyo, 'oma'); y.ok('--kuiva', '--rooli', 'oma', { env }); assert.equal(y.aja('--kuiva', '--rooli', 'oma', { env: { TIIMI_OSAT: osat } }).koodi, 1)
+})
