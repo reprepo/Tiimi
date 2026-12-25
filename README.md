@@ -126,6 +126,19 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
   projekteissa, joissa se sopii sinulle.
 - Agentit pushaavat vain projektin ohjetiedostoon kirjatun pushsäännön mukaan.
 
+### Tiimi ja oma tmuxisi
+
+- Tiimillä on oma tmux-palvelin, joten se ei näy omassa tmuxissasi eikä sulkeudu sen mukana. Pääset tiimin luo komennolla
+  `tiimi liity`, ja suoraan tmuxilla `tmux -L tiimi attach`. Omat asetuksesi (`~/.tmux.conf`) ovat käytössä sielläkin.
+- Jos olet itse tmuxissa, tiimi avautuu sen sisään: anna tmuxin etuliite kahdesti, esimerkiksi `Ctrl-b Ctrl-b d` irrottaa.
+- Agentin istunnon voi siirtää vain tiimin palvelimen sisällä, ei omaan tmux-istuntoosi.
+- Agenttien omat tmux-komennot käyttävät erillistä palvelinta, joten ne eivät osu tiimiin eivätkä sinun tmuxiisi.
+- Ennen versiota 1.4.0 käynnistetty tiimi pysyy tavallisella tmux-palvelimella, kunnes se suljetaan. Seuraava tiimi käynnistyy omalle
+  palvelimelleen. Jos `tiimi katso` tai Gemini-johtajan tilarivi oli auki päivityksen aikana ja näyttää uuden tiimin kaatuneena,
+  avaa se uudestaan.
+- **tmux-continuum:** automaattinen palautus voi avata omat istuntosi tiimin palvelimelle, jos tiimi käynnistyy ennen omaa tmuxiasi. Kun
+  tiimi on käynnissä, oman tmuxisi automaattinen tallennus ja palautus voivat jäädä tekemättä. Tallenna silloin itse (`prefix + Ctrl-s`).
+
 ## Päivitys ja poisto
 
 ```bash

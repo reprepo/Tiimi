@@ -1,7 +1,7 @@
 // Agentin ruutu: käyttäjän omat ruudut ja ikkunat, siirretyt agentit. Aja: node --test testit/ruudut.test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { KOMENTO, OSAT, SLEEP, nuku, rivit, odota, ymparisto, valinta, toinenRepo } from './ymparisto.mjs'
@@ -68,7 +68,7 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
   const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}|#{pane_id}|#{pane_pid}')).map(x => x.split('|'))
   const etsi = (istunto, nimi) => { const [, , id, pid] = ruudut().find(x => x[0] === istunto && x[1] === nimi); return { id, pid } }
   const kats = etsi(y.istunto, 'katselmus'), lis = etsi(y.istunto, 'lisays-1'), vieras = etsi('tiimi-Muu', 'lisays-1')
-  const bash = `istunto='${y.istunto}'; tilakansio='${y.tila}'; juuri='${y.repo}'; repo="$(basename "$juuri")"; eval "$(sed -n '/^agentin_ruutu() {/,/^}/p; /^istunnon_nimi() {/,/^}/p; /^on_kaynnissa() {/p; /^tilan_tunnus() {/p; /^AVATTU_AGENTILLE=/p' '${KOMENTO}')"; for n in katselmus lisays-1; do agentin_ruutu $n | awk -v n=$n '{ print n, $2 }'; done; true`
+  const bash = `tmux() { command tmux -L tiimi "$@"; }; istunto='${y.istunto}'; tilakansio='${y.tila}'; juuri='${y.repo}'; repo="$(basename "$juuri")"; eval "$(sed -n '/^agentin_ruutu() {/,/^}/p; /^istunnon_nimi() {/,/^}/p; /^tmux_on() {/p; /^on_kaynnissa() {/p; /^tilan_tunnus() {/p; /^AVATTU_AGENTILLE=/p' '${KOMENTO}')"; for n in katselmus lisays-1; do agentin_ruutu $n | awk -v n=$n '{ print n, $2 }'; done; true`
   const node = `import { tiiminIkkunat } from '${OSAT}/agentit.mjs'; for (const [n, p] of [...tiiminIkkunat('${y.istunto}', '${y.tila}')].sort()) if (['katselmus', 'lisays-1'].includes(n)) console.log(n, p)`
   const sama = (kuvaus, ...odotettu) => {
     const o = odotettu.join('\n'), aja = (...a) => execFileSync(...a, { cwd: y.repo, env: y.env, encoding: 'utf8' }).trim()
@@ -128,9 +128,9 @@ test('toisen repon agentti ei korvaa omaa, vaikka se olisi siirretty tämän tii
 
 test('jatka ei käynnistä toista kappaletta agentista, joka on elossa mutta jonka ruutua ei löydy', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const kutsuja = y.kutsut().length
-  // Palvelimen liitäntä katoaa, ja agentit jäävät eloon. Tilaa ei ole ehditty lukea.
+  // Tmuxiin ei pääse, mutta agentit ovat elossa. Tilaa ei ole ehditty lukea.
   rmSync(join(y.tila, 'agentit.json'))
-  renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa')); const r = y.ok('jatka', '--ei-liity'); renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock'))
+  const r = y.ilmanTmuxia(() => y.ok('jatka', '--ei-liity'))
   assert.match(r, /katselmus on elossa \(prosessi \d+\)[^]*lisays-1 on elossa/); assert.equal(y.kutsut().length, kutsuja); assert.deepEqual(Object.values(y.agentit()), ['odottaa', 'odottaa'])
 })
 

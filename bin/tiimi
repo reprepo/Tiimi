@@ -204,7 +204,6 @@ istunnon_nimi() {
   done <<<"$rivit"
   printf '%s' "$nimi"
 }
-istunto="$(istunnon_nimi)"
 
 kokoonpano="$tilakansio/kokoonpano.tsv"
 paatokset="$tilakansio/paatokset.tsv"
@@ -234,9 +233,54 @@ kello() { date -d "@$1" '+%d.%m. %H:%M' 2>/dev/null || date -r "$1" '+%d.%m. %H:
 
 # --- tmux ---------------------------------------------------------------------------------------
 
-tarvitsee_tmuxin() { command -v tmux >/dev/null || virhe "tmux puuttuu"; }
+# Tiimillä on oma tmux-palvelin (tmux -L tiimi), yhteinen kaikille repoille: muun ohjelman tmux kill-server ei kaada sitä, ja käyttäjän
+# oma tmux pysyy erillään. Kaikki kutsut kulkevat tämän funktion kautta. Tyhjä PALVELIN on se palvelin, jota tmux muutenkin käyttäisi:
+# vanhalla versiolla käynnistetty tiimi jatkaa siellä, kunnes se suljetaan.
+PALVELIN=()
+tmux() { command tmux ${PALVELIN[@]+"${PALVELIN[@]}"} "$@"; }
+tmux_on() { type -P tmux >/dev/null; }
+pistoke() { tmux display-message -p '#{socket_path}' 2>/dev/null || true; }
+
+# Palvelin päätellään siitä, missä tiimin ruudut ovat. Tiedostossa palvelin on tiimin palvelimen pistoke ja prosessi: niillä se löytyy,
+# vaikka TMUX_TMPDIR olisi muuttunut. Jos ruutuja ei ole missään, valitaan oma palvelin, johon uusi tiimi avataan.
+valitse_palvelin() {
+  local polku="" pid=""; { read -r pid polku < "$tilakansio/palvelin"; } 2>/dev/null || true
+  if [ -n "$polku" ]; then PALVELIN=(-S "$polku"); palauta_pistoke "$polku" "$pid"; if tiimi_palvelimella; then return 0; fi; fi
+  PALVELIN=(); if tiimi_palvelimella; then return 0; fi
+  if [ -n "${TMUX:-}" ]; then PALVELIN=(-L default); if tiimi_palvelimella; then return 0; fi; fi
+  PALVELIN=(-L tiimi); istunto="$(istunnon_nimi)"
+}
+tiimi_palvelimella() {
+  local merkit; merkit="$(tmux list-panes -a -F '#{@tiimi_tila}' 2>/dev/null)" || return 1
+  istunto="$(istunnon_nimi)"
+  grep -Fxq -- "$(tilan_tunnus)" <<<"$merkit" || { on_kaynnissa && tiimin_agentteja; } # vanhin versio ei merkinnyt ruutuja
+}
+# /tmp:n siivous voi poistaa pistokkeen, vaikka palvelin on elossa. SIGUSR1 saa sen luomaan pistokkeen uudestaan.
+palauta_pistoke() { # palauta_pistoke <polku> <palvelimen prosessi>
+  [ ! -S "$1" ] && [ "$(cat "/proc/${2:-0}/comm" 2>/dev/null)" = "tmux: server" ] || return 0
+  mkdir -p -m 700 "$(dirname "$1")" 2>/dev/null || true; kill -USR1 "$2" 2>/dev/null || return 0
+  local _; for _ in 1 2 3 4 5 6 7 8 9 10; do [ ! -S "$1" ] || return 0; sleep 0.1; done
+}
+# Juuri avattu palvelin: missä se on, ja asetukset, jotka tiimi tarvitsee. Muuten siellä on käyttäjän omat asetukset (~/.tmux.conf).
+kirjaa_palvelin() {
+  [ "${#PALVELIN[@]}" -gt 0 ] || return 0
+  local polku pid; read -r pid polku < <(tmux display-message -p '#{pid} #{socket_path}')
+  printf '%s %s\n' "$pid" "$polku" > "$tilakansio/palvelin"; PALVELIN=(-S "$polku")
+  # Agentilla ei ole TMUX-muuttujaa (agentin_ymparisto), joten sen kopioima teksti tulee leikepöydälle vain, jos ohjelmat saavat asettaa sen.
+  if [ "$(tmux show-options -gsv set-clipboard)" = external ]; then tmux set-option -s set-clipboard on; fi
+  tmux set-option -g @continuum-save-interval 0 # tmux-continuum tallentaisi tiimin istunnot käyttäjän oman tallenteen päälle
+}
+# Agentin oma tmux-komento osuisi TMUX-muuttujan takia tiimin palvelimeen. Siksi agentilla on oma kansio tmux-palvelimilleen. Ikkunaan
+# jäävällä komentorivillä muuttujat ovat ennallaan.
+agentin_ymparisto() {
+  if [ "${#PALVELIN[@]}" -gt 0 ]; then printf '%s' 'mkdir -p -m 700 "${TMUX%/*}/agentit"; env -u TMUX -u TMUX_PANE TMUX_TMPDIR="${TMUX%/*}/agentit" '; fi
+}
+# Näppäimet, joilla tmuxista irrotaan. Sisemmälle tmuxille etuliite annetaan kahdesti.
+irrotus() { local e; e="$(tmux show-options -gv prefix 2>/dev/null || true)"; e="${e:-C-b}"; e="${e/#C-/Ctrl-}"; printf '%s' "${TMUX:+$e }$e d"; }
+
+tarvitsee_tmuxin() { tmux_on || virhe "tmux puuttuu"; }
 # Samannimisen repon tiimi voi saada nimen kesken tämän komennon. Sen ikkunat ja ruudut eivät ole omia, vaikka niillä on samat nimet.
-on_kaynnissa() { command -v tmux >/dev/null && tmux has-session -t "=$istunto" 2>/dev/null && [ "$(istunnon_nimi)" = "$istunto" ]; }
+on_kaynnissa() { tmux_on && tmux has-session -t "=$istunto" 2>/dev/null && [ "$(istunnon_nimi)" = "$istunto" ]; }
 ikkuna_on() { tmux list-windows -t "=$istunto" -F '#{window_name}' 2>/dev/null | grep -Fxq "$1"; }
 
 ikkunat() { tmux list-windows -t "=$istunto" -F '#{window_name}' | paste -sd' '; }
@@ -244,7 +288,10 @@ terminaalissa() { [ -t 0 ] && [ -t 1 ] || virhe "tämä komento tarvitsee termin
 
 liity_istuntoon() {
   exec 8>&- # käynnistysvuoro vapautuu: liittyminen kestää, kunnes käyttäjä irrottaa
-  if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$istunto"; else terminaalissa; tmux attach-session -t "=$istunto"; fi
+  if [ -n "${TMUX:-}" ] && [ "${TMUX%%,*}" -ef "$(pistoke)" ]; then command tmux switch-client -t "=$istunto"; return; fi
+  terminaalissa
+  local -a vihje=(); if [ -n "${TMUX:-}" ]; then vihje=(\; display-message -d 8000 "Tiimi avautui oman tmuxisi sisään. Irrota: $(irrotus)"); fi
+  env -u TMUX tmux ${PALVELIN[@]+"${PALVELIN[@]}"} attach-session -t "=$istunto" ${vihje[@]+"${vihje[@]}"}
 }
 
 TYOKANSIO="${juuri//#/##}" # tmux tulkitsee kansion muotoiluna
@@ -270,12 +317,15 @@ avaa_ikkuna() {
       sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
       return 0
     fi
+    tmux list-sessions >/dev/null 2>&1 || PALVELIN=(-L tiimi) # palvelin sulkeutui: valinta -S ei loisi uudelle kansiota
     istunto="$(istunnon_nimi)"
     # cd: palvelimen työkansioksi jäisi muuten työpuu, jossa komento ajettiin, eikä sitä voisi siivota. 8>&-: palvelin jäisi pitämään käynnistysvuoroa
-    if ilmoitus="$(cd "$juuri" && tmux new-session -d -P -F '#{pane_id}' -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)"; then
+    # destroy-unattached käyttäjän asetuksissa sulkisi istunnon heti, joten se poistetaan ennen istunnon luontia. (Se myös kaataa tmux 3.6:n.)
+    local -a alku=(); if [ "${#PALVELIN[@]}" -gt 0 ]; then alku=(start-server \; set-option -g destroy-unattached off \;); fi
+    if ilmoitus="$(cd "$juuri" && tmux ${alku[@]+"${alku[@]}"} new-session -d -P -F '#{pane_id}' -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)" && [[ "${ilmoitus##*$'\n'}" == %* ]]; then # tmux palauttaa 0, vaikka palvelin ei käynnistyisi
       # tiimi katso, tiimi seuraa ja johtajan tilarivi ovat auki, vaikka nimi vaihtuisi. Kirjataan vain täällä: muu komento voi
       # päätellä nimen väärin, jos se ei pääse tmuxiin (hiekkalaatikko).
-      merkitse_ruutu "${ilmoitus##*$'\n'}" "$1"; printf '%s\n' "$istunto" > "$tilakansio/istunto"; return 0
+      merkitse_ruutu "${ilmoitus##*$'\n'}" "$1"; printf '%s\n' "$istunto" > "$tilakansio/istunto"; kirjaa_palvelin; return 0
     fi
   done
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
@@ -355,7 +405,7 @@ avaa_agentti() {
 avaa_valilehteen() {
   local tiedosto muuttuja otsikko
   [ -n "${WT_SESSION:-}" ] && [[ "${WSL_DISTRO_NAME:-}" =~ ^[A-Za-z0-9._-]+$ ]] && command -v wt.exe >/dev/null || virhe "uusi välilehti avautuu vain Windows Terminalissa (WSL)"
-  if [ -n "${TMUX:-}" ]; then # välilehti ei ole tmuxissa, mutta sen pitää löytää sama palvelin
+  if [ "${#PALVELIN[@]}" = 0 ] && [ -n "${TMUX:-}" ]; then # vanha tiimi: välilehti ei ole tmuxissa, mutta sen pitää löytää sama palvelin
     case "${TMUX%%,*}" in */"tmux-$(id -u)/default") local -x TMUX_TMPDIR="${TMUX%%/tmux-"$(id -u)"/default,*}" ;; *) virhe "uusi välilehti ei löydä tätä tmux-palvelinta" ;; esac
   fi
   otsikko="$(printf '%s: %s' "$repo" "$1" | tr -d '[:cntrl:]')"
@@ -391,9 +441,9 @@ avaa() {
     read -r ikkuna _ < <(tmux display-message -p -t "$ruutu" '#{window_id}')
     nayta=(select-window -t "=$katselu:$ikkuna"); [ "$(tmux display-message -p -t "$ikkuna" '#{@tiimi}|#{window_name}')" = "|$nimi" ] || nayta+=(\; select-pane -t "$ruutu")
   fi
-  # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana. Sisemmälle tmuxille näppäin annetaan kahdesti.
-  local paluu="${TMUX:+Ctrl-b }Ctrl-b d: takaisin johtajan luo"; [ -z "${TIIMI_VALILEHTI:-}" ] || paluu="Ctrl-b d: sulje välilehti"
-  local -a palvelin=(); [ -n "${TMUX:-}" ] && palvelin=(-S "${TMUX%%,*}")
+  # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
+  local paluu; paluu="$(irrotus): takaisin johtajan luo"; [ -z "${TIIMI_VALILEHTI:-}" ] || paluu="$(irrotus): sulje välilehti"
+  local -a palvelin=(${PALVELIN[@]+"${PALVELIN[@]}"}); if [ "${#palvelin[@]}" = 0 ] && [ -n "${TMUX:-}" ]; then palvelin=(-S "${TMUX%%,*}"); fi
   env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option detach-on-destroy on \; set-option status-right-length 60 \; \
     set-option status-right " $paluu " \; "${nayta[@]}" || tulos=$?
@@ -415,6 +465,8 @@ sulje_katselut() {
     if [ -z "${1:-}" ] || [ "$katsojia" = "$1" ]; then tmux kill-session -t "=$nimi" 2>/dev/null || true; fi
   done
 }
+
+valitse_palvelin
 
 # --- Agenttilista -------------------------------------------------------------------------------
 
@@ -520,7 +572,7 @@ kaynnistysvuoro() {
   tarvitsee_flockin
   exec 8>"$tilakansio/kaynnistys.flock"
   flock -n 8 || { echo "Odotetaan, että toinen käynnistys tai sulkeminen valmistuu."; flock 8; }
-  istunto="$(istunnon_nimi)" # odottaessa on voinut käynnistyä samannimisen repon tiimi
+  valitse_palvelin # odottaessa on voinut käynnistyä tämän tai samannimisen repon tiimi
 }
 
 # Merge-vuoro ja selain ovat kansioita, joissa on haltijan nimi (kuka) ja ottoaika (alku). Kesken jäänyt lukko näkyy vanhana.
@@ -1056,7 +1108,7 @@ komentorivi() {
   if [ "$jatko" = 1 ]; then
     if keskustelu_on "$nimi" "$tunniste"; then keskustelu=--resume; kehote="$JATKOKEHOTE"; else kehote="$(jatkon_kehote "$kehote")"; fi
   fi
-  printf '%q ' "$CLAUDE" "$keskustelu" "$tunniste" -n "$repo: $nimi" --permission-mode "$lupatila" "$kehote"
+  agentin_ymparisto; printf '%q ' "$CLAUDE" "$keskustelu" "$tunniste" -n "$repo: $nimi" --permission-mode "$lupatila" "$kehote"
   printf '; exec bash' # kun Claude sulkeutuu, ikkuna jää auki komentoriville
 }
 
@@ -1074,6 +1126,7 @@ gemini_komentorivi() {
     if gemini_keskustelu_on "$sid"; then valinnat+=(--conversation "$sid"); kehote="$JATKOKEHOTE"
     else kehote="$(jatkon_kehote "$kehote")"; fi
   fi
+  agentin_ymparisto
   # Johtajan istunnon omat ANTIGRAVITY-muuttujat eivät saa periytyä tmuxin kautta.
   printf '%q ' env -u ANTIGRAVITY_CONVERSATION_ID -u ANTIGRAVITY_ROOT_CONVERSATION_ID -u ANTIGRAVITY_TRAJECTORY_ID -u ANTIGRAVITY_LS_ADDRESS \
     -u ANTIGRAVITY_CSRF_TOKEN -u ANTIGRAVITY_AGENT "TIIMI_NIMI=$nimi" "TIIMI_TILAKANSIO=$tilakansio" "TIIMI_KOMENTO=$(realpath "$0")" \
@@ -1202,6 +1255,11 @@ kaynnista() {
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
     local siirretyt; siirretyt="$(muualla | cut -d' ' -f1 | paste -sd' ')"
     [ -z "$siirretyt" ] || virhe "edellisen tiimin agentteja on yhä toisessa tmux-istunnossa: $siirretyt. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
+    # Ruutua ei löydy, mutta agentti on elossa: tmuxiin ei pääse. Uusi kokoonpano kadottaisi agentit, eikä mikään enää sulkisi niitä.
+    local vanha prosessi elossa=""; while read -r vanha; do
+      if ! agentin_ruutu "$vanha" >/dev/null && prosessi="$(elossa_ruudutta "$vanha" $(( $(nyt) + 5 )))"; then elossa+="${elossa:+, }$vanha (prosessi $prosessi)"; fi
+    done < <(cut -f1 "$kokoonpano" 2>/dev/null || true)
+    [ -z "$elossa" ] || virhe "edellisen tiimin agentteja on elossa, mutta niiden ruutuja ei löydy tmuxista: $elossa. Uutta tiimiä ei käynnistetä niiden rinnalle. Jos ne ovat juuri sulkeutumassa, aja sama komento hetken päästä uudestaan."
     # Edellinen kokoonpano korvataan vasta, kun uusi varmasti mahtuu levylle.
     if ! head -c 65536 /dev/zero 2>/dev/null > "$tilakansio/koe.$$"; then rm -f "$tilakansio/koe.$$"; virhe "levy on täynnä: $tilakansio"; fi
     rm -f "$tilakansio/koe.$$"

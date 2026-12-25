@@ -1,7 +1,7 @@
 // tiimi jatka: keskustelut ja kokoonpano. Aja: node --test testit/jatka.test.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { mista, SLEEP, vaihda, nuku, rivit, odota, ymparisto, valinta, levyTaynna } from './ymparisto.mjs'
@@ -109,7 +109,7 @@ test('vanhimpien versioiden agentti, joka avattiin ilman bash -c -alkua, ei käy
 
 test('ilman tmuxia luettu /clear säilyy, kun agentti kaatuu', async t => {
   const y = ymparisto(t); y.ok('--ei-liity', '--ei-jahtia', '1'); await odota(() => y.kutsut().length === 2, 'käynnistyminen'); rmSync(join(y.tila, 'agentit.json'), { force: true })
-  const ilman = f => { renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa')); try { return f() } finally { renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock')) } }
+  const ilman = y.ilmanTmuxia
   const sid = () => ilman(() => JSON.parse(y.ok('agentit', '--json'))).agentit.find(a => a.nimi === 'lisays-1').sid
   await odota(() => sid() === y.kokoonpano()[1][1], 'ensimmäinen luku'); y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/clear uusi-sid', 'Enter'); await odota(() => sid() === 'uusi-sid', 'uusi keskustelu')
   appendFileSync(join(y.koti, '.claude/projects/p/uusi-sid.jsonl'), '{"type":"assistant"}\n')
@@ -119,7 +119,7 @@ test('ilman tmuxia luettu /clear säilyy, kun agentti kaatuu', async t => {
 
 test('käyttäjän komennolla avaama Claude ei vie agentin keskustelua, vaikka tmuxiin ei pääse', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const alussa = y.kokoonpano(); for (const n of ['katselmus', 'lisays-1']) await y.sulje(n)
-  y.tmux('kill-server'); rmSync(join(y.juuri, 'tmux.sock'), { force: true }); rmSync(join(y.tila, 'agentit.json'))
+  y.tmux('kill-server'); rmSync(join(y.juuri, 'tiimi.sock'), { force: true }); rmSync(join(y.tila, 'agentit.json'))
   const oma = spawn('bash', ['-c', `'${join(y.juuri, 'bin/claude')}' --resume ${alussa[1][1]} -n muu; exec bash`], { cwd: y.repo, env: y.env, stdio: ['pipe', 'ignore', 'ignore'] }); t.after(() => oma.kill())
   const sid = () => JSON.parse(y.ok('agentit', '--json')).agentit.find(a => a.nimi === 'lisays-1')
   await odota(() => sid().arvattu, 'oma Claude näkyy'); oma.stdin.write('/clear oma-sid\n'); await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma keskustelu'); appendFileSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl'), '{"type":"assistant"}\n'); y.agentit(); y.agentit()
@@ -131,7 +131,7 @@ test('käyttäjän suoraan tmuxiin avaama Claude ei vie agentin keskustelua, kun
   y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`); await nuku(300); rmSync(join(y.tila, 'agentit.json'), { force: true })
   // Tmux-palvelimen komentorivi on tiimin ensimmäinen käynnistyskomento: sen lapsi ei silti ole agentti.
   y.tmux('new-window', '-d', '-n', 'oma', '-c', y.repo, join(y.juuri, 'bin/claude'), '--resume', alussa[1][1], '-n', 'muu')
-  const ilman = f => { renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa')); try { return f() } finally { renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock')) } }
+  const ilman = y.ilmanTmuxia
   const lue = () => ilman(() => JSON.parse(y.ok('agentit', '--json'))).agentit.find(a => a.nimi === 'lisays-1')
   await odota(() => lue().tila === 'odottaa', 'oma Claude näkyy'); y.tmux('send-keys', '-t', `=${y.istunto}:=oma`, '/clear oma-sid', 'Enter')
   await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma keskustelu'); appendFileSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl'), '{"type":"assistant"}\n'); lue(); lue()
@@ -141,8 +141,8 @@ test('käyttäjän suoraan tmuxiin avaama Claude ei vie agentin keskustelua, kun
 test('palautettu agentti näkyy elossa, vaikka tmuxiin ei heti pääse', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.agentit(); await y.sulje('lisays-1'); y.ok('jatka', '--ei-liity')
   // Tilaa ei ole luettu tmuxin kanssa palautuksen jälkeen.
-  renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa'))
-  try { await y.kaikkiElossa() } finally { renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock')) }
+  writeFileSync(join(y.juuri, 'ei-yhteytta'), '')
+  try { await y.kaikkiElossa() } finally { rmSync(join(y.juuri, 'ei-yhteytta')) }
 })
 
 test('jatka odottaa agenttia, joka on vasta sulkeutumassa', async t => {

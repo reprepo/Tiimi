@@ -1,8 +1,9 @@
 // Päivitys tiimin ollessa käynnissä: vanha julkaisu käynnistää tiimin, ja nykyinen komento jatkaa sitä. Aja: node --test testit/paivitys.test.mjs
 // Oletuksena yksi julkaisu kutakin tapaa kohti, jolla agentin ruutu on avattu ja merkitty. Kaikki julkaisut: TIIMI_KAIKKI_JULKAISUT=1.
+// Se kestää minuutteja, joten sen voi ajaa rinnakkaisina osina: TIIMI_KAIKKI_JULKAISUT=1/4, 2/4, 3/4 ja 4/4.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { odota, rivit, ymparisto } from './ymparisto.mjs'
@@ -16,11 +17,11 @@ const JULKAISUT = {
 
 function julkaisut() {
   if (!process.env.TIIMI_KAIKKI_JULKAISUT) return Object.entries(JULKAISUT)
-  const nahdyt = new Set()
+  const nahdyt = new Set(), [osa, osia = 1] = process.env.TIIMI_KAIKKI_JULKAISUT.split('/').map(Number)
   return git('rev-list', '--first-parent', '--reverse', 'HEAD').trim().split('\n').flatMap(v => {
     let sisalto; try { sisalto = git('rev-parse', `${v}:bin/tiimi`) } catch { return [] }
     return nahdyt.has(sisalto) ? [] : (nahdyt.add(sisalto), [[v.slice(0, 7), 'bin/tiimi muuttui']])
-  })
+  }).filter((_, i) => i % osia === osa - 1)
 }
 // GitHubin testiajo hakee vain viimeisimmän commitin.
 const puuttuu = v => { try { git('cat-file', '-e', `${v}^{commit}`); return false } catch { return 'julkaisu ei ole tässä kopiossa' } }
@@ -29,7 +30,13 @@ for (const [v, kuvaus] of julkaisut()) test(`päivitys julkaisusta ${v} (${kuvau
   const y = ymparisto(t), vanha = join(y.juuri, 'vanha'); mkdirSync(vanha); execFileSync('tar', ['-x', '-C', vanha], { input: execFileSync('git', ['archive', v], { cwd: REPO, maxBuffer: 1e8 }) })
   const r = spawnSync(join(vanha, 'bin/tiimi'), ['--ei-liity', '--ei-jahtia', '1'], { cwd: y.repo, env: { ...y.env, TIIMI_OSAT: join(vanha, 'yhteinen') }, encoding: 'utf8', timeout: 60e3 })
   assert.equal(r.status, 0, r.stdout + r.stderr); await odota(() => y.kutsut().length === 2, 'vanha tiimi käynnistyy')
-  const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{pane_pid}')).sort(), alussa = ruudut(); assert.equal(alussa.length, 2)
+  const omalla = readFileSync(join(vanha, 'bin/tiimi'), 'utf8').includes('PALVELIN=(-L tiimi)'), tmux = omalla ? y.tmux : y.kayttajanTmux
+  const ruudut = () => rivit(tmux('list-panes', '-a', '-F', '#{pane_pid}')).sort(), alussa = ruudut(); assert.equal(alussa.length, 2)
   await y.kaikkiElossa(); assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä[^]*lisays-1 on käynnissä/); assert.deepEqual(ruudut(), alussa); assert.equal(y.kutsut().length, 2)
-  y.ok('lopeta', 'lisays-1', '--kylla'); assert.equal(ruudut().length, 1); y.ok('lopeta', '--kylla'); assert.deepEqual(ruudut(), [])
+  // Ennen omaa palvelinta julkaistun version tiimi pysyy käyttäjän tmux-palvelimella, kunnes se suljetaan: sinne lisätään ja palautetaan, eikä oma palvelin käynnisty.
+  y.ok('--ei-liity', '--lisays', 'uusi'); await y.kaikkiElossa(); assert.equal(ruudut().length, 3); assert.match(y.ok('tila'), /katselmus[^]*lisays-1[^]*lisays-2/)
+  tmux('kill-window', '-t', `=${y.istunto}:=lisays-2`); await odota(() => y.agentit()['lisays-2'] === 'kaatunut', 'agentti sulkeutuu')
+  y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.equal(ruudut().length, 3); assert.equal(y.kutsut().length, 4); if (!omalla) assert.deepEqual(y.ikkunat(), [])
+  y.ok('lopeta', 'lisays-1', '--kylla'); assert.equal(ruudut().length, 2); y.ok('lopeta', '--kylla'); assert.deepEqual(ruudut(), [])
+  await y.kaynnista('--ei-jahtia', '1'); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1']); if (!omalla) assert.deepEqual(ruudut(), []) // uusi tiimi omalla palvelimellaan
 })
