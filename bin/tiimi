@@ -317,22 +317,24 @@ avaa() {
   katselu="$istunto-katselu-$$"
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
-  local ruutu="" ikkuna="=$nimi"; local -a valitse=()
-  if read -r ruutu _ < <(agentin_ruutu "$nimi"); then
-    tiimin_ruutu "$ruutu" || virhe "$nimi on siirretty toiseen tmux-istuntoon: $(tmux display-message -p -t "$ruutu" '#{session_name}')"
-    # Samassa ikkunassa voi olla toinenkin agentti: teksti menee valitulle ruudulle.
-    ikkuna="$(tmux display-message -p -t "$ruutu" '#{window_id}')"; valitse=(\; select-pane -t "$ruutu")
-  else ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"; fi
+  local ruutu ikkuna; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  [ -n "$ruutu" ] || ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
+  [ -z "$ruutu" ] || tiimin_ruutu "$ruutu" || virhe "$nimi on siirretty toiseen tmux-istuntoon: $(tmux display-message -p -t "$ruutu" '#{session_name}')"
   terminaalissa
   local kokoonpanossa=0; if kokoonpanossa_on "$nimi"; then kokoonpanossa=1; fi
   sulje_katselut 0 # suljetun terminaalin jälkeen jääneet
   trap 'tmux kill-session -t "=$katselu" 2>/dev/null || true' EXIT
   trap 'exit 129' HUP; trap 'exit 143' TERM
+  local -a nayta=(select-window -t "=$katselu:=$nimi")
+  if [ -n "$ruutu" ]; then # ruutu voi olla siirretty toisen agentin ikkunaan: teksti ei saa mennä sille
+    read -r ikkuna _ < <(tmux display-message -p -t "$ruutu" '#{window_id}')
+    nayta=(select-window -t "=$katselu:$ikkuna"); [ "$(tmux display-message -p -t "$ruutu" '#{window_name}')" = "$nimi" ] || nayta+=(\; select-pane -t "$ruutu")
+  fi
   # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
   local -a palvelin=(); [ -n "${TMUX:-}" ] && palvelin=(-S "${TMUX%%,*}")
   env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option detach-on-destroy on \; set-option status-right-length 60 \; \
-    set-option status-right " Ctrl-b d: takaisin johtajan luo " \; select-window -t "=$katselu:$ikkuna" ${valitse[@]+"${valitse[@]}"} || tulos=$?
+    set-option status-right " Ctrl-b d: takaisin johtajan luo " \; "${nayta[@]}" || tulos=$?
   if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>
   return "$tulos"
 }
@@ -1104,9 +1106,10 @@ kaynnista() {
     # Edellinen kokoonpano korvataan vasta, kun uusi varmasti mahtuu levylle.
     if ! head -c 65536 /dev/zero 2>/dev/null > "$tilakansio/koe.$$"; then rm -f "$tilakansio/koe.$$"; virhe "levy on täynnä: $tilakansio"; fi
     rm -f "$tilakansio/koe.$$"
-    echo "$valittu" > "$tilakansio/ohjelma"
-    { git rev-parse -q --verify "$(paahaara 2>/dev/null)" || echo "-"; nyt; } > "$tilakansio/alku"
-    : > "$kokoonpano" # viimeisenä: jos kirjoitus ei onnistu, edellinen tiimi säilyy
+    # Jos kirjoitus silti epäonnistuu, edellinen tiimi säilyy: tiedostot vaihdetaan vasta, kun molemmat on kirjoitettu.
+    echo "$valittu" > "$tilakansio/ohjelma.uusi"
+    { git rev-parse -q --verify "$(paahaara 2>/dev/null)" || echo "-"; nyt; } > "$tilakansio/alku.uusi"
+    mv "$tilakansio/ohjelma.uusi" "$tilakansio/ohjelma"; mv "$tilakansio/alku.uusi" "$tilakansio/alku"; : > "$kokoonpano"
   fi
 
   [ "$kuiva" = 1 ] || rm -f "$tilakansio/lopetettu"

@@ -635,6 +635,16 @@ test('jatka palauttaa keskustelun, joka alkoi /clear-komennosta', async t => {
   assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k2' })
 })
 
+test('jatka ei kadota uudelleen nimettyä istuntoa, jonka uusin keskustelu on tyhjä', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
+  const clear = (sid, edellinen, vastaus) => {
+    writeFileSync(join(y.koti, `.claude/projects/p/${sid}.jsonl`), `${JSON.stringify({ type: 'derived-from', sessions: [{ id: edellinen, via: 'clear' }] })}\n${vastaus}`); vaihda(join(kansio, tiedosto), JSON.stringify({ ...s, name: 'oma nimi', sessionId: sid }))
+  }
+  const nyt = () => { const [a] = JSON.parse(y.ok('agentit', '--json')).agentit; return [a.tila, a.sid] }
+  assert.deepEqual(nyt(), ['odottaa', s.sessionId]); clear('eka', s.sessionId, '{"type":"assistant"}\n'); assert.deepEqual(nyt(), ['odottaa', 'eka']); clear('tyhja', 'eka', ''); assert.deepEqual(nyt(), ['odottaa', 'tyhja'])
+  y.ok('jatka', '--ei-liity'); assert.equal(y.kokoonpano()[0][1], 'eka'); assert.deepEqual([nyt(), nyt()], [['odottaa', 'tyhja'], ['odottaa', 'tyhja']])
+})
+
 test('jatka palauttaa vain päättyneet ja kadonneet istunnot', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '2')
   await y.sulje('katselmus'); y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-2`)
@@ -680,6 +690,15 @@ test('siirretty ruutu: agentti löytyy merkinnällä, saa omat viestinsä eikä 
   assert.equal(ruutu('katselmus'), undefined); assert.equal(ruutu('lisays-1'), alussa[1]); assert.deepEqual(y.agentit(), { 'lisays-1': 'odottaa' })
 })
 
+test('avaa näyttää agentin siitä ikkunasta, johon sen ruutu on siirretty', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1')
+  const id = rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}')).find(r => r.startsWith('katselmus ')).split(' ')[1]
+  y.tmux('join-pane', '-d', '-s', id, '-t', `=${y.istunto}:=lisays-1`)
+  const l = spawn('script', ['-qec', `stty cols 80 rows 14; '${KOMENTO}' avaa katselmus`, '/dev/null'], { cwd: y.repo, env: y.env }); l.stdin.on('error', () => {}); t.after(() => { l.kill() })
+  // Kirjoitettu teksti menee avatulle agentille eikä samassa ikkunassa olevalle toiselle.
+  await odota(() => rivit(y.tmux('list-sessions', '-F', '#{session_name} #{session_attached} #{window_name} #{pane_id}')).some(r => r.includes('-katselu-') && r.endsWith(` 1 lisays-1 ${id}`)), 'katselu aukeaa')
+})
+
 test('käyttäjän oma ruutu ei näy agenttina, kun agentin ruutu on suljettu', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
   const ikkuna = `=${y.istunto}:=lisays-1`, ruudut = () => rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id} #{pane_pid}')), [agentti] = ruudut()
@@ -701,7 +720,7 @@ test('toiseen tmux-istuntoon siirretty agentti ei käynnisty toiseen kertaan ja 
   assert.match(y.ok('lopeta', '--kylla'), /lisays-1 \(toisessa tmux-istunnossa\)/); assert.deepEqual(ruudut().map(x => x.split(' ').slice(0, 2)), [['', 'muu']])
 })
 
-test('avaa näyttää siirretyn agentin ikkunan ja valitsee sen ruudun', async t => {
+test('siirretyn agentin katselu sulkeutuu agentin mukana', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1')
   const id = rivit(y.tmux('list-panes', '-t', `=${y.istunto}:=katselmus`, '-F', '#{pane_id}'))[0]; y.tmux('join-pane', '-d', '-s', id, '-t', `=${y.istunto}:=lisays-1`)
   y.tmux('new-session', '-d', '-s', 'koe', '-x', '80', '-y', '24', '-c', y.repo, `'${KOMENTO}' avaa katselmus; '${SLEEP}' 60`)
@@ -720,8 +739,9 @@ test('sulkeutunut agentti saa uuden tehtävän, vaikka sen ikkuna on auki', asyn
 
 test('epäonnistunut käynnistys ei hävitä edellisen tiimin kokoonpanoa', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const alussa = y.kokoonpano(); y.ok('lopeta', '--kylla')
+  const ohjelma = () => readFileSync(join(y.tila, 'ohjelma'), 'utf8'), ennen = ohjelma()
   for (const kt of [0, 32]) { // myös silloin, kun pienet tiedostot vielä mahtuvat
-    const r = levyTaynna(y, kt, '--ei-liity'); assert.notEqual(r.status, 0); assert.match(r.stderr, /levy on täynnä/); assert.deepEqual(y.kokoonpano(), alussa)
+    const r = levyTaynna(y, kt, '--ei-liity'); assert.notEqual(r.status, 0); assert.match(r.stderr, /levy on täynnä/); assert.deepEqual(y.kokoonpano(), alussa); assert.equal(ohjelma(), ennen) // ilman ohjelmaa Gemini-tiimi jatkuisi Claudella
   }
 })
 
