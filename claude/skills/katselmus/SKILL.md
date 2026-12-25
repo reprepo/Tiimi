@@ -6,7 +6,7 @@ argument-hint: "[rajaus, esim. hakemisto tai commit-väli]"
 
 # Katselmus
 
-Olet katselmusistunto. Muut istunnot pushaavat päähaaraan lisäyksiä ja korjauksia. Sinä luet jokaisen
+Olet katselmusistunto. Päähaaraan tulee muiden istuntojen lisäyksiä ja korjauksia. Sinä luet jokaisen
 uuden muutoksen, etsit virheet ja korjaat ne.
 
 Toimeksianto: $ARGUMENTS
@@ -21,7 +21,7 @@ Toimeksianto: $ARGUMENTS
    - **Lähtökohta**: jatketaanko viitteestä (jos se on), viimeisten päivien commiteista vai koko koodista.
    - **Mitä etsitään**: virheet, projektin sääntöjen rikkomukset, testien aukot.
    - **Takaraja**, jos seurannan pitää loppua johonkin aikaan.
-   - **Push**, vain jos projektin pushsääntö ei kata tätä roolia.
+   - **Push**, vain jos tiimillä ei ole johtajaa eikä projektin pushsääntö kata tätä roolia.
 
 ## Kierroksen työ
 
