@@ -52,7 +52,7 @@ test('luominen tallentaa täsmälleen näytetyn listan ja jättää tiedostot en
   for (const n of ['a.txt', 'src/b.js', 'node_modules/x/i.js', '.env', '.env.example', 'outo [1]*.env', 'loppu .env ']) y.kirjoita(n)
   y.kirjoita('#avain!.txt', AVAIN); y.kirjoita('.gitignore', 'oma/'); y.kirjoita('oma/x')
   writeFileSync(Buffer.concat([Buffer.from(`${y.k}/`), Buffer.from('\xe4\xe4.txt', 'latin1')]), 'latin1-nimi'); writeFileSync(join(y.k, 'ri\nvi.env'), 'salaisuus')
-  assert.match(y.luo(), /^Repo on luotu tähän kansioon: 5 tiedostoa\. Mitään ei lähetetty verkkoon\.\n$/)
+  assert.match(y.luo(), /^Repo on luotu tähän kansioon: 5 tiedostoa\. Mitään ei lähetetty verkkoon\.\nTallentaja: Testi <testi@example\.invalid>\n$/)
   assert.equal(y.git('ls-files', '-z').split('\0').filter(Boolean).length, 5)
   for (const n of ['.env', 'outo [1]*.env', 'node_modules/x/i.js', '#avain!.txt', 'oma/x', 'ri\nvi.env', 'loppu .env ']) { assert.equal(y.git('ls-files', '--', `:(literal)${n}`), '', n); assert.ok(existsSync(join(y.k, n))) }
   assert.equal(y.git('status', '--porcelain'), ''); assert.equal(y.git('log', '--format=%an %s'), 'Testi Ensimmäinen versio')
@@ -82,7 +82,7 @@ test('käyttäjän omat valinnat: --ota tallentaa pois jätettävän ja --jata j
 test('nimi puuttuu gitistä: se kysytään ja tallennetaan vain tähän repoon keksityn osoitteen kanssa', t => {
   const y = koe(t, { nimi: '' }); y.kirjoita('a.txt'); assert.match(y.ok('tarkista'), /nimi puuttuu gitistä/)
   y.este(['luo', y.tunnus()], /git ei tiedä nimeäsi/); y.este(['luo', y.tunnus(), '--nimi', 'a <b>'], /nimessä/); assert.deepEqual(readdirSync(y.k), ['a.txt'])
-  assert.match(y.ok('luo', y.tunnus(), '--nimi', 'Äijä Öö'), /Tallentaja: Äijä Öö\. .*aija\.oo@tiimi\.invalid/)
+  assert.match(y.ok('luo', y.tunnus(), '--nimi', 'Äijä Öö'), /Tallentaja: Äijä Öö <aija\.oo@tiimi\.invalid>\. Osoite on keksitty/)
   assert.equal(y.git('log', '--format=%an <%ae>'), 'Äijä Öö <aija.oo@tiimi.invalid>'); assert.equal(existsSync(join(y.koti, '.gitconfig')), false)
 })
 
@@ -199,6 +199,51 @@ test('käyttäjän git-asetukset: rivinvaihtojen muunnos, koukut ja pelkkä ymp�
 test('suuri määrä tiedostoja: luominen vertaa listat nopeasti', t => {
   const y = koe(t); mkdirSync(join(y.k, 'd')); for (let i = 0; i < 20000; i++) writeFileSync(join(y.k, 'd', `tiedosto-${i}`), '')
   const alku = Date.now(); y.luo(); assert.ok(Date.now() - alku < 60e3)
+})
+
+test('gitin tuntema tallentaja kerrotaan, ja --nimi voittaa sen vain tässä repossa', t => {
+  const y = koe(t); y.kirjoita('a.txt'); assert.match(y.ok('tarkista'), /Tallentaja gitin asetuksista: Testi <testi@example\.invalid>\. Nimeä ei tarvitse kysyä\./)
+  const r = y.aja(['luo', y.tunnus(), '--nimi', 'Toinen Nimi'], { env: { GIT_AUTHOR_NAME: 'Ympäristö', GIT_COMMITTER_NAME: 'Ympäristö' } }); assert.equal(r.koodi, 0, r.virhe)
+  assert.match(r.ulos, /Tallentaja: Toinen Nimi <testi@example\.invalid>\n/); assert.equal(y.git('log', '--format=%an|%cn|%ae'), 'Toinen Nimi|Toinen Nimi|testi@example.invalid')
+  assert.match(readFileSync(join(y.koti, '.gitconfig'), 'utf8'), /name = Testi/)
+})
+
+// --- Salaisuuden siirto .env-tiedostoon ---------------------------------------------------------
+
+const siirra = (y, tiedosto, nimi, koodi = `process.env.${nimi}`) => y.aja(['siirra-env', tiedosto, nimi, '--tilalle', koodi])
+const lue = (y, n) => readFileSync(join(y.k, n), 'utf8')
+
+test('siirra-env siirtää salaisuuden tulostamatta sitä eikä .env-tiedoston sisältöä', t => {
+  const y = koe(t), toinen = `glpat-${'b'.repeat(20)}`
+  y.kirjoita('src/a.js', `// ä\r\nconst t = '${GITHUB}', u = 'muu'\r\nconst g = "Bearer ${toinen} #1"\r\n`); chmodSync(join(y.k, 'src/a.js'), 0o755)
+  y.kirjoita('.env', 'VANHA="eka\nVALE-RIVI-2"\nAPI=1') // monirivinen arvo, eikä viimeinen rivi pääty
+  const r = siirra(y, 'src/a.js', 'GITHUB_TUNNUS'); assert.equal(r.koodi, 0, r.virhe)
+  assert.match(r.ulos, /^Siirretty: src\/a\.js, rivi 2 \(GitHub-tunnus\)\..*GITHUB_TUNNUS, .*process\.env\.GITHUB_TUNNUS\nTiedostossa on vielä: GitLab-tunnus, rivi 3\./)
+  const s = siirra(y, 'src/a.js', 'GITLAB'); assert.match(s.ulos, /Muita tunnettuja salaisuuksia tiedostossa ei ole/)
+  assert.equal(lue(y, 'src/a.js'), '// ä\r\nconst t = process.env.GITHUB_TUNNUS, u = \'muu\'\r\nconst g = process.env.GITLAB\r\n'); assert.equal(statSync(join(y.k, 'src/a.js')).mode & 0o777, 0o755)
+  assert.equal(lue(y, '.env'), `VANHA="eka\nVALE-RIVI-2"\nAPI=1\nGITHUB_TUNNUS=${GITHUB}\nGITLAB='Bearer ${toinen} #1'\n`)
+  for (const x of [GITHUB, toinen, 'VALE', 'API', 'eka']) assert.ok(!(r.ulos + r.virhe + s.ulos + s.virhe).includes(x), x)
+  const lista = y.ok('tarkista'); assert.match(osa(lista, 'Tallennetaan'), /src\/a\.js/); assert.match(osa(lista, 'Jätetään pois'), / {2}\.env {2}/)
+})
+
+test('siirra-env luo .env-tiedoston, jota muut eivät voi lukea', t => {
+  const y = koe(t); y.kirjoita('a.py', `T = "${GITHUB}"\n`); assert.equal(siirra(y, 'a.py', 'TUNNUS', 'os.environ["TUNNUS"]').koodi, 0)
+  assert.equal(lue(y, 'a.py'), 'T = os.environ["TUNNUS"]\n'); assert.equal(lue(y, '.env'), `TUNNUS=${GITHUB}\n`); assert.equal(statSync(join(y.k, '.env')).mode & 0o077, 0)
+})
+
+test('siirra-env kieltäytyy epävarmasta siirrosta muuttamatta mitään ja paljastamatta arvoa', t => {
+  const y = koe(t), avain = `${AVAIN}\\nabc`
+  const tiedostot = { 'ok.js': `x = '${GITHUB}'\n`, 'paljas.sh': `T=${GITHUB}\n`, 'malli.js': 'x = `' + GITHUB + '${y}`\n', 'avain.js': `x = '${avain}'\n`, 'f.py': `x = f"${GITHUB}"\n`, 'a.json': `{"x": "${GITHUB}"}\n`, 'kommentti.js': `// don't "${GITHUB}" it's\n`, 'puhdas.js': 'x\n', '.env': 'JO_ON=1\nexport TOINEN=2\n' }
+  for (const [n, s] of Object.entries(tiedostot)) y.kirjoita(n, s)
+  writeFileSync(join(y.juuri, 'ulkona.js'), tiedostot['ok.js']); symlinkSync(join(y.juuri, 'ulkona.js'), join(y.k, 'linkki.js'))
+  for (const [n, nimi, koodi, ehto] of [['ok.js', 'JO_ON', , /on jo JO_ON/], ['ok.js', 'TOINEN', , /on jo TOINEN/], ['ok.js', 'A-B', , /muuttujan nimessä/], ['ok.js', 'X', 'process.env.Y', /lukea muuttuja X/], ['paljas.sh', 'X', , /rivin 1 .*siirtää se itse/],
+    ['malli.js', 'X', , /siirtää se itse/], ['avain.js', 'X', , /siirtää se itse/], ['f.py', 'X', , /siirtää se itse/], ['kommentti.js', 'X', , /siirtää se itse/], ['a.json', 'X', , /ei ole koodia/], ['.env', 'X', , /ei ole koodia/], ['puhdas.js', 'X', , /ei löytynyt/],
+    ['linkki.js', 'X', , /ei ole tavallinen tiedosto tässä/], ['../ulkona.js', 'X', , /ei ole tavallinen tiedosto tässä/], ['puuttuu.js', 'X', , /ei löydy/]]) {
+    const r = siirra(y, n, nimi, koodi); assert.equal(r.koodi, 1, n); assert.match(r.virhe, ehto); assert.equal(r.ulos, ''); assert.ok(!r.virhe.includes('ghp_') && !r.virhe.includes('abc'))
+  }
+  if (process.getuid() !== 0) { chmodSync(join(y.k, 'ok.js'), 0o444); assert.match(siirra(y, 'ok.js', 'X').virhe, /siirto ei onnistunut \(EACCES\)/) }
+  for (const [n, s] of Object.entries(tiedostot)) assert.equal(lue(y, n), s, n)
+  assert.equal(readFileSync(join(y.juuri, 'ulkona.js'), 'utf8'), tiedostot['ok.js'])
 })
 
 test('puuttuva git kerrotaan', t => {

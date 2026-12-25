@@ -17,8 +17,9 @@ Tarkista se ennen kaikkea muuta: `git rev-parse --verify HEAD`. Jos komento onni
 
 Muuten selvitä syy muuttamatta mitään ja toimi täsmälleen näin. Puhu käyttäjälle selkokieltä: hän ei välttämättä tunne gitiä.
 
-Älä missään vaiheessa avaa tiedostoa, jossa voi olla salaisuuksia (`.env`, avaimet, tunnukset), älä edes niin, että peität arvot
-komennolla. Pelkkä nimi riittää. Kaikki, mitä luet, päätyy keskusteluun.
+Älä missään vaiheessa avaa tiedostoa, jossa voi olla salaisuuksia (`.env`, avaimet, tunnukset). Kielto koskee kaikkia komentoja, jotka
+tulostavat siitä jotain, myös `cat`, `cut`, `sed`, `head` ja `grep`, ja myös pelkkiä muuttujien nimiä: arvo voi jatkua usealle riville ja
+tulostua niiden mukana. Pelkkä tiedoston nimi riittää. Kaikki, mitä luet, päätyy keskusteluun.
 
 | Tilanne | Mitä teet |
 | --- | --- |
@@ -65,17 +66,22 @@ Sinä ajat komennot. Käyttäjä vain katsoo listan, vastaa kysymyksiin ja antaa
    salaisuuksia: jos listalla on jotain, mitä ei saa tallentaa, käyttäjän pitää sanoa se nyt.
 3. Jos pois jäi projektin oma koodi- tai asetustiedosto, koska siinä on salaisuus ("sisältää: ..."), sovellus ei luultavasti toimi
    agenttien kopioissa ilman sitä. Kerro tiedosto ja rivi, älä salaisuutta, ja kysy jokaisesta:
-   - **Siirretään salaisuus .env-tiedostoon** (suositus): "Koodi lukee sen sieltä, ja tiedosto voidaan tallentaa." Kerro ennen
-     vastausta, että avaat silloin kooditiedoston ja salaisuus näkyy tässä keskustelussa. Jos käyttäjä ei halua sitä, hän siirtää sen
-     itse. Lisää rivi `.env`-tiedoston loppuun avaamatta sitä. Aja aina ensin `[ -z "$(tail -c1 .env)" ] || echo >> .env`: muuten rivi
-     voi liittyä edellisen perään ja rikkoa molemmat. Näytä, mitä muutit koodissa, ilman salaisuutta.
+   - **Siirretään salaisuus .env-tiedostoon** (suositus): "Koodi lukee sen sieltä, ja tiedosto voidaan tallentaa. Salaisuus ei näy
+     tässä keskustelussa." Kun käyttäjä valitsee tämän, älä avaa kooditiedostoa etkä `.env`-tiedostoa, vaan aja
+     `tiimi repo siirra-env <tiedosto> <NIMI> --tilalle '<koodi>'`. Koodi on se, millä tiedoston kieli lukee ympäristömuuttujan,
+     esimerkiksi `process.env.NIMI` tai `os.environ["NIMI"]`. Komento lisää rivin, tarkistaa, ettei nimi ole jo käytössä, ja kertoo, onko
+     tiedostossa vielä muita salaisuuksia: siirrä nekin samalla tavalla. Jos komento kieltäytyy, käyttäjä siirtää salaisuuden itse.
+     Kun muita ei ole, voit avata kooditiedoston ja tarkistaa, että sovellus lukee `.env`-tiedoston. Käynnistä tarkistus uudestaan ilman
+     valintaa `--ota`: tiedosto on nyt tallennettavien listalla.
    - **Jätetään tiedosto pois**: "Agentit eivät näe tiedostoa eivätkä voi muuttaa sitä."
    - **Otetaan tiedosto mukaan**: "Salaisuus jää repon historiaan, vaikka se myöhemmin poistettaisiin tiedostosta. Jos repo joskus
      viedään verkkoon, salaisuus menee mukana." Valinta: `--ota <polku>`.
 4. Muut toiveet: `--ota <polku>` tallentaa pois jätettävän tiedoston tai kansion ja `--jata <polku>` jättää pois tallennettavan. Aja
-   tarkistus uudestaan jokaisen muutoksen jälkeen samoilla valinnoilla ja näytä uusi lista.
-5. Kysy lupa: "Luodaanko repo tällä listalla?" / "Muutetaan listaa" / "Ei luoda". Jos tallentajan nimi puuttuu, kysy samalla nimi. Kerro,
-   että se näkyy vain tämän repon versioissa ja sähköpostin paikalle tulee keksitty osoite.
+   tarkistus uudestaan jokaisen muutoksen jälkeen samoilla valinnoilla.
+5. Kysy lupa. Se koskee vain listaa, jonka käyttäjä on nähnyt kokonaan: jos lista on muuttunut, näytä ennen kysymystä koko uusi tuloste
+   `.gitignore`-riveineen, ei tiivistelmää eikä pelkkiä eroja. Kysymys: "Luodaanko repo yllä olevalla listalla?" Vaihtoehdot: "Luodaan" /
+   "Muutetaan listaa" / "Ei luoda". Nimestä ja sähköpostista kerro vain se, mitä tulosteessa lukee. Jos siinä on tallentaja, älä kysy
+   nimeä. Kysy nimi samalla kierroksella vain, jos tuloste sanoo sen puuttuvan.
 6. Vasta luvan jälkeen: `tiimi repo luo <tunnus>` samoilla valinnoilla, tarvittaessa `--nimi "<nimi>"`. Tunnus on viimeisen näytetyn
    listan. Jos komento kertoo, että tiedostot ovat muuttuneet, palaa kohtaan 1 ja kysy lupa uudestaan. Vanha lupa ei koske uutta listaa.
 7. Kerro, että repo on luotu, ja jatka kohdasta 2. Etärepoa ei luoda eikä ehdoteta.
