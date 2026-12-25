@@ -275,8 +275,8 @@ fi
 vaadi_tyokansio() {
   [ -n "$paljas" ] && [ "$juuri" = "$runko" ] || return 0
   local h; h="$(paahaara)"; h="${h#origin/}"
-  [ -z "$tyokansio" ] || virhe "päähaaran $h työpuu on poistettu: $tyokansio. Agentit käynnistyvät siihen. Luo se uudestaan: git worktree prune && git worktree add <kansio> $h"
-  virhe "tämä on paljas repo ($runko), eikä missään työpuussa ole päähaaraa $h. Agentit käynnistyvät siihen työpuuhun. Luo se: git worktree add <kansio> $h"
+  [ -z "$tyokansio" ] || virhe "päähaaran $h työpuu on poistettu: $tyokansio"$'\n  Agentit käynnistyvät siihen. Luo se uudestaan:\n  git worktree prune && git worktree add <kansio> '"$h"
+  virhe "tämä on paljas repo, eikä missään työpuussa ole päähaaraa $h."$'\n'"  Repo: $runko"$'\n  Agentit käynnistyvät siihen työpuuhun. Luo se:\n  git worktree add <kansio> '"$h"
 }
 
 maara() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $3"; fi; } # maara <luku> <yksikkö> <monikko>
