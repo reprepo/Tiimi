@@ -290,6 +290,26 @@ test('taustalle jäänyt sisempi ajo vie paikan ja pysähtyy hiljaisen hetken aj
   assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/1/)
 })
 
+test('kolmannen tason ajo vie paikan, vuorottelee ja pysähtyy hiljaisen hetken ajaksi', async t => {
+  const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''; y.ok('ajo', 'raja', '1')
+  const skripti = (nimi, sisalto) => { const p = join(y.juuri, nimi); writeFileSync(p, `#!/bin/bash\n${sisalto}\n`); chmodSync(p, 0o755); return p }, tyo = skripti('tyo', `printf + >> '${loki}'; '${SLEEP}' 0.4; printf - >> '${loki}'`)
+  const keski = skripti('keski', `for i in 1 2 3; do '${KOMENTO}' ajo "k$i" -- '${tyo}' >/dev/null 2>&1 & done; '${SLEEP}' 0.5`)
+  // Keskimmäinen ja ulompi päättyvät ennen sisimpiä: ne vuorottelevat silti, ja uusi ajo odottaa niitä.
+  assert.equal((await y.taustalle('ajo', 'u', '--', KOMENTO, 'ajo', 's', '--', keski).loppu).koodi, 0)
+  assert.match(y.ok('ajo', 'tila'), /käynnissä 1\/1[^]*käynnissä: k/)
+  assert.match(y.ok('hiljaa', 'h', '--', 'sh', '-c', `'${SLEEP}' 0.2; wc -c < '${loki}'; '${SLEEP}' 0.8; wc -c < '${loki}'`), /^(\d+)\n\1$/m)
+  await odota(() => lue().length === 6 && /käynnissä 0\/1, jonossa 0/.test(y.ok('ajo', 'tila')), 'sisimmät valmiit'); assert.equal(lue(), '+-+-+-')
+})
+
+test('sisempi ajo ei ala hiljaisen hetken aikana eikä edellisen sisemmän rinnalla, vaikka sen komento on tapettu', async t => {
+  const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
+  const u = y.taustalle('ajo', 'u', '--', 'sh', '-c', `'${KOMENTO}' hiljaa m -- sh -c "printf '(' >> '${loki}'; '${SLEEP}' 1; printf ')' >> '${loki}'" & '${SLEEP}' 0.5; '${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'"; wait`)
+  assert.equal((await u.loppu).koodi, 0); assert.equal(lue(), '()+'); writeFileSync(loki, '')
+  const v = y.taustalle('ajo', 'v', '--', 'sh', '-c', `'${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'; '${SLEEP}' 1.2; printf - >> '${loki}'" & echo $! > '${y.juuri}/pid'; '${SLEEP}' 0.6; '${KOMENTO}' ajo s2 -- sh -c "printf 2 >> '${loki}'"; wait`)
+  await odota(() => lue() === '+', 's alkaa'); await nuku(300); process.kill(Number(readFileSync(join(y.juuri, 'pid'), 'utf8')), 'SIGKILL')
+  assert.equal((await v.loppu).koodi, 0); assert.equal(lue(), '+-2')
+})
+
 test('sisemmät ajot kulkevat ulomman paikalla yksi kerrallaan ja odottavat muistia', async t => {
   const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
   const sisempi = `'${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'; '${SLEEP}' 0.3; printf - >> '${loki}'"`
@@ -738,6 +758,14 @@ test('liian matala käyttäjän ruutu ei estä agenttien palauttamista', async t
   const [agentti] = rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id}')); y.tmux('split-window', '-d', '-t', ikkuna, `'${SLEEP}' 60`); y.tmux('split-window', '-t', ikkuna, `'${SLEEP}' 60`)
   y.tmux('resize-pane', '-t', ikkuna, '-y', '1'); y.tmux('kill-pane', '-t', agentti); y.tmux('resize-pane', '-t', ikkuna, '-y', '1'); await y.sulje('lisays-1')
   assert.match(y.ok('jatka', '--ei-liity'), /Käynnistetty uudelleen 2 istuntoa/); await y.kaikkiElossa()
+})
+
+test('lopeta <nimi> jättää käyttäjän oman ruudun, ja vanhan version ruudut merkitään ennen siirtoja', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}'))
+  for (const r of ruudut()) { const id = r.split(' ')[1]; y.tmux('set-option', '-pu', '-t', id, '@tiimi'); y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna') }
+  y.ok('jatka', '--ei-liity'); assert.deepEqual(ruudut().map(r => r.split(' ')[0]), ['katselmus', 'lisays-1'])
+  y.tmux('split-window', '-d', '-t', `=${y.istunto}:=lisays-1`, `'${SLEEP}' 60`); const oma = ruudut().find(r => r.startsWith(' ')); assert.ok(oma)
+  y.ok('lopeta', 'lisays-1', '--kylla'); assert.deepEqual(ruudut().map(r => r.split(' ')[0]), ['katselmus', '']); assert.ok(ruudut().includes(oma))
 })
 
 test('sulkeutunut agentti saa uuden tehtävän, vaikka sen ikkuna on auki', async t => {

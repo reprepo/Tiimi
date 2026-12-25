@@ -288,6 +288,14 @@ agentin_ruutu() {
 }
 # merkitse_ruutu <ruutu> <nimi>
 merkitse_ruutu() { tmux set-option -p -t "$1" @tiimi "$2" \; set-option -p -t "$1" @tiimi_tila "$tilakansio" \; set-option -w -t "$1" @tiimi_ikkuna "$2" 2>/dev/null || true; }
+# Vanhan version käynnistämät ruudut merkitään heti: siirtämisen jälkeen niitä ei enää tunnistaisi.
+merkitse_vanhat() {
+  local nimi ruutu
+  { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
+    read -r ruutu _ < <(agentin_ruutu "$nimi") || continue
+    [ -n "$(tmux show-options -pqv -t "$ruutu" @tiimi)" ] || merkitse_ruutu "$ruutu" "$nimi"
+  done
+}
 agentti_kaynnissa() { agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
 tiimin_ruutu() { tmux list-panes -s -t "=$istunto" -F '#{pane_id}' 2>/dev/null | grep -Fxq -- "$1"; } # onko ruutu tiimin omassa tmux-istunnossa?
 muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
@@ -622,19 +630,21 @@ viesti_ajolle() {
     }')"
   for signaali in "${@:2}"; do kill "-$signaali" $pidit 2>/dev/null || true; done
 }
-# Tämä komento, sen kutsujat ja niiden istunnot. Ajo, jonka sisällä komento on, on yksi niistä, vaikka välistä olisi kuollut kutsuja.
-kutsujat() { ps -eo pid=,ppid=,sid= | awk -v p="$$" '{ vanhempi[$1] = $2; istunto[$1] = $3 } END { while (p > 1 && (p in vanhempi)) { print p; print istunto[p]; p = vanhempi[p] } }'; }
+# Tämä komento ja sen kutsujat lähimmästä alkaen, sitten niiden istunnot. Ajo, jonka sisällä komento on, on yksi niistä, vaikka välistä olisi kuollut kutsuja.
+kutsujat() { ps -eo pid=,ppid=,sid= | awk -v p="$$" '{ vanhempi[$1] = $2; istunto[$1] = $3 } END { while (p > 1 && (p in vanhempi)) { print p; s = s istunto[p] "\n"; p = vanhempi[p] } printf "%s", s }'; }
 sisalla() { grep -Fxq -- "${1:--}" <<<"$(kutsujat)"; } # sisalla <pid>
-# Paikan vievät ajot. Sisempi ajo lainaa ulomman paikkaa, kunnes ulompi päättyy: siitä lähtien se vie paikan itse.
+# Paikan vievät ajot. Sisempi ajo lainaa ulomman paikkaa, kunnes kaikki ulommat ovat päättyneet: siitä lähtien se vie paikan itse.
+ulommat() { cut -f4 "$ajot/kaynnissa/$1" 2>/dev/null || true; } # ulommat <pid>: merkinnän ulommat ajot, lähin ensin
+sisempi_kaynnissa() { cut -f4 "$ajot"/kaynnissa/* 2>/dev/null | tr ' ' '\n' | grep -Fx -- "$1" >/dev/null; }
 paikat() {
-  local f ulompi
+  local f u
   for f in "$ajot"/kaynnissa/*; do
     [ -f "$f" ] || continue
-    ulompi="$(cut -f4 "$f" 2>/dev/null || true)"
-    if [ -z "$ulompi" ] || [ ! -f "$ajot/kaynnissa/$ulompi" ]; then basename "$f"; fi
+    for u in $(ulommat "$(basename "$f")"); do if [ -f "$ajot/kaynnissa/$u" ]; then continue 2; fi; done
+    basename "$f"
   done
 }
-ulompi_ajo() { local p; for p in $(paikat); do if sisalla "$p"; then echo "$p"; return 0; fi; done; return 1; }
+ulompi_ajo() { local p; for p in $(kutsujat); do if [ -f "$ajot/kaynnissa/$p" ]; then echo "$p"; return 0; fi; done; return 1; } # lähin
 hiljaisen_sisalla() { [ -d "$hiljaisuus" ] && sisalla "$(cat "$hiljaisuus/pid" 2>/dev/null)"; }
 viesti_ajoille() { # viesti_ajoille STOP|CONT
   local f omat; omat="$(kutsujat)"
@@ -682,24 +692,25 @@ ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se o
   return 0
 }
 
-# sisempi_ajo <ulompi> <nimi> <muisti> <komento>...: ulompi ajo vie jo paikan, ja jonossa sisempi odottaisi sitä loputtomiin. Siksi sisempi
-# lainaa ulomman paikan, yksi kerrallaan. Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo on muuttujassa tulos.
+# sisempi_ajo <ulompi> <nimi> <muisti> <komento>...: ulompi ajo vie jo paikan, ja jonossa sisempi odottaisi sitä loputtomiin. Siksi
+# sisempi lainaa lähimmän ulomman paikan, yksi kerrallaan. Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo on
+# muuttujassa tulos.
 sisempi_ajo() {
-  local ulompi="$1" nimi="$2" raja="$3" kerrottu=0 lainaa=0; shift 3
-  if [ "${TIIMI_SISEMPI_AJO:-}" != "$ulompi" ]; then # tätä syvemmällä paikka on jo lainattu
-    exec 7<"$ajot/kaynnissa/$ulompi" || return 1
-    until flock -w 3 7; do elossa "$ulompi" || return 1; done
-    until muisti "$raja" >/dev/null; do
-      elossa "$ulompi" || return 1
-      if [ "$kerrottu" = 0 ]; then echo "Sisempi ajo odottaa muistia ($raja Mt)." >&2; kerrottu=1; fi
-      sleep 3
-    done
-    lainaa=1
-  fi
-  TIIMI_SISEMPI_AJO="$ulompi" "$@" 7<&- & ajo_pid=$! # 7<&-: taustalle jäävä ohjelma ei saa pitää paikkaa
-  if [ "$lainaa" = 1 ]; then # valmiina paikalleen: puolikas merkintä näyttäisi omalta paikalta
-    printf '%s\t%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$(nyt)" "$(yksi_rivi "$*")" "$ulompi" > "$ajot/uusi.$$"; mv "$ajot/uusi.$$" "$ajot/kaynnissa/$ajo_pid"
-  fi
+  local ulompi="$1" nimi="$2" raja="$3" kerrottu=0; shift 3
+  exec 7<"$ajot/kaynnissa/$ulompi" || return 1
+  until flock -w 3 7; do elossa "$ulompi" || return 1; done
+  while :; do
+    kirjanpito_kiinni; ajot_siivoa
+    if [ ! -f "$ajot/kaynnissa/$ulompi" ]; then kirjanpito_auki; return 1; fi
+    # Edellinen sisempi voi olla käynnissä, vaikka sen tiimi ajo -komento on tapettu ja lukko vapautunut.
+    if [ ! -d "$hiljaisuus" ] && ! sisempi_kaynnissa "$ulompi" && muisti "$raja" >/dev/null; then break; fi
+    kirjanpito_auki
+    if [ "$kerrottu" = 0 ]; then echo "Sisempi ajo odottaa vuoroa ja muistia ($raja Mt)." >&2; kerrottu=1; fi
+    sleep 3
+  done
+  "$@" 7<&- & ajo_pid=$! # 7<&-: taustalle jäävä ohjelma ei saa pitää paikkaa
+  printf '%s\t%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$(nyt)" "$(yksi_rivi "$*")" "$ulompi $(ulommat "$ulompi")" > "$ajot/kaynnissa/$ajo_pid"
+  kirjanpito_auki
   tulos=0; wait "$ajo_pid" || tulos=$?
 }
 
@@ -727,10 +738,10 @@ ajo() {
   trap ajo_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   tarkista_ajot # vanhat jäljet pois ennen omaa merkintää
   local ulompi tulos=0
-  if ulompi="$(ulompi_ajo)"; then
+  while ulompi="$(ulompi_ajo)"; do
     if sisempi_ajo "$ulompi" "$nimi" "$raja" "$@"; then return "$tulos"; fi
-    exec 7<&-
-  fi
+    exec 7<&-; tarkista_ajot # lähin ulompi päättyi: seuraava ulompi tai jono
+  done
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tarkeys" "$(nyt)" "$$" "$(yksi_rivi "$nimi")" "$raja" "$(yksi_rivi "$*")" > "$ajot/jono/$$"
   while [ -z "$ajo_pid" ]; do
     kirjanpito_kiinni; ajot_siivoa
@@ -1114,7 +1125,7 @@ kaynnista() {
     mv "$tilakansio/ohjelma.uusi" "$tilakansio/ohjelma"; mv "$tilakansio/alku.uusi" "$tilakansio/alku"; : > "$kokoonpano"
   fi
 
-  [ "$kuiva" = 1 ] || rm -f "$tilakansio/lopetettu"
+  if [ "$kuiva" = 0 ]; then rm -f "$tilakansio/lopetettu"; merkitse_vanhat; fi
 
   local rivi nimi kehote tunniste ajo avattu=0 varatut=" "
   for rivi in "${roolit[@]}"; do
@@ -1177,7 +1188,7 @@ jatka() {
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
   local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit
   if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
-  else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"; rm -f "$tilakansio/lopetettu"; fi
+  else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"; rm -f "$tilakansio/lopetettu"; merkitse_vanhat; fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
     if agentti_kaynnissa "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
@@ -1243,13 +1254,9 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   # Kokoonpano ensin: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
   local ruutu=""; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
-  if [ -n "$ruutu" ] || { on_kaynnissa && ikkuna_on "$nimi"; }; then
+  if [ -n "$ruutu" ]; then
     sulje_katselut "" "$nimi" "$ruutu" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
-    # Ruutu voi olla siirretty toiseen ikkunaan, tai omassa ikkunassa voi olla toinen agentti: silloin suljetaan vain oma ruutu.
-    if tmux list-panes -t "${ruutu:-=$istunto:=$nimi}" -F '#{@tiimi}|#{@tiimi_ikkuna}' \
-      | awk -F'|' -v n="$nimi" '$1 != "" && ($1 != n || $2 != n) { vain_ruutu = 1 } END { exit !vain_ruutu }'; then
-      if [ -n "$ruutu" ]; then tmux kill-pane -t "$ruutu"; fi
-    else tmux kill-window -t "${ruutu:-=$istunto:=$nimi}"; fi
+    tmux kill-pane -t "$ruutu" # ei koko ikkunaa: siinä voi olla käyttäjän oma ruutu tai toinen agentti
   fi
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.
