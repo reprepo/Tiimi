@@ -637,6 +637,10 @@ test('tiimi katso: avoin raportti seuraa istuntoa, kun /clear vaihtaa sen tunnis
   loki('uusi-sid', 'Uusi raportti')
   const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio).filter(f => f.endsWith('.json')), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
   writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi-sid' })); await ruutu('Uusi raportti')
+  // Lukuvirhe näkyy vain niin kauan kuin se kestää, ja syy on yhdellä rivillä.
+  const polku = join(y.koti, '.claude/projects/p/uusi-sid.jsonl'); rmSync(polku); mkdirSync(polku); await ruutu('Lokia ei voitu lukea: EISDIR')
+  const r = y.aja('lue', 'uusi-sid'); assert.equal(r.koodi, 1); assert.match(r.virhe, /^EISDIR[^\n]*\n$/)
+  rmSync(polku, { recursive: true }); loki('uusi-sid', 'Uusi raportti'); await odota(() => !y.tmux('capture-pane', '-p', '-t', '=oma:').includes('Lokia ei voitu lukea'), 'virhe poistuu')
   y.ok('lopeta', '--kylla'); await ruutu('suljettu'); await ruutu('Uusi raportti') // sulkeminen ei palauta vanhaa keskustelua
 })
 

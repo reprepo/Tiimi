@@ -10,7 +10,7 @@ import { kappale, markdown } from './markdown.mjs'
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
 if (!process.stdin.isTTY || !process.stdout.isTTY) { console.error('tiimi katso tarvitsee terminaalin. Sama tekstinä: tiimi agentit'); process.exit(1) }
 
-const n = { valittu: '', avoinna: null, valilehti: 'raportit', raportti: 0, vieritys: 0, ilmoitus: '' }
+const n = { valittu: '', avoinna: null, valilehti: 'raportit', raportti: 0, vieritys: 0, ilmoitus: '', virhe: '' } // virhe poistuu, kun luku taas onnistuu
 let t = tila(tilakansio, repo, istunto), sisalto = null, ajastin
 const nahty = new Set(tapahtumat(t).map(x => x.avain))
 
@@ -76,13 +76,13 @@ function piirra() {
   let [ulos, alarivi] = (n.avoinna ? piirraLuku : piirraLista)(leveys, korkeus)
   ulos = ulos.slice(0, korkeus - 2)
   while (ulos.length < korkeus - 2) ulos.push('')
-  ulos.push(vari(33, lyhenna(n.ilmoitus, leveys)), vari(2, lyhenna(alarivi, leveys)))
+  ulos.push(vari(33, lyhenna(n.virhe || n.ilmoitus, leveys)), vari(2, lyhenna(alarivi, leveys)))
   // Tyhjennys ennen tekstiä: täyden rivin jälkeen se pyyhkisi viimeisen merkin.
   kirjoita(`\x1b[H${ulos.map(r => `\x1b[K${r}`).join('\r\n')}`)
 }
 
 function lueSisalto(r) { // lukuvirhe ei saa sulkea näkymää: edellinen sisältö jää näkyviin
-  try { sisalto = lue(r.sid, r.ali) } catch (v) { sisalto ??= { raportit: [], vaiheet: [] }; n.ilmoitus = `Lokia ei voitu lukea: ${v.message}` }
+  try { sisalto = lue(r.sid, r.ali) } catch (v) { sisalto ??= { raportit: [], vaiheet: [] }; n.virhe = `Lokia ei voitu lukea: ${v.message}` }
 }
 
 function naytaValilehti(valilehti) { // raportti alkaa alusta, työvaiheissa uusin on alimpana
@@ -94,7 +94,7 @@ function avaaLuku(r) {
 }
 
 function paivita() {
-  try { t = tila(tilakansio, repo, istunto) } catch (v) { n.ilmoitus = `Tilaa ei voitu lukea: ${v.message}`; return piirra() }
+  try { t = tila(tilakansio, repo, istunto); n.virhe = '' } catch (v) { n.virhe = `Tilaa ei voitu lukea: ${v.message}`; return piirra() }
   const uudet = tapahtumat(t, 'sinua').filter(x => !nahty.has(x.avain))
   for (const x of uudet) nahty.add(x.avain)
   if (uudet.length) { n.ilmoitus = `${uudet.length > 1 ? `(${uudet.length}) ` : ''}${uudet.at(-1).teksti}`; kirjoita('\x07') }
@@ -126,7 +126,7 @@ function lopeta() { clearInterval(ajastin); suljeNaytto(); process.exit(0) }
 
 function nappain(merkki, k = {}) {
   if ((k.ctrl && k.name === 'c') || merkki === 'q') return lopeta()
-  n.ilmoitus = ''
+  n.ilmoitus = n.virhe = ''
   const askel = { up: -1, k: -1, down: 1, j: 1, pageup: -15, pagedown: 15 }[k.name] ?? 0
   if (merkki === 'a') return avaaIstunto()
   if (!n.avoinna) {
