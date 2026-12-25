@@ -239,8 +239,11 @@ test('päättyneen agentin keskustelun avannut käyttäjä ei ole agentti, vaikk
 
 test('siivoamatta jäänyt prosessi ei ole elossa', { skip: !existsSync('/proc/self/stat') }, async t => {
   const { elossa, kaynnistyshetki } = await import('../yhteinen/perus.mjs')
-  const p = spawn('sh', ['-c', 'true & echo $!; exec sleep 30']); t.after(() => p.kill()); const pid = Number(await new Promise(r => p.stdout.once('data', d => r(String(d))))); await new Promise(r => setTimeout(r, 200))
-  assert.match(readFileSync(`/proc/${pid}/stat`, 'utf8'), /\) Z /); assert.equal(elossa(pid, kaynnistyshetki(pid)), false); assert.equal(elossa(p.pid, kaynnistyshetki(p.pid)), true)
+  // Lapsi päättyy vasta, kun sh on vaihtunut ohjelmaan, joka ei siivoa lapsiaan. Aikaisemmin päättyneen sh siivoaisi itse.
+  const p = spawn('sh', ['-c', 'sleep 0.3 & echo $!; exec sleep 30']); t.after(() => p.kill()); const pid = Number(await new Promise(r => p.stdout.once('data', d => r(String(d)))))
+  const tila = () => readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1][0], takaraja = Date.now() + 10e3
+  while (tila() !== 'Z' && Date.now() < takaraja) await new Promise(r => setTimeout(r, 20))
+  assert.equal(tila(), 'Z'); assert.equal(elossa(pid, kaynnistyshetki(pid)), false); assert.equal(elossa(p.pid, kaynnistyshetki(p.pid)), true)
 })
 
 test('peräkkäiset jumiin jääneet käynnistykset ovat eri tapahtumia', { skip: !existsSync('/proc/self/stat') }, async t => {
