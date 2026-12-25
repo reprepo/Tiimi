@@ -3,7 +3,7 @@
 // verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, appendFileSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -12,6 +12,8 @@ const KOMENTO = process.env.TIIMI_TESTATTAVA ?? new URL('../bin/tiimi', import.m
 const OSAT = new URL('../yhteinen', import.meta.url).pathname
 const mista = ohjelma => execFileSync('bash', ['-c', 'command -v "$1"', '-', ohjelma], { encoding: 'utf8' }).trim()
 const TMUX = mista('tmux'), SLEEP = mista('sleep')
+// Tiedosto, jota taustaprosessi voi lukea samaan aikaan: writeFileSync tyhjentäisi sen ensin.
+const vaihda = (polku, sisalto) => { writeFileSync(`${polku}.uusi`, sisalto); renameSync(`${polku}.uusi`, polku) }
 const nuku = ms => new Promise(r => setTimeout(r, ms))
 const rivit = teksti => teksti.split('\n').filter(Boolean)
 
@@ -44,7 +46,7 @@ function ymparisto(t, { origin = false } = {}) {
   kaare('claude', CLAUDE)
   kaare('sleep', `#!/bin/sh\nexec '${SLEEP}' 0.05\n`) // komennon odotukset ovat sekunteja, testien ei tarvitse
   kaare('free', `#!/bin/sh\n[ -e '${juuri}/hidas' ] && { touch '${juuri}/hidas.alkoi'; '${SLEEP}' 0.5; }\nprintf 'Mem: 0 0 0 0 0 %s\\n' "$(cat '${juuri}/muisti')"\n`)
-  const muisti = mt => writeFileSync(join(juuri, 'muisti'), String(mt)); muisti(8000)
+  const muisti = mt => vaihda(join(juuri, 'muisti'), String(mt)); muisti(8000)
   const env = {
     PATH: `${kaareet}:${process.env.PATH}`, HOME: koti, SHELL: '/bin/bash', TERM: 'xterm-256color', LANG: 'C.UTF-8', TMPDIR: juuri, TMUX_TMPDIR: juuri,
     TIIMI_OSAT: OSAT, TIIMI_CLAUDE: join(kaareet, 'claude'), TIIMI_AGY: join(kaareet, 'ei-agya'), TIIMI_AJOVALI_S: '0', TIIMI_ASENNIN: 'file:///ei-ole',
@@ -183,6 +185,15 @@ test('ajo odottaa muistia', async t => {
   const a = y.taustalle('ajo', 'a', '--muisti', '2000', '--', 'echo', 'valmis')
   await odota(() => y.ok('ajo', 'tila').includes('jonossa 1.'), 'jonoon'); await nuku(300); assert.equal(a.exitCode, null)
   y.muisti(3000); assert.deepEqual((({ koodi, ulos }) => [koodi, ulos])(await a.loppu), [0, 'valmis\n'])
+})
+
+test('tuntematon muisti ei ole riittävä', t => {
+  const y = ymparisto(t); y.muisti('')
+  for (const a of [['muisti'], ['muisti', '1'], ['ajo', 'a', '--muisti', '1', '--', 'echo', 'ajettiin'], ['selain', 'ota', 'a', '--muisti', '1', '--odota', '9']]) {
+    const r = y.aja(...a); assert.equal(r.koodi, 1, a.join(' ')); assert.equal(r.ulos, ''); assert.equal(r.virhe, 'tiimi: vapaan muistin määrää ei saatu selville (free -m)\n')
+  }
+  assert.match(y.ok('tila'), /Selain: vapaa[^]*käynnissä 0\/2, jonossa 0[^]*Päätösjono on tyhjä/) // muu tila näkyy silti
+  y.muisti(1000); assert.match(y.ok('muisti', '1000'), /Muisti riittää: käytettävissä 1000 Mt/); assert.equal(y.aja('muisti', '1001').koodi, 1)
 })
 
 test('keskeytetty ajo lopettaa komentonsa lapsineen ja vapauttaa paikan', async t => {
@@ -696,14 +707,14 @@ test('tiimi katso: suljetun agentin raportti jää auki, ja tilana on suljettu',
 
 test('tiimi katso: avoin raportti seuraa istuntoa, kun /clear vaihtaa sen tunnisteen', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
-  const loki = (sid, teksti) => writeFileSync(join(y.koti, `.claude/projects/p/${sid}.jsonl`), [{ type: 'assistant', uuid: sid, timestamp: '2026-01-01T10:00:00Z', message: { id: sid, content: [{ type: 'text', text: teksti }] } }, { type: 'system', subtype: 'turn_duration', timestamp: '2026-01-01T10:00:00Z' }].map(o => `${JSON.stringify(o)}\n`).join(''))
+  const loki = (sid, teksti) => vaihda(join(y.koti, `.claude/projects/p/${sid}.jsonl`), [{ type: 'assistant', uuid: sid, timestamp: '2026-01-01T10:00:00Z', message: { id: sid, content: [{ type: 'text', text: teksti }] } }, { type: 'system', subtype: 'turn_duration', timestamp: '2026-01-01T10:00:00Z' }].map(o => `${JSON.stringify(o)}\n`).join(''))
   loki(y.kokoonpano()[0][1], 'Vanha raportti')
   y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `'${KOMENTO}' katso`)
   const ruutu = teksti => odota(() => y.tmux('capture-pane', '-p', '-t', '=oma:').includes(teksti), teksti)
   await ruutu('lisays-1'); y.tmux('send-keys', '-t', '=oma:', 'Enter'); await ruutu('Vanha raportti')
   loki('uusi-sid', 'Uusi raportti')
   const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio).filter(f => f.endsWith('.json')), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
-  writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi-sid' })); await ruutu('Uusi raportti')
+  vaihda(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi-sid' })); await ruutu('Uusi raportti')
   // Lukuvirhe näkyy vain niin kauan kuin se kestää, ja syy on yhdellä rivillä.
   const polku = join(y.koti, '.claude/projects/p/uusi-sid.jsonl'); rmSync(polku); mkdirSync(polku); await ruutu('Lokia ei voitu lukea: EISDIR')
   const r = y.aja('lue', 'uusi-sid'); assert.equal(r.koodi, 1); assert.match(r.virhe, /^EISDIR[^\n]*\n$/)
@@ -712,7 +723,7 @@ test('tiimi katso: avoin raportti seuraa istuntoa, kun /clear vaihtaa sen tunnis
 })
 
 test('tiimi katso: avoin raportti säilyy, kun Gemini-istunto aloitetaan alusta eikä sillä ole vielä tunnistetta', async t => {
-  const y = ymparisto(t), agy = join(y.juuri, 'agy'), lokit = join(agy, 'brain/sid-1/.system_generated/logs'), kirjaa = s => writeFileSync(join(y.tila, 'gemini/lisays-1.json'), JSON.stringify({ kaynnistetty: Date.now(), ...s }))
+  const y = ymparisto(t), agy = join(y.juuri, 'agy'), lokit = join(agy, 'brain/sid-1/.system_generated/logs'), kirjaa = s => vaihda(join(y.tila, 'gemini/lisays-1.json'), JSON.stringify({ kaynnistetty: Date.now(), ...s }))
   mkdirSync(lokit, { recursive: true }); mkdirSync(join(y.tila, 'gemini'), { recursive: true }); writeFileSync(join(y.tila, 'ohjelma'), 'gemini\n'); writeFileSync(join(y.tila, 'kokoonpano.tsv'), 'lisays-1\t-\tauto\t/lisays\n')
   writeFileSync(join(lokit, 'transcript.jsonl'), `${JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: '2026-01-01T10:00:00Z', step_index: 1, content: 'Vanha raportti' })}\n`); kirjaa({ sid: 'sid-1', pid: process.pid, tila: 'idle' })
   y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `TIIMI_GEMINI_KOTI='${agy}' '${KOMENTO}' katso`)
