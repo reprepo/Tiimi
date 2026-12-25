@@ -198,29 +198,33 @@ mkdir -p "$tilakansio"
 paakopion_asetus() { git config --file "$yhteinen/config" "$1" || git config --file "$yhteinen/config.worktree" "$1" 2>/dev/null || true; }
 # Alimoduulin rivillä on sen git-hakemisto. Oikea kansio on asetuksissa.
 tyokansio="$(paakopion_asetus core.worktree)"
+# Paljas repo työpuineen: pääkopiota ei ole. Asetus eikä listan rivi "bare": git 2.43 jättää sen pois, jos asetus on siirtynyt työpuille.
+paljas=""; if [ -z "$tyokansio" ] && [ "$(paakopion_asetus core.bare)" = true ]; then paljas=1; fi
 if [ -n "$tyokansio" ]; then juuri="$(cd "$yhteinen" && cd "$tyokansio" && pwd || true)"
+elif [ -n "$paljas" ]; then : # työkansio selviää alempana, kun päähaara tunnetaan
 elif [ ! -e "$juuri/.git" ]; then
   # Git-hakemisto on erillään (git init --separate-git-dir). Pääkopion tietää vain siinä ajettu komento, joten se kirjataan muistiin.
   if [ "$(cd "$(git rev-parse --git-dir)" && pwd)" = "$yhteinen" ] && tyokansio="$(git rev-parse --show-toplevel 2>/dev/null)"; then
     juuri="$tyokansio"
     [ "$(cat "$tilakansio/juuri" 2>/dev/null)" = "$juuri" ] || { printf '%s\n' "$juuri" > "$tilakansio/juuri"; } 2>/dev/null || true
   elif [ -s "$tilakansio/juuri" ]; then juuri="$(cat "$tilakansio/juuri")"
-  elif [ "$(paakopion_asetus core.bare)" != true ]; then virhe "pääkopiota ei tunneta, koska git-hakemisto on erillään. Aja tiimi ensin pääkopiossa"; fi
+  else virhe "pääkopiota ei tunneta, koska git-hakemisto on erillään. Aja tiimi ensin pääkopiossa"; fi
 fi
 [ -d "$juuri" ] || virhe "pääkopiota ei löytynyt"
-repo="$(basename "$juuri")"
+repo="$(basename "$juuri")"; runko="$juuri" # paljaalla repolla git-hakemisto, muuten pääkopio
 
 # tmux ei salli istunnon nimessä pisteitä eikä kaksoispisteitä, ja # aloittaa muotoilun. Toisessa kansiossa voi olla käynnissä
 # samannimisen repon tiimi: silloin nimen perään tulee polusta laskettu tunnus.
 istunnon_nimi() {
   local nimi="tiimi-${repo//[.:#]/-}" oma rivi rivit
-  oma="$nimi-$(printf '%s' "$juuri" | cksum | cut -d' ' -f1)"
+  oma="$nimi-$(printf '%s' "$runko" | cksum | cut -d' ' -f1)"
   rivit="$(tmux -u list-sessions -F '#{session_name}|#{session_path}' 2>/dev/null || true)"
   while IFS= read -r rivi; do
     case "$rivi" in
       "$oma|"*) nimi="$oma"; break ;;
       "$nimi|$juuri") ;;
-      "$nimi|"*) if [ -d "${rivi#"$nimi|"}" ]; then nimi="$oma"; break; fi ;; # siirretyn repon vanha polku ei haittaa
+      "$nimi|"*) if [ -n "$paljas" ] && grep -Fxq -- "worktree ${rivi#"$nimi|"}" <<<"$tyopuut"; then continue; fi # päähaaran työpuu on voinut vaihtua
+        if [ -d "${rivi#"$nimi|"}" ]; then nimi="$oma"; break; fi ;; # siirretyn repon vanha polku ei haittaa
     esac
   done <<<"$rivit"
   printf '%s' "$nimi"
@@ -243,6 +247,22 @@ paahaara() {
   done
   if h="$(git -C "$juuri" symbolic-ref -q --short HEAD)"; then printf '%s' "$h"; return; fi # pääkopiossa on auki päähaara
   virhe "päähaaraa ei löytynyt"
+}
+
+# Paljaalla repolla ei ole pääkopiota: sitä vastaa työpuu, jossa on päähaara. Nimet ja tunnukset tulevat silti git-hakemistosta, joten ne
+# eivät muutu, vaikka päähaara siirtyisi toiseen työpuuhun.
+tyopuut=""
+if [ -n "$paljas" ]; then
+  tyopuut="$(git worktree list --porcelain)"
+  tyokansio="$(PAA="branch refs/heads/$(h="$(paahaara 2>/dev/null)" && printf '%s' "${h#origin/}")" awk '/^$/ { n++ } /^worktree / { polku = substr($0, 10) } n && $0 == ENVIRON["PAA"] { print polku; exit }' <<<"$tyopuut")"
+  if [ -n "$tyokansio" ] && [ -d "$tyokansio" ]; then juuri="$tyokansio"; fi
+fi
+# Agentit eivät voi toimia git-hakemistossa: siellä ei ole tiedostoja eikä projektin ohjetta. Muut komennot toimivat ilman työpuutakin.
+vaadi_tyokansio() {
+  [ -n "$paljas" ] && [ "$juuri" = "$runko" ] || return 0
+  local h; h="$(paahaara)"; h="${h#origin/}"
+  [ -z "$tyokansio" ] || virhe "päähaaran $h työpuu on poistettu: $tyokansio. Agentit käynnistyvät siihen. Luo se uudestaan: git worktree prune && git worktree add <kansio> $h"
+  virhe "tämä on paljas repo ($runko), eikä missään työpuussa ole päähaaraa $h. Agentit käynnistyvät siihen työpuuhun. Luo se: git worktree add <kansio> $h"
 }
 
 maara() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $3"; fi; } # maara <luku> <yksikkö> <monikko>
@@ -1277,6 +1297,7 @@ kaynnista() {
   tarvitsee_tmuxin
   [ -n "$(git rev-list -n1 --all)" ] || virhe "repossa ei ole vielä yhtään committia, joten agentit eivät voi luoda työpuita: $juuri
 Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäin."
+  vaadi_tyokansio
   [ "$kuiva" = 1 ] || kaynnistysvuoro
 
   # Käynnissä olevan tiimin ohjelma ei vaihdu: samaan tiimiin ei sekoiteta kahta ohjelmaa.
@@ -1434,6 +1455,7 @@ jatka() {
     case "$1" in --ei-liity) liity=0 ;; --kuiva) kuiva=1 ;; *) virhe "tuntematon valinta: $1" ;; esac; shift
   done
   tarvitsee_tmuxin
+  vaadi_tyokansio
   [ "$kuiva" = 1 ] || kaynnistysvuoro
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
   local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit prosessi takaraja
