@@ -28,7 +28,7 @@ function ymparisto(t, ikkunat = ['a']) {
   return {
     juuri, env, aja, tiimi,
     loki: (sid, sisalto) => { const d = join(juuri, 'agy/brain', sid, '.system_generated/logs'); mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'transcript.jsonl'), sisalto) },
-    kirjaa: (nimi, o) => writeFileSync(join(juuri, 'tila/gemini', `${nimi}.json`), JSON.stringify({ kaynnistetty: Date.now(), sid: `sid-${nimi}`, pid: process.pid, tila: 'idle', lupa: false, vaihtui: 7, ...o })),
+    kirjaa: (nimi, o) => writeFileSync(join(juuri, 'tila/gemini', `${nimi}.json`), JSON.stringify({ kaynnistetty: Date.now() - 60e3, sid: `sid-${nimi}`, pid: process.pid, tila: 'idle', lupa: false, vaihtui: 7, ...o })),
     tila: () => JSON.parse(aja('agentit.mjs', ['tila', ...tiimi, '--json'])),
     lue: (...a) => JSON.parse(aja('agentit.mjs', ['lue', ...a])),
   }
@@ -158,6 +158,37 @@ test('epäonnistunut käynnistys ei siirrä aliagenttien nimiä', t => {
   y.loki('sid-a', 'null\n' + tilaa('Eka') + rivi({ type: 'GENERIC', content: 'Error: failed' }) + tilaa('Toka') + rivi({ type: 'GENERIC', content: 'Created the following subagent:\n{"conversationId": "ali-2"}' }))
   y.loki('ali-2', vastaus('', ['run_command', { CommandLine: 'x' }]))
   assert.deepEqual(y.tila().agentit[0].alit.map(x => x.kuvaus), ['Toka'])
+})
+
+test('samassa vastauksessa epäonnistunut tilaus ei siirrä aliagenttien nimiä', t => {
+  const y = ymparisto(t); y.kirjaa('a', {})
+  const tilaus = Role => ['invoke_subagent', { Role, Prompt: 'x' }], luotu = id => rivi({ type: 'GENERIC', content: `Created the following subagent:\n{"conversationId": "${id}"}` }), muu = content => rivi({ type: 'GENERIC', content })
+  y.loki('sid-a', vastaus('', ['list_dir', { Path: '/x' }], tilaus('Eka'), tilaus('Toka'), tilaus('Kolmas')) + muu('a.txt') + muu('failed') + luotu('ali-2') + luotu('ali-3'))
+  for (const id of ['ali-2', 'ali-3']) y.loki(id, vastaus('', ['run_command', { CommandLine: 'x' }]))
+  assert.deepEqual(y.tila().agentit[0].alit.map(x => x.kuvaus).sort(), ['Kolmas', 'Toka'])
+})
+
+test('jatketun istunnon vanha kesken jäänyt aliagentti ei näy töissä', t => {
+  const y = ymparisto(t)
+  y.loki('sid-a', vastaus('', ['invoke_subagent', { Role: 'Eka', Prompt: 'x' }]) + rivi({ type: 'GENERIC', content: 'Created the following subagent:\n{"conversationId": "ali-1"}' }) + vastaus('Odotan.'))
+  y.loki('ali-1', vastaus('', ['run_command', { CommandLine: 'x' }]))
+  const nyt = kaynnistetty => { y.kirjaa('a', { kaynnistetty }); const [a] = y.tila().agentit; return [a.tila, a.alit[0].tila] }
+  assert.deepEqual(nyt(Date.now() - 60e3), ['toissa', 'toissa']); assert.deepEqual(nyt(Date.now() + 1000), ['odottaa', 'keskeytynyt'])
+})
+
+test('saman tilan aikana toistuva kaatuminen erottuu edellisestä', t => {
+  const y = ymparisto(t), alkoi = kaynnistetty => { y.kirjaa('a', {}); y.tila(); y.kirjaa('a', { pid: 2 ** 22 + 1, kaynnistetty }); const [a] = y.tila().agentit; assert.equal(a.tila, 'kaatunut'); return a.alkoi }
+  assert.notEqual(alkoi(1000), alkoi(2000))
+})
+
+test('vajaa syöte ei hävitä istunnon tunnistetta eikä käyttäjän omaa tilariviä', t => {
+  const y = ymparisto(t), polku = join(y.juuri, 'tila/gemini/a.json')
+  y.kirjaa('a', { tila: 'working' })
+  writeFileSync(join(y.juuri, 'agy/settings.json'), JSON.stringify({ statusLine: { type: 'command', command: 'echo oma' } }))
+  for (const syote of ['', '{"conversation_id":"sid-a","agent_st', 'null', '{"agent_state":"initializing"}', '{"conversation_id":"","agent_state":"idle"}']) {
+    assert.equal(y.aja('tilarivi.mjs', [], { syote, env: { TIIMI_NIMI: 'a', TIIMI_TILAKANSIO: join(y.juuri, 'tila') } }), 'oma', syote)
+    assert.equal(JSON.parse(readFileSync(polku, 'utf8')).sid, 'sid-a', syote)
+  }
 })
 
 test('tilarivi toimittaa odottavan viestin git-hakemistosta, josta myös alimoduulin repo löytyy', async t => {

@@ -8,7 +8,7 @@ import { MERKKI, NIMI, VARI, ika, jarjesta, kello, listassa, lyhenna, sarakkeet,
 
 const PANEELI = 'tiimi-agentti'
 const VALI_MS = 5000
-const TYHJA: Nakyma = { valinta: null, valilehti: 'raportit', raportti: null, loki: null }
+const TYHJA: Nakyma = { valinta: null, valilehti: 'raportit', raportti: null, loki: null, virhe: null }
 
 const tiimi = atom({ plugin: 'tiimi-agentit', key: 'tiimi' } as const, null)
 const auki = atom({ plugin: 'tiimi-agentit', key: 'auki' } as const, false)
@@ -29,6 +29,7 @@ let ajastin: { cancel: () => void } | null = null
 let kesken = false
 let kierros = 0
 let virheita = 0 // peräkkäisiä epäonnistuneita hakuja
+let viimeisinVirhe = ''
 let edellinen: Tiimi | null = null
 let ilmoitetut: Set<string> | null = null // null = ensimmäinen haku: vanhoista tapahtumista ei ilmoiteta
 
@@ -39,10 +40,19 @@ const tiimiKomento = async ($: EngineInterface, arvot: string[]) => {
 }
 
 const haeLoki = async ($: EngineInterface) => {
-  const { valinta } = await read($, nakyma)
+  let { valinta } = await read($, nakyma)
   if (!valinta) return
-  const loki = JSON.parse(await tiimiKomento($, ['lue', valinta.sid, ...(valinta.ali ? [valinta.ali] : [])])) as Loki
-  await update($, nakyma, n => (n.valinta && avainOf(n.valinta) === avainOf(valinta) ? { ...n, loki } : n))
+  const vanha = avainOf(valinta), nyt = (await read($, tiimi))?.agentit.find(a => a.nimi === valinta?.nimi)
+  if (!valinta.ali && nyt?.sid) valinta = { ...valinta, sid: nyt.sid } // /clear vaihtaa istunnon tunnisteen
+  const avoin = valinta
+  const paivitaNakyma = (muutos: Partial<Nakyma>) => update($, nakyma, n => (n.valinta && avainOf(n.valinta) === vanha ? { ...n, valinta: avoin, ...muutos } : n))
+  try {
+    const loki = JSON.parse(await tiimiKomento($, ['lue', avoin.sid, ...(avoin.ali ? [avoin.ali] : [])])) as Loki
+    await paivitaNakyma({ loki, virhe: null })
+  } catch (v) { // edellinen sisältö jää näkyviin
+    $.ui.log(`tiimi-agentit: ${virheteksti(v)}`)
+    await paivitaNakyma({ virhe: virheteksti(v) })
+  }
 }
 
 const ilmoita = async ($: EngineInterface, nyt: Tiimi) => {
@@ -68,7 +78,8 @@ const ilmoita = async ($: EngineInterface, nyt: Tiimi) => {
 
 // Yksittäinen virhe menee ohi seuraavalla haulla. Kolmannesta alkaen lista kertoo, ettei se ole ajan tasalla.
 const paivitaTaiKerro = ($: EngineInterface) => paivita($).catch(async v => {
-  $.ui.log(`tiimi-agentit: ${virheteksti(v)}`)
+  viimeisinVirhe = virheteksti(v)
+  $.ui.log(`tiimi-agentit: ${viimeisinVirhe}`)
   if (++virheita === 3) await update($, vanhentunut, () => true)
 })
 
@@ -114,7 +125,7 @@ const avaaNakyma = async ($: EngineInterface, valinta: Valinta) => {
   } finally {
     await update($, vaihtuu, () => false)
   }
-  await haeLoki($).catch(v => $.ui.toast(`Lokia ei voitu lukea: ${virheteksti(v)}`))
+  await haeLoki($)
 }
 
 const avaaIstunto = async ($: EngineInterface, nimi: string) => {
@@ -157,7 +168,8 @@ export const register: Register = on => {
       await update($, auki, () => true)
     } else await update($, auki, a => !a)
     const t = await read($, tiimi)
-    const text = !t?.agentit.length ? 'Tiimiä ei ole käynnistetty tässä projektissa. Käynnistä se komennolla /tiimi.'
+    const text = !t ? `Tiimin tilaa ei voitu lukea: ${viimeisinVirhe || 'haku on kesken'}. Kokeile: tiimi agentit`
+      : !t.agentit.length ? 'Tiimiä ei ole käynnistetty tässä projektissa. Käynnistä se komennolla /tiimi.'
       : (await read($, auki)) ? 'Agenttilista on auki syöttörivin yläpuolella. Siirry siihen: ctrl+x tab. Tab valitsee agentin ja Enter avaa sen.' : 'Agenttilista on tiiviinä.'
     return { text, isTextDisplayOnly: true }
   })
@@ -242,7 +254,8 @@ export const register: Register = on => {
           <Button key="sulje" hotkey="q" role="dismiss" label="q Sulje" onPress={() => $.ui.close({ id: PANEELI })} />
         </Box>
         <Text dimColor>{e.props.isFocused ? 'nuolet vierittävät · Esc sulkee' : 'ctrl+x tab: siirry tähän näkymään'}</Text>
-        {!n.loki && <Text dimColor>Luetaan lokia…</Text>}
+        {n.virhe && <Text color="warning">{lyhenna(`Lokia ei voitu lukea: ${n.virhe}`, Math.max(30, e.props.bodyColumns) - 1)}</Text>}
+        {!n.loki && !n.virhe && <Text dimColor>Luetaan lokia…</Text>}
         {n.loki && n.valilehti === 'raportit' && !r && <Text dimColor>Ei vielä raportteja. Työvaiheet näkyvät painikkeesta t.</Text>}
         {n.loki && n.valilehti === 'raportit' && r && (
           <Box flexDirection="column">

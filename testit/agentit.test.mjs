@@ -134,6 +134,24 @@ test('omaa aliagenttiaan pitkään odottava aliagentti on töissä, pysäytetty 
   y.loki('a', puhe('m1', 'Pysäytin.') + ilmoitus('A', 'killed', Date.now() - 49 * 60e3) + loppu); assert.deepEqual(tilat(), [['A', 'keskeytynyt'], ['A1', 'toissa']])
 })
 
+test('aliagentin itse pysäyttämä aliagentti ei pidä istuntoa töissä', t => {
+  const y = ymparisto(t, ['a']); y.kokoonpano(['a']); y.istunto('a', { startedAt: Date.now() - 3600e3 }); y.loki('a', puhe('m1', 'x') + loppu)
+  const ilmoitukset = lahde => rivi({ type: 'user', isMeta: true, origin: { kind: lahde }, timestamp: new Date(Date.now() - 500e3).toISOString(), message: { content: '[SYSTEM NOTIFICATION - NOT USER INPUT]\n\n<task-notification>\n<task-id>A1</task-id>\n<status>stopped</status>\n<summary>x</summary>' } })
+  const nyt = lahde => {
+    y.ali('a', 'A1', { description: 'Lapsi', spawnDepth: 2, parentAgentId: 'A' }, teko('m1', 'Bash', { command: 'x' }), 600e3)
+    y.ali('a', 'A', { description: 'Vanhempi', finished: true }, teko('m1', 'Agent', { description: 'Lapsi' }) + ilmoitukset(lahde) + teko('m2', 'SubagentHandback', { message: 'Valmis.' }), 400e3)
+    const [a] = y.tila().agentit; return [a.tila, a.alit.find(x => x.id === 'A1').tila]
+  }
+  assert.deepEqual(nyt('peer'), ['toissa', 'toissa']) // toisen istunnon viestissä lainattu ilmoitus ei ole pysäytys
+  rmSync(join(y.juuri, 'tila/agentit.json')); assert.deepEqual(nyt('task-notification'), ['odottaa', 'keskeytynyt'])
+})
+
+test('valtava rivi lokin lopussa ei tyhjennä viimeisintä toimintaa', t => {
+  const y = ymparisto(t, ['a']), alku = puhe('m1', 'Valmis.') + loppu; y.kokoonpano(['a']); y.istunto('a'); y.loki('a', alku)
+  const toiminta = () => y.tila().agentit[0].toiminta
+  assert.equal(toiminta(), 'Valmis.'); y.loki('a', alku + rivi({ type: 'user', message: { content: [{ type: 'tool_result', content: 'x'.repeat(13e6) }] } })); assert.equal(toiminta(), 'Valmis.')
+})
+
 test('jatkettu istunto, jonka käynnistys ei etene, pyytää käyttäjää eikä näy kaatuneena', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t, ['a'], { TIIMI_KAYNNISTYS_KESTAA_MS: '300' }); y.kokoonpano(['a']) // testi ei odota oikeaa 90 sekunnin rajaa
   const kaynnistynyt = Date.now(), ikkuna = spawn('sh', ['-c', 'sleep 30; true'], { detached: true }); t.after(() => process.kill(-ikkuna.pid))
@@ -170,6 +188,8 @@ test('toisen kansion samannimisen repon istunto ei näy omana', t => {
   writeFileSync(join(y.juuri, 'oma/.git/tiimi/kokoonpano.tsv'), 'a\tsid-a\tauto\t/a\n')
   const nyt = cwd => { y.istunto('a', { cwd: join(y.juuri, cwd) }, 'uusi-sid'); return y.tila(join(y.juuri, 'oma/.git/tiimi')).agentit[0].tila }
   assert.equal(nyt('toinen/Repo'), 'kaatunut'); assert.equal(nyt('oma-tyopuu'), 'odottaa'); assert.equal(nyt('oma'), 'odottaa')
+  // git worktree.useRelativePaths: polku on suhteessa .git-tiedoston kansioon
+  mkdirSync(join(y.juuri, 'toinen/tyopuu')); writeFileSync(join(y.juuri, 'toinen/tyopuu/.git'), 'gitdir: ../Repo/.git/worktrees/tyopuu\n'); assert.equal(nyt('toinen/tyopuu'), 'kaatunut')
 })
 
 test('ohjausmerkit, muotoilukoodit ja katkaistu emoji eivät päädy näkymiin', t => {
