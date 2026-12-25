@@ -22,9 +22,9 @@ test('lopeta pysäyttää myös taustalle siirtyneen agentin, ja jatka avaa sen 
   const elossa = sid => { try { process.kill(Number(readFileSync(join(y.koti, `tausta-ty-${sid}`), 'utf8')), 0); return true } catch { return false } }
   await taustalle('katselmus', 'uusi-k'); await taustalle('lisays-1', 'uusi-1'); await taustalle('lisays-2', 'uusi-2')
   assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä[^]*lisays-1 on käynnissä[^]*lisays-2 on käynnissä/)
-  y.ok('lopeta', 'lisays-2', '--kylla'); assert.deepEqual([elossa('uusi-2'), elossa('uusi-1'), elossa('uusi-k')], [false, true, true])
+  assert.doesNotMatch(y.ok('lopeta', 'lisays-2', '--kylla'), /Huom/); await odota(() => !elossa('uusi-2'), 'lisays-2 pysähtyy'); assert.deepEqual([elossa('uusi-1'), elossa('uusi-k')], [true, true])
   y.tmux('kill-pane', '-t', `=${y.istunto}:=katselmus`); assert.equal(y.agentit().katselmus, 'toissa', 'agentti työskentelee ilman ruutua')
-  assert.match(y.ok('lopeta', '--kylla'), /lisays-1 \(taustalla\)/); assert.deepEqual([elossa('uusi-1'), elossa('uusi-k')], [false, false])
+  const ulos = y.ok('lopeta', '--kylla'); assert.match(ulos, /lisays-1 \(taustalla\)/); assert.doesNotMatch(ulos, /Huom/); await odota(() => !elossa('uusi-1') && !elossa('uusi-k'), 'muut pysähtyvät')
   const ennen = y.kutsut().length; y.ok('jatka', '--ei-liity'); await odota(() => y.kutsut().length === ennen + 2, 'palautus')
   assert.deepEqual(y.kutsut().slice(ennen).map(k => k.slice(0, 2)).sort(), [['--resume', 'uusi-1'], ['--resume', 'uusi-k']])
 })
@@ -34,7 +34,8 @@ test('lopeta sulkee taustaistunnot, vaikka agenttien ruudut on jo suljettu, ja k
   y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto')
   y.tmux('kill-session', '-t', `=${y.istunto}`); const pid = Number(readFileSync(join(y.koti, 'tausta-ty-uusi'), 'utf8'))
   writeFileSync(join(y.koti, 'pysaytys-ei-onnistu'), ''); assert.match(y.ok('lopeta', '--kylla'), /lisays-1 jatkaa taustalla[^]*claude stop ty-uusi/); process.kill(pid, 0)
-  rmSync(join(y.koti, 'pysaytys-ei-onnistu')); y.ok('jatka', '--ei-liity'); y.ok('lopeta', '--kylla'); assert.throws(() => process.kill(pid, 0))
+  rmSync(join(y.koti, 'pysaytys-ei-onnistu')); y.ok('jatka', '--ei-liity'); assert.doesNotMatch(y.ok('lopeta', '--kylla'), /Huom/)
+  await odota(() => { try { process.kill(pid, 0); return false } catch { return true } }, 'taustaistunto pysähtyy')
 })
 
 test('viesti sulkeutuneelle agentille jää jonoon eikä mene komentotulkille', async t => {
