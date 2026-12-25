@@ -2,12 +2,10 @@
 // Istunnon tilan kirjaa sen oma tilarivi (tilarivi.mjs) tiedostoon <tilakansio>/gemini/<ikkuna>.json.
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { elossa, loppurivit, lueJson, rivina, tiedot } from './perus.mjs'
+import { elossa, loppurivit, lueJson, rajaaAliagentit, rivina, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
 
 const KOTI = process.env.TIIMI_GEMINI_KOTI || join(homedir(), '.gemini', 'antigravity-cli')
 const KAYNNISTYS_KESTAA_MS = 90e3
-const VALMIS_NAKYY_MS = 2 * 3600e3
-const VALMIITA_ENINTAAN = 4
 const HILJAA_ENINTAAN_MS = 45 * 60e3 // aliagentti, jonka loki ei ole kasvanut tässä ajassa, on pysähtynyt
 
 export const loki = sid => join(KOTI, 'brain', sid, '.system_generated', 'logs', 'transcript.jsonl')
@@ -101,9 +99,7 @@ function aliagentit(sid, vanhempiElossa, muisti, nyt, syvyys = 1) {
     const omat = syvyys < 3 ? aliagentit(a.id, vanhempiElossa, muisti, nyt, syvyys + 1) : []
     if (tila === 'toissa' || hiljaa < VALMIS_NAKYY_MS) kaikki.push([{ id: a.id, kuvaus: a.kuvaus, tyyppi: '', syvyys, tila, aika: Math.round(ast.mtimeMs), ...muisti(polku, ast, valmis) }, ...omat])
   }
-  kaikki.sort(([a], [b]) => (a.tila === 'toissa' ? 0 : 1) - (b.tila === 'toissa' ? 0 : 1) || b.aika - a.aika)
-  let valmiita = 0
-  return kaikki.filter(([a]) => a.tila === 'toissa' || ++valmiita <= VALMIITA_ENINTAAN).flat()
+  return rajaaAliagentit(kaikki)
 }
 
 export function lahde(tilakansio, muisti, nyt) {
