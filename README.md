@@ -43,7 +43,7 @@ bash installer.sh
 ## Käyttö
 
 Avaa projektisi kansio, käynnistä `claude` tai `agy` ja kirjoita alla oleva komento. Kansion pitää olla git-repo: jos se ei ole,
-`/tiimi` ja `/tiimi-alusta` kertovat, mitä voit tehdä. Mitään ei luoda kysymättä.
+`/tiimi` ja `/tiimi-alusta` kertovat, mitä voit tehdä. Mitään ei luoda kysymättä. GitHubia tai muuta etärepoa ei tarvita.
 
 | Komento | Mitä se tekee |
 | --- | --- |
@@ -126,6 +126,8 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
 - Claude-istunnot käynnistyvät `auto`-lupatilassa, eli ne ajavat komentoja kysymättä joka kerta. Käytä tiimiä
   projekteissa, joissa se sopii sinulle.
 - Agentit pushaavat vain projektin ohjetiedostoon kirjatun pushsäännön mukaan.
+- Jos projektilla ei ole etärepoa, mitään ei lähetetä verkkoon. Valmis työ siirtyy omaan kansioosi, kun testit ovat vihreät. Jos
+  testejä ei ole, hyväksyt jokaisen erän itse. Tallentamattomia muutoksiasi ei korvata: agentti kysyy ensin, mitä niille tehdään.
 
 ### Tiimi ja oma tmuxisi
 

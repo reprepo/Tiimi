@@ -95,6 +95,41 @@ ohjeessa lukee "vie päähaaraan merge-vuorolla" tai "ota merge-vuoro ja mergeä
 
 Projektin pushsääntö sitoo myös johtajaa.
 
+### Kun projektilla ei ole etärepoa
+
+Tämä kohta koskee vain projektia, jossa `git remote` ei tulosta mitään. Repo on silloin vain tällä koneella, ja käyttäjän
+kansio on pääkopio: valmis työ on perillä vasta, kun se on siellä. Säännöt ja roolien ohjeet pätevät näin muutettuina:
+
+- `origin/<päähaara>` on `<päähaara>`, ja `git fetch origin` jää pois. "Uusi push" on uusi merge-commit päähaarassa.
+- Mitään ei pushata, eikä etärepoa lisätä tai ehdoteta. Pushista ei kysytä.
+- Pushin tilalla on siirto pääkopion päähaaraan. Sen tekee johtaja, tai jos johtajaa ei ole, istunto, jolla on merge-vuoro.
+
+Erä kootaan ja testataan omassa työpuussaan ja siirretään vasta sitten:
+
+```bash
+git worktree add ../<repo>-julkaisu -b julkaisu <päähaara>
+git -C <pääkopio> branch --show-current
+git -C <pääkopio> merge --ff-only --no-overwrite-ignore julkaisu
+```
+
+1. Yhdistä haarat ja aja koko testisarja työpuussa `../<repo>-julkaisu`. Punaista erää ei siirretä.
+2. Jos projektissa ei ole testejä, näytä käyttäjälle, mitä erä muuttaa, ja siirrä se vasta, kun hän hyväksyy juuri sen erän.
+   Jos hän ei ole paikalla, vie kysymys päätösjonoon ja pidä erä haarassa `julkaisu`. Testien kanssa lupaa ei kysytä.
+3. Tarkista toisella komennolla, että pääkopiossa on auki päähaara. Jos siinä on muu haara, älä vaihda sitä, vaan kysy käyttäjältä.
+4. Siirrä erä kolmannella komennolla. Älä jätä valintoja pois: ilman niitä git voi korvata käyttäjän tiedoston, joka on
+   `.gitignore`ssa. Kun siirto on valmis, poista työpuu ja haara `julkaisu` ja kerro käyttäjälle, mitkä tiedostot muuttuivat.
+5. Jos siirto ei onnistu, mikään ei ole muuttunut. Jos päähaara on liikkunut, yhdistä se haaraan `julkaisu`, aja testit uudestaan
+   ja yritä uudelleen. Jos git luettelee tiedostoja, käyttäjällä on niissä omia muutoksia: toimi alla olevan kohdan mukaan.
+
+**Käyttäjän omat muutokset.** Käyttäjä saa muokata kansiotaan milloin vain, mutta agentit näkevät vain tallennetut versiot.
+Katso `git -C <pääkopio> status --short` ennen tiimin käynnistystä ja ennen jokaista siirtoa. Jos muutoksia on, luettele tiedostot
+ja kysy, tallennetaanko ne versioksi. Luvan saatuasi committaa pääkopiossa vain ne tiedostot, jotka hän hyväksyi. Tallennus ja
+siirto ovat ainoat poikkeukset kohtaan 2. Älä koskaan aja pääkopiossa komentoja `git stash`, `git reset`, `git checkout`, `git restore` tai `git clean`,
+äläkä siirrä, poista tai korvaa käyttäjän tiedostoa, jotta siirto onnistuisi.
+
+**Peruminen.** Kun käyttäjä haluaa perua erän muutoksen, tee kumoava commit (`git revert -m 1 <merge-commit>`) samanlaisessa
+työpuussa, aja testit ja siirrä se samalla tavalla. Historiaa ei poisteta.
+
 ### Kun johtajaa ei ole
 
 Vain yksi istunto kerrallaan ajaa koko testisarjan ja mergeää. Vuoro estää koneen kaatumisen kahteen

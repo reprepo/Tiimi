@@ -13,7 +13,7 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 ### Testit
 
 - Yksi tiedosto: `<komento>`
-- Koko sarja: `<komento>` (vain merge-vuorolla: `tiimi vuoro ota "<istunnon nimi>" --odota 9`)
+- Koko sarja: `<komento tai "ei testejä">` (vain merge-vuorolla: `tiimi vuoro ota "<istunnon nimi>" --odota 9`)
 - Tyyppitarkistus: `<komento>`
 - Suorituskyvyn mittaus: `<komento tai "ei mittaria">`
 
