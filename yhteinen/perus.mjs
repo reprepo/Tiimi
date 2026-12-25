@@ -60,7 +60,7 @@ export function rajaaAliagentit(ryhmat) {
 
 // --- Prosessit ----------------------------------------------------------------------------------
 
-export const KAYNNISTYS_KESTAA_MS = 90e3
+export const KAYNNISTYS_KESTAA_MS = Number(process.env.TIIMI_KAYNNISTYS_KESTAA_MS) || 90e3
 
 /** tmux-ikkunan prosessi: sen ikä ja onko agentti jo sulkeutunut, jolloin jäljellä on pelkkä komentorivi. */
 export function ikkunanProsessi(pid) {
