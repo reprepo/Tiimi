@@ -1,0 +1,92 @@
+// tiimi lopeta, lisäys käynnissä olevaan tiimiin ja viestit. Aja: node --test testit/lopeta.test.mjs
+import assert from 'node:assert/strict'
+import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { KOMENTO, SLEEP, nuku, rivit, odota, ymparisto } from './ymparisto.mjs'
+
+test('lopeta sulkee agentin, jonka ikkunan käyttäjä on liittänyt omaan tmux-istuntoonsa', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-session', '-d', '-s', 'oma', `'${SLEEP}' 60`); y.tmux('link-window', '-d', '-s', `=${y.istunto}:=lisays-1`, '-t', '=oma:')
+  y.ok('lopeta', '--kylla'); assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}')), ['oma|'])
+})
+
+test('lopeta sulkee siirretynkin agentin, kun se ajetaan tiimin omasta tmux-ikkunasta', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-session', '-d', '-s', 'muu', `'${SLEEP}' 60`); y.tmux('join-pane', '-d', '-s', `=${y.istunto}:=lisays-1`, '-t', '=muu:')
+  y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', '-c', y.repo, `'${KOMENTO}' lopeta --kylla`)
+  await odota(() => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}')).join() === 'muu|', 'siirretty agentti sulkeutuu')
+})
+
+test('viesti sulkeutuneelle agentille jää jonoon eikä mene komentotulkille', async t => {
+  const y = ymparisto(t); writeFileSync(join(y.koti, '.bashrc'), "PS1='> '\n"); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); await y.sulje('lisays-1')
+  writeFileSync(join(y.tila, 'ohjelma'), 'gemini\n') // viestit ovat Gemini-tiimissä
+  await odota(() => /^> *$/m.test(y.tmux('capture-pane', '-p', '-t', `=${y.istunto}:=lisays-1`)), 'komentorivi')
+  assert.match(y.ok('viesti', 'lisays-1', 'rivi\ntouch ajettu\n'), /Viesti jonossa: istunto lisays-1 ei ole käynnissä/)
+  await nuku(300); assert.equal(existsSync(join(y.repo, 'ajettu')), false)
+})
+
+test('lopeta <ikkuna> sulkee yhden agentin, eikä jatka palauta sitä', async t => {
+  const y = ymparisto(t); await y.kaynnista('2')
+  y.tmux('new-session', '-d', '-s', `${y.istunto}-katselu-1`, '-t', `=${y.istunto}`) // katselu ei saa pitää ikkunaa hengissä
+  const ennen = y.kokoonpano()
+  assert.match(y.ok('lopeta', 'lisays-1', { syote: 'e\n' }), /Ei suljettu/); assert.match(y.ok('lopeta', 'lisays-1'), /Ei suljettu/) // ei vastausta
+  for (const vika of [['lisays'], ['lisays-.'], ['--outo'], ['bugijahti', 'katselmus']]) assert.equal(y.aja('lopeta', ...vika, '--kylla').koodi, 1, vika.join(' '))
+  assert.match(y.aja('lopeta', 'lisays', '--kylla').virhe, /istuntoa ei ole: lisays\. Istunnot: katselmus bugijahti lisays-1 lisays-2/)
+  assert.equal(y.ikkunat().length, 4); assert.deepEqual(y.kokoonpano(), ennen)
+
+  assert.match(y.ok('lopeta', 'lisays-1', { syote: 'k\n' }), /Suljettu ja poistettu kokoonpanosta: lisays-1/)
+  assert.match(y.ok('lopeta', '--kylla', 'Koe repo.v1: bugijahti'), /kokoonpanosta: bugijahti/) // myös istunnon koko nimi kelpaa
+  assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-2']); assert.deepEqual(y.kokoonpano(), [ennen[0], ennen[3]])
+  assert.deepEqual(y.agentit(), { katselmus: 'odottaa', 'lisays-2': 'odottaa' })
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 0 istuntoa/); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-2'])
+
+  await y.kaynnista('--jahti', 'Uusi') // saman roolin saa takaisin uutena istuntona
+  assert.deepEqual(y.ikkunat().sort(), ['bugijahti', 'katselmus', 'lisays-2']); assert.notEqual(y.kokoonpano()[2][1], ennen[1][1])
+})
+
+test('lopeta <ikkuna>: kaatunut agentti, suljettu tiimi ja viimeinen ikkuna', async t => {
+  const y = ymparisto(t); assert.match(y.aja('lopeta', 'katselmus', '--kylla').virhe, /istuntoa ei ole: katselmus/) // tiimiä ei ole ollut
+  await y.kaynnista('1')
+  await y.sulje('bugijahti'); y.ok('lopeta', 'bugijahti', '--kylla'); assert.deepEqual(y.agentit(), { katselmus: 'odottaa', 'lisays-1': 'odottaa' })
+  y.ok('lopeta', '--kylla'); y.ok('lopeta', 'lisays-1', '--kylla') // suljetusta tiimistä poistuu vain kokoonpanon rivi
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 1 istunto /); await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus'])
+  y.ok('lopeta', 'katselmus', '--kylla'); assert.equal(y.tmux('list-sessions'), ''); assert.deepEqual(y.agentit(), {})
+  assert.equal(y.aja('jatka', '--ei-liity').koodi, 1); assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/)
+})
+
+test('yhtaikaiset lisäykset saavat kukin oman nimen, ja yhtaikaiset samat roolit vain yhden istunnon', async t => {
+  const y = ymparisto(t); await y.kaynnista('0', '--ei-jahtia')
+  const ajot = [...['A', 'B', 'C', 'D'].map(x => ['--lisays', x]), ['--jahti', 'X'], ['--jahti', 'Y']].map(a => y.taustalle('--ei-liity', ...a))
+  for (const r of await Promise.all(ajot.map(l => l.loppu))) assert.equal(r.koodi, 0, r.ulos)
+  const nimet = ['bugijahti', 'katselmus', 'lisays-1', 'lisays-2', 'lisays-3', 'lisays-4']
+  assert.deepEqual(y.ikkunat().sort(), nimet); assert.deepEqual(y.kokoonpano().map(r => r[0]).sort(), nimet)
+  assert.deepEqual(y.kokoonpano().map(r => r[3]).filter(k => k.startsWith('/lisays')).sort(), ['/lisays A', '/lisays B', '/lisays C', '/lisays D'])
+})
+
+test('lopeta <ikkuna> odottaa kesken olevaa jatkamista, eikä istunto jää auki', async t => {
+  const y = ymparisto(t); await y.kaynnista('6'); y.ok('lopeta', '--kylla')
+  const jatko = y.taustalle('jatka', '--ei-liity'); await odota(() => y.ikkunat().length >= 2, 'jatkaminen alkaa')
+  y.ok('lopeta', 'lisays-6', '--kylla'); assert.equal((await jatko.loppu).koodi, 0)
+  assert.ok(!y.ikkunat().includes('lisays-6')); assert.deepEqual(y.ikkunat(), y.kokoonpano().map(r => r[0]))
+  for (const r of await Promise.all([1, 2, 3].map(() => y.taustalle('lopeta', '--kylla').loppu))) assert.equal(r.koodi, 0, r.ulos)
+})
+
+test('lopeta <ikkuna> kertoo istunnolle jääneistä lukoista mutta ei vapauta niitä', async t => {
+  const y = ymparisto(t), nimi = 'Koe repo.v1: lisays-1'; await y.kaynnista('1')
+  y.ok('vuoro', 'ota', nimi); y.ok('selain', 'ota', nimi)
+  assert.doesNotMatch(y.ok('lopeta', 'bugijahti', '--kylla'), /Huom/)
+  assert.match(y.ok('lopeta', 'lisays-1', '--kylla'), /merge-vuoro jäi[^\n]*tiimi vuoro vapauta "Koe repo\.v1: lisays-1"\nHuom: selaimen lukko jäi/)
+  assert.match(y.ok('vuoro', 'tila'), /lisays-1/); y.ok('vuoro', 'vapauta', nimi); y.ok('selain', 'vapauta', nimi)
+})
+
+test('uusi samanniminen istunto ei peri edellisen lukkoja, mutta jatkettu pitää omansa', async t => {
+  const y = ymparisto(t), nimi = 'Koe repo.v1: lisays-1'; await y.kaynnista('1')
+  y.ok('vuoro', 'ota', nimi); y.ok('selain', 'ota', nimi)
+  await y.sulje('lisays-1'); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); y.ok('vuoro', 'ota', nimi) // sama istunto jatkuu
+  y.ok('lopeta', 'lisays-1', '--kylla')
+  const ulos = await y.kaynnista('--lisays', 'Uusi'); assert.deepEqual(y.kokoonpano().map(k => k[0]), ['katselmus', 'bugijahti', 'lisays-1'])
+  for (const lukko of ['vuoro', 'selain']) {
+    assert.match(ulos, new RegExp(`Huom: ${lukko}-lukko jäi aiemmalle istunnolle`))
+    for (const teko of ['ota', 'vapauta']) assert.equal(y.aja(lukko, teko, nimi).koodi, 1, `${lukko} ${teko}`)
+    y.ok(lukko, 'vapauta', `${nimi} (aiempi istunto)`); y.ok(lukko, 'ota', nimi)
+  }
+})
