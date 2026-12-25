@@ -129,6 +129,8 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
 - Istunto, johon kirjoitit `/tiimi`, kokoaa muiden agenttien valmiit työt ja pushaa ne kerralla, kun koko testisarja on vihreä. Muut
   agentit eivät pushaa. Jos projektissa ei ole testejä, hyväksyt jokaisen erän itse. Projektin ohjetiedostoon kirjattu tiukempi
   sääntö, esimerkiksi "aina kysytään", voittaa tämän oletuksen.
+- Raskaita ajoja (`tiimi ajo`) on käynnissä enintään kaksi kerrallaan. Jos muutat rajaksi 1 (`tiimi ajo raja 1`), saman ajon sisällä
+  rinnakkain käynnistetyt pitkät ajot voivat silti mennä päällekkäin, jotta ne eivät jää odottamaan toisiaan loputtomiin.
 - Jos projektilla ei ole etärepoa, mitään ei lähetetä verkkoon. Valmis työ siirtyy omaan kansioosi, kun testit ovat vihreät. Jos
   testejä ei ole tai niitä ei saa ajettua, hyväksyt jokaisen erän itse. Tallentamattomia muutoksiasi ei korvata: agentti kysyy
   ensin, mitä niille tehdään.

@@ -38,6 +38,15 @@ test('uusi tiimi ei käynnisty, kun edellisen agentti työskentelee taustalla: s
   assert.match(y.ok('lopeta', '--kylla'), /lisays-1 \(taustalla\)/); assert.equal(uusi().koodi, 0)
 })
 
+test('lopeta ilman vahvistusta kertoo, ettei mitään suljettu', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1')
+  for (const a of [[], ['lisays-1']]) {
+    const r = y.aja('lopeta', ...a); assert.equal(r.koodi, 1); assert.match(r.virhe, /ei suljettu, koska vahvistusta ei saatu/)
+    assert.match(y.ok('lopeta', ...a, { syote: 'e\n' }), /Ei suljettu\./) // käyttäjä vastasi itse
+  }
+  assert.deepEqual(y.agentit(), { 'lisays-1': 'odottaa' })
+})
+
 test('käyttäjän itse jatkama ja taustalle siirtämä keskustelu ei ole agentti', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const sid = y.kokoonpano()[0][1]; assert.equal(y.kokoonpano()[0][0], 'katselmus')
   y.tmux('kill-pane', '-t', `=${y.istunto}:=katselmus`); await odota(() => y.agentit().katselmus === 'kaatunut', 'ruutu sulkeutuu')
@@ -68,7 +77,7 @@ test('lopeta <ikkuna> sulkee yhden agentin, eikä jatka palauta sitä', async t 
   const y = ymparisto(t); await y.kaynnista('2')
   y.tmux('new-session', '-d', '-s', `${y.istunto}-katselu-1`, '-t', `=${y.istunto}`) // katselu ei saa pitää ikkunaa hengissä
   const ennen = y.kokoonpano()
-  assert.match(y.ok('lopeta', 'lisays-1', { syote: 'e\n' }), /Ei suljettu/); assert.match(y.ok('lopeta', 'lisays-1'), /Ei suljettu/) // ei vastausta
+  assert.match(y.ok('lopeta', 'lisays-1', { syote: 'e\n' }), /Ei suljettu/); assert.equal(y.aja('lopeta', 'lisays-1').koodi, 1) // ei vastausta
   for (const vika of [['lisays'], ['lisays-.'], ['--outo'], ['bugijahti', 'katselmus']]) assert.equal(y.aja('lopeta', ...vika, '--kylla').koodi, 1, vika.join(' '))
   assert.match(y.aja('lopeta', 'lisays', '--kylla').virhe, /istuntoa ei ole: lisays\. Istunnot: katselmus bugijahti lisays-1 lisays-2/)
   assert.equal(y.ikkunat().length, 4); assert.deepEqual(y.kokoonpano(), ennen)
