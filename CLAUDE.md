@@ -26,13 +26,16 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 ### Testit
 
 - Yksi tiedosto: `node --test testit/agentit.test.mjs`
-- Komento `bin/tiimi`: `node --test testit/komento.test.mjs` (vuoro, päätösjono, ajojono, selain, siivoa, käynnistys, jatka, lopeta)
-  ja `node --test testit/lukot.test.mjs` (yhtaikaiset lukon pyytäjät). Komentotestit käyttävät väliaikaista kotihakemistoa, omaa
-  tmux-palvelinta ja claude-jäljitelmää, joten ne voi ajaa tiimin ollessa käynnissä.
-- Koko sarja (muutama sekunti): `node --test testit/ && bash testit/installer.test.sh && claude plugin test claude/tiimi/lisaosat/tiimi-agentit`
+- Komento `bin/tiimi`: aiheittain omissa tiedostoissaan (`komento`, `ajojono`, `sisakkaiset-ajot`, `kaynnistys`, `jatka`, `ruudut`,
+  `lopeta`, `katso`, `lukot`), esimerkiksi `node --test testit/jatka.test.mjs`. `komento` sisältää vuoron, päätösjonon, selaimen ja
+  siivouksen. Testit käyttävät väliaikaista kotihakemistoa, omaa tmux-palvelinta ja claude-jäljitelmää, joten ne voi ajaa tiimin
+  ollessa käynnissä. Yhteiset apurit: `testit/ymparisto.mjs`.
+- Koko sarja (noin puoli minuuttia): `node --test testit/ && bash testit/installer.test.sh && claude plugin test claude/tiimi/lisaosat/tiimi-agentit`
 - Tyyppitarkistusta ei ole. Bash-tiedostoille `bash -n <tiedosto>`.
 - Kansion `claude/` muutoksen jälkeen aina `node tyokalut/gemini-roolit.mjs`, ja molemmat kansiot samaan committiin.
   Testi epäonnistuu, jos `gemini/` on jäljessä.
+- Tiedoston `yhteinen/esitys.mjs` muutoksen jälkeen aina `node tyokalut/lisaosan-esitys.mjs`: agenttilistan lisäosa käyttää kopiota.
+- GitHub Actions ajaa testit jokaisesta pushista mainiin ja jokaisesta pull requestista Node.js:n versioilla 18 ja 24.
 - Suorituskyvyn mittaus: ei mittaria.
 
 ### Sovellus
@@ -62,6 +65,7 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
   Muut roolit eivät pushaa, vaan luovuttavat valmiin haaran johtajalle. Jos johtajaa ei ole, työ jää omaan haaraan ja siitä
   kerrotaan käyttäjälle.
 - Push päähaaraan on julkaisu: asennuskomento ja `tiimi paivita` hakevat aina uusimman mainin. Repo on julkinen.
+- Johtaja nostaa tiedoston `yhteinen/VERSIO` numeroa, kun käyttäjälle muuttuu jotain.
 
 ### Avoimet asiat
 
