@@ -38,5 +38,5 @@ for (const [v, kuvaus] of julkaisut()) test(`päivitys julkaisusta ${v} (${kuvau
   tmux('kill-window', '-t', `=${y.istunto}:=lisays-2`); await odota(() => y.agentit()['lisays-2'] === 'kaatunut', 'agentti sulkeutuu')
   y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.equal(ruudut().length, 3); assert.equal(y.kutsut().length, 4); if (!omalla) assert.deepEqual(y.ikkunat(), [])
   y.ok('lopeta', 'lisays-1', '--kylla'); assert.equal(ruudut().length, 2); y.ok('lopeta', '--kylla'); assert.deepEqual(ruudut(), [])
-  await y.kaynnista('--ei-jahtia', '1'); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1']); if (!omalla) assert.deepEqual(ruudut(), []) // uusi tiimi omalla palvelimellaan
+  y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-2']); if (!omalla) assert.deepEqual(ruudut(), []) // suljettu tiimi jatkaa omalla palvelimellaan
 })

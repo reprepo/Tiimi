@@ -77,3 +77,11 @@ test('testien tmux ei pääse testin kansion ulkopuolelle', t => {
   const y = ymparisto(t), r = spawnSync(join(y.juuri, 'bin/tmux'), ['-S', '/tmp/ei-testin', 'list-sessions'], { env: y.env, encoding: 'utf8' })
   assert.equal(r.status, 97); assert.match(r.stderr, /vieras palvelin/)
 })
+
+test('uutta tiimiä ei käynnistetä, kun edellisen tiimin agentti työskentelee enää taustalla, ja lopeta löytää sen käyttäjän omasta tmuxista', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t); await y.kaynnista(...YKSI.slice(1)); y.kayttajanTmux('new-session', '-d', '-s', 'oma', 'cat'); const env = { TMUX: `${y.kayttajanTmux('display-message', '-p', '#{socket_path},#{pid}')},0` }
+  y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto')
+  const pid = Number(readFileSync(join(y.koti, 'tausta-ty-uusi'), 'utf8')), alussa = y.kokoonpano(); t.after(() => { try { process.kill(pid) } catch { /* jo päättynyt */ } }); y.tmux('kill-server')
+  const r = y.aja(...YKSI, { env }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työskentelee yhä taustalla: lisays-1\. Sulje ne/); assert.deepEqual(y.kokoonpano(), alussa); process.kill(pid, 0)
+  assert.doesNotMatch(y.ok('lopeta', '--kylla', { env }), /Huom/); await odota(() => { try { process.kill(pid, 0); return false } catch { return true } }, 'taustaistunto pysähtyy')
+})

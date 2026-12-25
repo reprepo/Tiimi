@@ -285,7 +285,7 @@ palauta_pistoke() { # palauta_pistoke <polku> <palvelimen prosessi>
 kirjaa_palvelin() {
   [ "${#PALVELIN[@]}" -gt 0 ] || return 0
   local polku pid; read -r pid polku < <(tmux display-message -p '#{pid} #{socket_path}')
-  printf '%s %s\n' "$pid" "$polku" > "$tilakansio/palvelin"; PALVELIN=(-S "$polku")
+  printf '%s %s\n' "$pid" "$polku" > "$tilakansio/palvelin.uusi"; mv "$tilakansio/palvelin.uusi" "$tilakansio/palvelin"; PALVELIN=(-S "$polku")
   # Agentilla ei ole TMUX-muuttujaa (agentin_ymparisto), joten sen kopioima teksti tulee leikepöydälle vain, jos ohjelmat saavat asettaa sen.
   if [ "$(tmux show-options -gsv set-clipboard)" = external ]; then tmux set-option -s set-clipboard on; fi
   tmux set-option -g @continuum-save-interval 0 # tmux-continuum tallentaisi tiimin istunnot käyttäjän oman tallenteen päälle
@@ -1264,10 +1264,12 @@ kaynnista() {
     local siirretyt; siirretyt="$(muualla | cut -d' ' -f1 | paste -sd' ')"
     [ -z "$siirretyt" ] || virhe "edellisen tiimin agentteja on yhä toisessa tmux-istunnossa: $siirretyt. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
     # Ruutua ei löydy, mutta agentti on elossa: tmuxiin ei pääse. Uusi kokoonpano kadottaisi agentit, eikä mikään enää sulkisi niitä.
-    local vanha prosessi elossa=""; while read -r vanha; do
-      if ! agentin_ruutu "$vanha" >/dev/null && prosessi="$(elossa_ruudutta "$vanha" $(( $(nyt) + 5 )))"; then elossa+="${elossa:+, }$vanha (prosessi $prosessi)"; fi
+    local vanha prosessi elossa="" takaraja=$(( $(nyt) + 5 )); while read -r vanha; do
+      if ! agentin_ruutu "$vanha" >/dev/null && prosessi="$(elossa_ruudutta "$vanha" "$takaraja")"; then elossa+="${elossa:+, }$vanha (prosessi $prosessi)"; fi
     done < <(cut -f1 "$kokoonpano" 2>/dev/null || true)
     [ -z "$elossa" ] || virhe "edellisen tiimin agentteja on elossa, mutta niiden ruutuja ei löydy tmuxista: $elossa. Uutta tiimiä ei käynnistetä niiden rinnalle. Jos ne ovat juuri sulkeutumassa, aja sama komento hetken päästä uudestaan."
+    local taustalla; taustalla="$(ohjelma() { echo claude; }; taustatyot | cut -d' ' -f1 | paste -sd' ')" # uuden tiimin ohjelma voi olla toinen
+    [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Sulje ne: tiimi lopeta. Keskustelut säilyvät, ja tiimi jatka avaa ne"
     # Edellinen kokoonpano korvataan vasta, kun uusi varmasti mahtuu levylle.
     if ! head -c 65536 /dev/zero 2>/dev/null > "$tilakansio/koe.$$"; then rm -f "$tilakansio/koe.$$"; virhe "levy on täynnä: $tilakansio"; fi
     rm -f "$tilakansio/koe.$$"
