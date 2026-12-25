@@ -35,6 +35,19 @@ export function loppurivit(polku, tavuja) {
   } finally { closeSync(fd) }
 }
 
+// --- Aliagentit ---------------------------------------------------------------------------------
+
+export const VALMIS_NAKYY_MS = 2 * 3600e3 // valmis aliagentti on listassa näin kauan
+const VALMIITA_ENINTAAN = 4 // istuntoa kohti
+
+/** Käynnissä olevat ensin, sitten uusimmat valmiit. Ryhmä = aliagentti ja sen omat aliagentit, jotka pysyvät sen perässä. */
+export function rajaaAliagentit(ryhmat) {
+  let valmiita = 0
+  return ryhmat
+    .sort(([a], [b]) => (a.tila === 'toissa' ? 0 : 1) - (b.tila === 'toissa' ? 0 : 1) || b.aika - a.aika)
+    .filter(([a]) => a.tila === 'toissa' || ++valmiita <= VALMIITA_ENINTAAN).flat()
+}
+
 // --- Prosessit ----------------------------------------------------------------------------------
 
 /** Prosessin käynnistyshetki: erottaa saman numeron saaneen toisen ohjelman. */
