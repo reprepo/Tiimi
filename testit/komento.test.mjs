@@ -3,7 +3,7 @@
 // verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -215,10 +215,13 @@ test('tauko ja keskeytys tavoittavat myös lapsen, jolla on oma prosessiryhmä',
   a.kill('SIGTERM'); assert.equal((await a.loppu).koodi, 143); await odota(() => !existsSync(`/proc/${pid}`), 'lapsi päättyy')
 })
 
-test('ilman pkilliä ajoa ja hiljaista hetkeä ei aloiteta', t => {
-  const y = ymparisto(t), PATH = join(y.juuri, 'ohjelmat'); mkdirSync(PATH)
-  for (const o of ['bash', 'git', 'sed', 'basename', 'cksum', 'cut', 'mkdir', 'awk', 'tr', 'date', 'cat']) symlinkSync(mista(o), join(PATH, o))
-  for (const a of [['ajo', 'a', '--', 'true'], ['hiljaa', 'a', '--', 'true']]) { const r = y.aja(...a, { env: { PATH } }); assert.equal(r.koodi, 1); assert.match(r.virhe, /pkill puuttuu/) }
+test('tauko ja keskeytys tavoittavat irrottautuneen lapsen', async t => {
+  const y = ymparisto(t), pidi = join(y.juuri, 'pidi')
+  const a = y.taustalle('ajo', 'a', '--', 'bash', '-c', `setsid bash -c 'echo $$ > "${pidi}.uusi"; mv "${pidi}.uusi" "${pidi}"; exec "${SLEEP}" 30' & wait`)
+  await odota(() => existsSync(pidi), 'ajo käynnistyy'); const pid = readFileSync(pidi, 'utf8').trim(); t.after(() => { try { process.kill(+pid) } catch {} })
+  assert.match(y.ok('hiljaa', 'm', '--', 'cut', '-d ', '-f3', `/proc/${pid}/stat`), /^T/)
+  a.kill('SIGTERM'); assert.equal((await a.loppu).koodi, 143); await odota(() => !existsSync(`/proc/${pid}`), 'lapsi päättyy')
+  const r = y.aja('ajo', '', '--', 'true'); assert.equal(r.koodi, 1); assert.match(r.virhe, /istunnon nimen/)
 })
 
 test('ajojono: mahdoton muistivaatimus hylätään, ja odotuksen syy näkyy', async t => {
@@ -315,6 +318,17 @@ test('siivoa ei poista työpuuta, jossa on työ kesken', async t => {
   assert.match(y.ok('siivoa', '--poista'), /Poistettu: .*Koe-oma/) // pääkopiosta ajettuna se on vapaa
 })
 
+test('siivoa ei poista päähaaraa eikä työpuuta, jonka sisällä on toinen', t => {
+  const y = ymparisto(t), ulko = join(y.juuri, 'Koe-ulko'), sisa = join(ulko, '.claude/worktrees/sisa'), paa = join(y.juuri, 'Koe-paa')
+  writeFileSync(join(y.repo, '.gitignore'), '.claude/worktrees/\n'); y.git('add', '.'); y.git('commit', '-qm', 'b'); y.git('checkout', '-q', '-b', 'dev')
+  y.git('worktree', 'add', '-q', paa, 'main'); y.git('worktree', 'add', '-q', ulko, '-b', 'feat/ulko', 'main'); y.git('-C', ulko, 'worktree', 'add', '-q', sisa, '-b', 'feat/sisa')
+  writeFileSync(join(sisa, 'uusi.txt'), 'x')
+  const vanha = new Date(Date.now() - 8 * 3600e3)
+  for (const f of execFileSync('find', [join(y.repo, '.git/worktrees'), '-type', 'f'], { encoding: 'utf8' }).trim().split('\n')) utimesSync(f, vanha, vanha)
+  assert.match(y.ok('siivoa', '--poista'), /Koe-ulko sisältää toisen työpuun/)
+  assert.equal(existsSync(join(sisa, 'uusi.txt')), true); assert.equal(existsSync(paa), true); y.git('rev-parse', '--verify', 'refs/heads/main')
+})
+
 // --- Käynnistys ---------------------------------------------------------------------------------
 
 // Toinen repo samaan ympäristöön. Palauttaa sen kansion.
@@ -346,6 +360,28 @@ test('samannimiset repot voi käynnistää samalla hetkellä', async t => {
     assert.deepEqual(rivit(y.tmux('list-sessions', '-F', '#{session_path} #{session_windows}')).sort(), kansiot.map(k => `${k} 1`).sort())
     for (const cwd of kansiot) y.ok('lopeta', '--kylla', { cwd })
   }
+})
+
+test('auki oleva näkymä löytää tiimin, vaikka istunnon nimi vaihtuu käynnistyksessä', t => {
+  const y = ymparisto(t), cwd = toinenRepo(y, 'b', 'Koe repo.v1'), tilakansio = join(cwd, '.git/tiimi')
+  y.ok('tila', { cwd }); y.ok(...YKSI); y.ok(...YKSI, { cwd }) // ensimmäinen repo ehtii saada nimen
+  const kaynnissa = () => JSON.parse(execFileSync(process.execPath, [join(OSAT, 'agentit.mjs'), 'tila', tilakansio, 'Koe repo.v1', y.istunto, '--json'], { env: y.env, encoding: 'utf8' })).kaynnissa // näkymä on avattu, kun nimi oli vielä vapaa
+  assert.equal(kaynnissa(), true); y.ok('lopeta', '--kylla'); assert.equal(kaynnissa(), true)
+})
+
+test('erillinen git-hakemisto: tiimi käynnistyy työkansioon myös työpuusta', t => {
+  const y = ymparisto(t), kansio = join(y.juuri, 'Erillinen'); mkdirSync(kansio)
+  const git = (...a) => execFileSync('git', a, { cwd: kansio, env: y.env, stdio: 'ignore' })
+  git('init', '-q', '-b', 'main', '--separate-git-dir', join(y.juuri, 'erillinen.git')); git('commit', '-q', '--allow-empty', '-m', 'a'); git('worktree', 'add', join(y.juuri, 'tp'), '-b', 'x')
+  for (const cwd of [kansio, join(y.juuri, 'tp')]) assert.ok(y.ok('--kuiva', { cwd }).includes(`(cd ${kansio} `), cwd)
+})
+
+test('toimeksianto ja sulkeminen eivät riipu komentotulkista eikä kieliasetuksesta', async t => {
+  const y = ymparisto(t), env = { LANG: 'C', LC_ALL: 'C', SHELL: '/bin/sh' }, cwd = toinenRepo(y, 'kää')
+  y.ok('--ei-liity', '--ei-jahtia', '--katselmus', 'Käynnistys: "älä"', '0', { env, cwd }); await odota(() => y.kutsut().length === 1, 'käynnistys')
+  assert.equal(y.kutsut()[0].at(-1), '/katselmus Käynnistys: "älä"')
+  y.tmux('-u', 'new-session', '-d', '-s', 'tiimi-kää-katselu-1', '-t', '=tiimi-kää')
+  y.ok('lopeta', '--kylla', { env, cwd }); assert.equal(y.tmux('-u', 'list-sessions'), '')
 })
 
 test('sama rooli on tiimissä vain kerran', t => {

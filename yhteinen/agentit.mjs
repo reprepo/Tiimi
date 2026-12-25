@@ -226,8 +226,9 @@ export function tila(tilakansio, repo, tmuxIstunto) {
     return yhteenveto
   }
   const ikkunat = new Map() // nimi → ikkunan prosessi
+  const nykyinenIstunto = lueTeksti(join(tilakansio, 'istunto')).trim() || tmuxIstunto // pitkään auki olleen näkymän tieto voi olla vanha
   try {
-    const rivit = execFileSync('tmux', ['list-windows', '-t', `=${tmuxIstunto}`, '-F', '#{pane_pid} #{window_name}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n')
+    const rivit = execFileSync('tmux', ['list-windows', '-t', `=${nykyinenIstunto}`, '-F', '#{pane_pid} #{window_name}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n')
     for (const r of rivit) { const [, pid, ikkunanNimi] = /^(?:(\d+) )?(.*)$/.exec(r); ikkunat.set(ikkunanNimi, pid) }
   } catch { /* tiimi ei ole käynnissä */ }
   const lahde = onGemini ? gemini.lahde(tilakansio, muisti, nyt) : claudeLahde(tilakansio, repo, muisti, nyt)
