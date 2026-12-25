@@ -26,7 +26,10 @@ async function odota(ehto, mita, ms = 15e3) {
 const CLAUDE = `#!/bin/bash
 { printf '%s\\x1f' "$@"; echo; } >> "$HOME/claude.loki"
 while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) sid="$2" ;; -n) nimi="$2" ;; esac; shift; done
-mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"; touch "$HOME/.claude/projects/p/$sid.jsonl"
+mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"
+# Uusi keskustelu viittaa istuntoon, josta Claude käynnistettiin: tiimissä se on johtaja.
+[ -e "$HOME/.claude/projects/p/$sid.jsonl" ] || printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"johtajan-sid","via":"subprocess","started":"%s"}]}\n' "$sid" "$sid" > "$HOME/.claude/projects/p/$sid.jsonl"
+[ -e "$HOME/ei-vastaa" ] || echo '{"type":"assistant"}' >> "$HOME/.claude/projects/p/$sid.jsonl"
 tila="$HOME/.claude/sessions/$$.json"; trap 'rm -f "$tila"' EXIT
 kirjaa() { printf '{"pid":%s,"sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
 kirjaa
@@ -258,6 +261,18 @@ test('sisäkkäinen ajo ja sisäkkäinen hiljainen hetki eivät jää odottamaan
     assert.ok(r, `${laji} jäi jumiin`); assert.equal(r.koodi, 3); assert.match(r.ulos, /sisempi/)
   }
   assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/1, jonossa 0\.\n$/)
+})
+
+test('sisemmät ajot kulkevat ulomman paikalla yksi kerrallaan ja odottavat muistia', async t => {
+  const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
+  const sisempi = `'${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'; '${SLEEP}' 0.3; printf - >> '${loki}'"`
+  // Taustalle jäävä ohjelma ei pidä paikkaa.
+  const r = await Promise.race([y.taustalle('ajo', 'u', '--', 'sh', '-c', `'${KOMENTO}' ajo t -- sh -c "'${SLEEP}' 20 >/dev/null 2>&1 &"; ${sisempi} & ${sisempi} & ${sisempi} & wait`).loppu, nuku(12e3)])
+  assert.ok(r, 'jäi jumiin'); assert.equal(r.koodi, 0, r.ulos); assert.equal(lue(), '+-+-+-')
+  const kolme = y.taustalle('ajo', 'a', '--', KOMENTO, 'ajo', 'b', '--', KOMENTO, 'ajo', 'c', '--', 'sh', '-c', 'exit 4'); assert.equal((await Promise.race([kolme.loppu, nuku(8e3)]))?.koodi, 4)
+  y.muisti(1000); const m = y.taustalle('ajo', 'u', '--muisti', '1', '--', 'sh', '-c', sisempi)
+  await odota(() => /käynnissä 1\//.test(y.ok('ajo', 'tila')), 'ulompi alkaa'); await nuku(800); assert.equal(lue(), '+-+-+-')
+  y.muisti(8000); assert.equal((await m.loppu).koodi, 0); assert.equal(lue(), '+-+-+-+-')
 })
 
 test('ajon lapset eivät jää tauolle, jos ajon oma prosessi kuolee tauon aikana', async t => {
@@ -606,6 +621,16 @@ test('jatka: istunto kaatuu heti /clear-komennon jälkeen, eikä kukaan ehdi luk
   process.kill(s.pid, 'SIGKILL'); writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi' })); writeFileSync(join(y.koti, '.claude/projects/p/uusi.jsonl'), '{"type":"assistant"}\n')
   await odota(() => /jatkaa/.test(y.ok('jatka', '--kuiva')), 'istunto päättyy'); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa()
   assert.equal(valinta(y.kutsut().at(-1), '--resume'), 'uusi')
+})
+
+test('jatka ei avaa johtajan keskustelua, vaikka agentti ei ole vielä vastannut mitään', async t => {
+  const y = ymparisto(t); writeFileSync(join(y.koti, 'ei-vastaa'), ''); await y.kaynnista('--ei-jahtia', '--lisays', 'Tee yksi'); const alussa = y.kokoonpano()
+  writeFileSync(join(y.koti, '.claude/projects/p/johtajan-sid.jsonl'), '{"type":"assistant"}\n'); await y.sulje('lisays-1')
+  assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä\.\n {2}lisays-1 aloittaa roolin alusta/); await y.kaikkiElossa()
+  // Rooli alkaa alusta uudella tunnisteella, ja muut rivit pysyvät ennallaan.
+  const kutsu = y.kutsut().at(-1), uusi = valinta(kutsu, '--session-id')
+  assert.match(uusi, /^[0-9a-f-]{36}$/); assert.notEqual(uusi, alussa[1][1]); assert.ok(!kutsu.includes('--resume')); assert.equal(kutsu.at(-1), '/lisays Jatko. Tee yksi')
+  assert.deepEqual(y.kokoonpano(), [alussa[0], [alussa[1][0], uusi, ...alussa[1].slice(2)]])
 })
 
 test('jaettu ikkuna: jatka ei sulje työssä olevaa agenttia eikä käyttäjän omaa ruutua', async t => {

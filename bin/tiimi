@@ -580,7 +580,7 @@ viesti_ajolle() {
 # Tämä komento, sen kutsujat ja niiden istunnot. Ajo, jonka sisällä komento on, on yksi niistä, vaikka välistä olisi kuollut kutsuja.
 kutsujat() { ps -eo pid=,ppid=,sid= | awk -v p="$$" '{ vanhempi[$1] = $2; istunto[$1] = $3 } END { while (p > 1 && (p in vanhempi)) { print p; print istunto[p]; p = vanhempi[p] } }'; }
 sisalla() { grep -Fxq -- "${1:--}" <<<"$(kutsujat)"; } # sisalla <pid>
-ajon_sisalla() { local f; for f in "$ajot"/kaynnissa/*; do if [ -f "$f" ] && sisalla "$(basename "$f")"; then return 0; fi; done; return 1; }
+ulompi_ajo() { local f; for f in "$ajot"/kaynnissa/*; do if [ -f "$f" ] && sisalla "$(basename "$f")"; then basename "$f"; return 0; fi; done; return 1; }
 hiljaisen_sisalla() { [ -d "$hiljaisuus" ] && sisalla "$(cat "$hiljaisuus/pid" 2>/dev/null)"; }
 viesti_ajoille() { # viesti_ajoille STOP|CONT
   local f omat; omat="$(kutsujat)"
@@ -628,6 +628,23 @@ ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se o
   return 0
 }
 
+# sisempi_ajo <ulompi> <muisti> <komento>...: ulompi ajo vie jo paikan, ja jonossa sisempi odottaisi sitä loputtomiin. Siksi sisempi
+# lainaa ulomman paikan, yksi kerrallaan. Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo on muuttujassa tulos.
+sisempi_ajo() {
+  local ulompi="$1" raja="$2" kerrottu=0; shift 2
+  if [ "${TIIMI_SISEMPI_AJO:-}" != "$ulompi" ]; then # tätä syvemmällä paikka on jo lainattu
+    exec 7<"$ajot/kaynnissa/$ulompi" || return 1
+    until flock -w 3 7; do elossa "$ulompi" || return 1; done
+    until muisti "$raja" >/dev/null; do
+      elossa "$ulompi" || return 1
+      if [ "$kerrottu" = 0 ]; then echo "Sisempi ajo odottaa muistia ($raja Mt)." >&2; kerrottu=1; fi
+      sleep 3
+    done
+  fi
+  TIIMI_SISEMPI_AJO="$ulompi" "$@" 7<&- & ajo_pid=$! # 7<&-: taustalle jäävä ohjelma ei saa pitää paikkaa
+  tulos=0; wait "$ajo_pid" || tulos=$?
+}
+
 ajo() {
   if [ "${1:-}" = "tila" ] || [ $# = 0 ]; then ajo_tila; return 0; fi
   if [ "$1" = "raja" ] && [ $# = 2 ]; then
@@ -651,7 +668,11 @@ ajo() {
   ajo_pid=""
   trap ajo_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   tarkista_ajot # vanhat jäljet pois ennen omaa merkintää
-  if ajon_sisalla; then exec "$@"; fi # ulompi ajo vie jo paikan: sisempi odottaisi sitä loputtomiin
+  local ulompi tulos=0
+  if ulompi="$(ulompi_ajo)"; then
+    if sisempi_ajo "$ulompi" "$raja" "$@"; then return "$tulos"; fi
+    exec 7<&-
+  fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tarkeys" "$(nyt)" "$$" "$(yksi_rivi "$nimi")" "$raja" "$(yksi_rivi "$*")" > "$ajot/jono/$$"
   while [ -z "$ajo_pid" ]; do
     kirjanpito_kiinni; ajot_siivoa
@@ -672,7 +693,7 @@ ajo() {
     [ -d "$hiljaisuus" ] && tarkista_ajot
     sleep 1
   done
-  local tulos=0; wait "$ajo_pid" || tulos=$?
+  wait "$ajo_pid" || tulos=$?
   return "$tulos"
 }
 
@@ -865,7 +886,8 @@ gemini_keskustelu_on() { [ -n "$1" ] && [ -f "$HOME/.gemini/antigravity-cli/brai
 # keskustelu_on <ikkuna> <tunniste>: onko istunnon keskustelu tallessa (jolloin sitä voi jatkaa)?
 keskustelu_on() {
   if [ "$(ohjelma)" = gemini ]; then gemini_keskustelu_on "$(gemini_tunniste "$1")"
-  else compgen -G "$HOME/.claude/projects/*/$2.jsonl" >/dev/null; fi
+  # Claude luo tiedoston heti. Jos agentti ei ole vastannut mitään, jatkettavaa ei ole.
+  else grep -qs '"type":"assistant"' "$HOME"/.claude/projects/*/"$2.jsonl"; fi
 }
 
 JATKOKEHOTE="Istunto katkesi ja käynnistettiin uudelleen. Jatka siitä, mihin jäit: tarkista ensin työpuidesi ja haarojesi tila, luo ajastukset uudelleen (ne katosivat istunnon mukana), vapauta mahdollisesti sinulle jäänyt merge-vuoro, jos et ole mergeämässä, ja jatka sitten toimeksiantoasi."
@@ -1068,16 +1090,18 @@ sulkeutunut() {
 }
 
 # /clear vaihtaa Claude-istunnon tunnisteen. Jatketaan uusimmasta keskustelusta, jossa on viestejä, eikä siitä, jolla ikkuna avattiin.
+vaihda_tunniste() { awk -F'\t' -v OFS='\t' -v n="$1" -v t="$2" '$1 == n { $2 = t } { print }'; } # kokoonpano putkessa
 tuore_kokoonpano() {
   local rivit nimi tunniste; rivit="$(cat "$kokoonpano")"
   if [ "$(ohjelma)" = claude ]; then
     while IFS=$'\t' read -r nimi tunniste; do
-      if keskustelu_on "$nimi" "$tunniste"; then rivit="$(awk -F'\t' -v OFS='\t' -v n="$nimi" -v t="$tunniste" '$1 == n { $2 = t } { print }' <<<"$rivit")"; fi
+      if keskustelu_on "$nimi" "$tunniste"; then rivit="$(vaihda_tunniste "$nimi" "$tunniste" <<<"$rivit")"; fi
     done < <(node "$OSAT/agentit.mjs" tunnisteet "$tilakansio" "$repo" "$istunto" 2>/dev/null)
   fi
   printf '%s\n' "$rivit"
 }
 paivita_kokoonpano() { tuore_kokoonpano > "$kokoonpano.uusi"; mv "$kokoonpano.uusi" "$kokoonpano"; } # ajetaan lukittuna
+kirjaa_tunniste() { vaihda_tunniste "$1" "$2" < "$kokoonpano" > "$kokoonpano.uusi"; mv "$kokoonpano.uusi" "$kokoonpano"; } # ajetaan lukittuna
 
 jatka() {
   local liity=1 kuiva=0
@@ -1093,7 +1117,13 @@ jatka() {
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
     if on_kaynnissa && ikkuna_on "$nimi" && ! sulkeutunut "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
-    if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else tapa="aloittaa roolin alusta (keskustelua ei tallessa)"; fi
+    if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else
+      tapa="aloittaa roolin alusta (keskustelua ei tallessa)"
+      # Claude ei käynnisty tunnisteella, jolla on jo tiedosto.
+      if [ "$(ohjelma)" = claude ] && compgen -G "$HOME/.claude/projects/*/$tunniste.jsonl" >/dev/null; then
+        tunniste="$(uusi_tunniste)"; [ "$kuiva" = 1 ] || lukittuna kokoonpano kirjaa_tunniste "$nimi" "$tunniste"
+      fi
+    fi
     ajo="$(komentorivi "$nimi" "$tunniste" "$kehote" "$lupatila" 1)"
     if [ "$kuiva" = 1 ]; then echo "[$nimi] $tapa: (cd $juuri && $ajo)"; continue; fi
     echo "  $nimi $tapa."

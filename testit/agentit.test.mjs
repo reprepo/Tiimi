@@ -158,6 +158,12 @@ test('aliagentin itse pysäyttämä aliagentti ei pidä istuntoa töissä', t =>
   for (const r of [kayttajana('task-notification', seis), kayttajana('task-notification', muu, seis), liitteena(seis), liitteena(muu, seis)]) assert.deepEqual(nyt(r), ['odottaa', 'keskeytynyt'], r)
 })
 
+test('uudelleen nimetty istunto löytyy myös /clear-komennon jälkeen', t => {
+  const y = ymparisto(t, ['a']); y.kokoonpano(['a']); y.loki('a', puhe('m1', 'x') + loppu)
+  const nyt = o => { y.istunto('a', o); return y.tila().agentit[0] }
+  assert.equal(nyt({}).tila, 'odottaa'); const a = nyt({ name: 'oma nimi', sessionId: 'uusi' }); assert.equal(a.tila, 'odottaa'); assert.equal(a.sid, 'uusi')
+})
+
 test('valtava rivi lokin lopussa ei tyhjennä viimeisintä toimintaa', t => {
   const y = ymparisto(t, ['a']), alku = puhe('m1', 'Valmis.') + loppu; y.kokoonpano(['a']); y.istunto('a'); y.loki('a', alku)
   const toiminta = () => y.tila().agentit[0].toiminta

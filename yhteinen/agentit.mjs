@@ -148,7 +148,8 @@ function jatkettavaKeskustelu(sid, nahty = new Set()) {
   if (rivit.some(r => r.includes('"type":"assistant"'))) return sid
   for (const rivi of rivit.filter(r => r.includes('"derived-from"'))) {
     let j; try { j = JSON.parse(rivi) } catch { continue }
-    for (const { id } of j.sessions ?? []) { const loydetty = jatkettavaKeskustelu(id, nahty); if (loydetty) return loydetty }
+    // Muut viittaukset vievät muualle: via "subprocess" on istunto, josta tämä käynnistettiin, eli tiimin johtaja.
+    for (const { id } of (j.sessions ?? []).filter(s => s.via === 'clear')) { const loydetty = jatkettavaKeskustelu(id, nahty); if (loydetty) return loydetty }
   }
   return null
 }
@@ -227,7 +228,8 @@ function claudeLahde(tilakansio, repo, muisti, nyt) {
   const elavat = elavatIstunnot(), oma = dirname(tilakansio)
   return (nimi, tunniste, viimeisin, prosessi) => {
     // /clear vaihtaa istunnon tunnisteen, mutta nimi pysyy. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
-    const istunto = elavat.find(s => s.sessionId === tunniste) ?? elavat.find(s => s.name === `${repo}: ${nimi}` && omassaRepossa(s.cwd, oma))
+    const istunto = elavat.find(s => s.sessionId === tunniste) ?? elavat.find(s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki && omassaRepossa(s.cwd, oma)) // käyttäjä on voinut nimetä istunnon uudelleen
+      ?? elavat.find(s => s.name === `${repo}: ${nimi}` && omassaRepossa(s.cwd, oma))
     // Kaatuneen istunnon tiedosto jää: siitä näkee tunnisteen, vaikka kukaan ei olisi lukenut tilaa vaihdon jälkeen.
     const kaatunut = !istunto && prosessi ? lueJson(join(KOTI, 'sessions', `${prosessi.pid}.json`)) : null
     const sid = istunto?.sessionId ?? (kaatunut?.procStart === prosessi?.hetki ? kaatunut?.sessionId : null) ?? viimeisin ?? tunniste
@@ -341,7 +343,10 @@ function main([komento, ...arvot]) {
       if (t.paatokset.length) console.log(`\nPäätösjonossa ${t.paatokset.length === 1 ? '1 kysymys' : `${t.paatokset.length} kysymystä`}: tiimi paatos lista`)
     }
   } else if (komento === 'tunnisteet') { // tiimi jatka
-    for (const a of tila(...arvot).agentit) { const sid = jatkettavaKeskustelu(a.sid); if (sid) console.log(`${a.nimi}\t${sid}`) }
+    for (const a of tila(...arvot).agentit) {
+      let sid = null; try { sid = jatkettavaKeskustelu(a.sid) } catch { /* lukukelvoton loki: tunniste pysyy ennallaan */ }
+      if (sid) console.log(`${a.nimi}\t${sid}`)
+    }
   }
   else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
   else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | tunnisteet <tilakansio> <repo> <tmux-istunto> | lue <istunto> [<aliagentti>]'); process.exit(1) }
