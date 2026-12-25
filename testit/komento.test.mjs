@@ -745,12 +745,25 @@ test('uusi tiimi käynnistyy, vaikka tmux-istunnossa on enää käyttäjän oma 
   assert.match(await y.kaynnista('--ei-jahtia', '1'), /Käynnistetty 2 istuntoa/); assert.deepEqual(y.kokoonpano().map(r => r[0]), ['katselmus', 'lisays-1'])
 })
 
-test('käyttäjän oma ikkuna, jolla on agentin nimi, ei ole agentti', async t => {
-  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'lisays-1', `'${SLEEP}' 60`)
-  const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}:`, '-F', '#{@tiimi}|#{window_name}|#{pane_pid}')), oma = ruudut().find(r => r.startsWith('|lisays-1|')); assert.ok(oma)
-  assert.equal(y.agentit()['lisays-1'], 'kaatunut'); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 jatkaa keskustelua/); await y.kaikkiElossa(); assert.ok(ruudut().includes(oma))
-  y.ok('lopeta', 'lisays-1', '--kylla'); y.ok('lopeta', 'katselmus', '--kylla'); assert.deepEqual(ruudut(), [oma])
-  assert.match(await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'), /Käynnistetty 1 istunto/); assert.ok(ruudut().includes(oma)); assert.equal(ruudut().length, 2)
+test('uusi tiimi ei käynnisty käyttäjän omaan ikkunaan, jolla on agentin nimi', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', `'${SLEEP}' 60`)
+  y.ok('lopeta', 'lisays-1', '--kylla'); y.tmux('rename-window', '-t', `=${y.istunto}:=oma`, 'lisays-1')
+  const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}:`, '-F', '#{@tiimi}|#{window_name}|#{pane_pid}')), oma = ruudut(); assert.match(oma.join(), /^\|lisays-1\|\d+$/)
+  await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'); assert.ok(ruudut().includes(oma[0])); assert.ok(ruudut().some(r => r.startsWith('lisays-1|'))); assert.equal(y.agentit()['lisays-1'], 'odottaa')
+})
+
+test('agentti, jonka käynnistys katkesi ennen ruudun merkitsemistä, ei käynnisty toiseen kertaan', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const kutsuja = y.kutsut().length, ruutu = y.tmux('list-panes', '-t', `=${y.istunto}:=lisays-1`, '-F', '#{pane_id}').trim()
+  for (const m of ['@tiimi', '@tiimi_tila']) y.tmux('set-option', '-pu', '-t', ruutu, m)
+  y.tmux('set-option', '-wu', '-t', ruutu, '@tiimi_ikkuna')
+  assert.equal(y.agentit()['lisays-1'], 'odottaa'); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.equal(y.kutsut().length, kutsuja)
+})
+
+test('palautettu agentti näkyy elossa, vaikka tmuxiin ei heti pääse', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.agentit(); await y.sulje('lisays-1'); y.ok('jatka', '--ei-liity')
+  // Tilaa ei ole luettu tmuxin kanssa palautuksen jälkeen.
+  renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa'))
+  try { await y.kaikkiElossa() } finally { renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock')) }
 })
 
 test('jatka odottaa agenttia, joka on vasta sulkeutumassa', async t => {
@@ -832,7 +845,6 @@ test('liian matala käyttäjän ruutu ei estä agenttien palauttamista', async t
 test('lopeta <nimi> jättää käyttäjän oman ruudun, ja vanhan version ruudut merkitään ennen siirtoja', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}'))
   for (const r of ruudut()) { const id = r.split(' ')[1]; for (const m of ['@tiimi', '@tiimi_tila']) y.tmux('set-option', '-pu', '-t', id, m); y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna') }
-  y.tmux('set-option', '-u', '-t', `=${y.istunto}:`, '@tiimi_merkitty')
   y.ok('jatka', '--ei-liity'); assert.deepEqual(ruudut().map(r => r.split(' ')[0]), ['katselmus', 'lisays-1'])
   y.tmux('split-window', '-d', '-t', `=${y.istunto}:=lisays-1`, `'${SLEEP}' 60`); const oma = ruudut().find(r => r.startsWith(' ')); assert.ok(oma)
   y.ok('lopeta', 'lisays-1', '--kylla'); assert.deepEqual(ruudut().map(r => r.split(' ')[0]), ['katselmus', '']); assert.ok(ruudut().includes(oma))

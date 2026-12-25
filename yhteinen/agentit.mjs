@@ -221,15 +221,15 @@ function tiiminIkkunat(istunto, tilakansio) {
   let vastasi = false
   const lue = (...mista) => {
     let rivit = []
-    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{window_name}|#{@tiimi_merkitty}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
-    return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', nimi, merkitty, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, nimi, merkitty, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
+    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
+    return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
   }
   let tassa = lue('-s', '-t', `=${istunto}:`)
   if (tassa[0]?.polku && !omassaRepossa(tassa[0].polku, dirname(tilakansio))) tassa = [] // toisen kansion samannimisen repon tiimi
-  const omat = new Set(tassa.map(r => r.id)), vanha = !tassa.some(r => r.merkitty)
+  const omat = new Set(tassa.map(r => r.id))
   for (const { merkki, ikkuna, tila, id, pid, nimi } of lue('-a')) {
     if (merkki && !ikkunat.has(merkki) && (tila ? tila === tunnus : omat.has(id))) ikkunat.set(merkki, pid)
-    else if (vanha && !merkki && !ikkuna && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
+    else if (!merkki && !ikkuna && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
   }
   return Object.assign(new Map([...vanhimmat, ...ikkunat]), { vastasi })
 }
@@ -384,8 +384,12 @@ function main([komento, ...arvot]) {
     const nahdyt = [...Object.values(lueJson(join(arvot[0], 'agentit.json'))?.prosessit?.[arvot[1]] ?? {}), lueJson(join(arvot[0], 'gemini', `${arvot[1]}.json`))]
     const elava = nahdyt.find(p => p?.pid > 0 && p.hetki && elossa(p.pid, p.hetki)); if (elava) console.log(elava.pid)
   }
+  else if (komento === 'unohda' && arvot[1]) { // tiimi jatka: uudelleen käynnistettävän agentin edellinen prosessi ei kerro uudesta mitään
+    const polku = join(arvot[0], 'agentit.json'), muistio = lueJson(polku)
+    if (muistio?.prosessit?.[arvot[1]]) { delete muistio.prosessit[arvot[1]]; writeFileSync(`${polku}.${process.pid}`, JSON.stringify(muistio)); renameSync(`${polku}.${process.pid}`, polku) }
+  }
   else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
-  else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | tunnisteet <tilakansio> <repo> <tmux-istunto> | prosessi <tilakansio> <agentti> | lue <istunto> [<aliagentti>]'); process.exit(1) }
+  else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | tunnisteet <tilakansio> <repo> <tmux-istunto> | prosessi <tilakansio> <agentti> | unohda <tilakansio> <agentti> | lue <istunto> [<aliagentti>]'); process.exit(1) }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
