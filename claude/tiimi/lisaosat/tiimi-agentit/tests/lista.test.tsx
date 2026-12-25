@@ -152,3 +152,17 @@ test('agentin rivi mahtuu kapeaan ikkunaan', async ($, on) => {
   const rivi = await l.find({ key: 'suorituskykyvahti' }) as unknown as { text: string }
   expect([...rivi.text].length).toBeLessThanOrEqual(40)
 })
+
+test('kun katsottu agentti suljetaan, siitä kerrotaan', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const y = await johtaja($, on, tiimi([agentti('a'), agentti('b')]))
+  const lista = await $.ui.mount({ ...BAND, requestId: 'band' } as never)
+  const painallus = lista.press({ key: 'a' }); await y.kello.advance(100); await painallus
+  const paneeli = await $.ui.mount({
+    plugin: 'tiimi-agentit', component: 'Pane', surface: 'terminal', requestId: 'tiimi-agentti',
+    props: { title: 'a', isFocused: true, bodyColumns: 100, placement: 'full', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+  } as never)
+  await paneeli.press({ key: 'istunto' }); expect(y.toastit).toEqual([])
+  y.aseta({ nyt: tiimi([agentti('b')]) }); await paneeli.press({ key: 'istunto' })
+  expect(y.toastit).toEqual(['a suljettiin'])
+})
