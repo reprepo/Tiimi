@@ -258,26 +258,43 @@ lyhyena() {
 # Komento ajetaan aina bashilla: käyttäjän oma komentotulkki ei välttämättä ymmärrä sen lainauksia.
 # Samannimisen repon tiimi voi käynnistyä samalla hetkellä ja saada nimen ensin: silloin nimi valitaan uudestaan.
 avaa_ikkuna() {
-  local yritys ilmoitus="" komento; komento="$(lyhyena "$1" "$2")"
+  local yritys ilmoitus="" ruutu komento; komento="$(lyhyena "$1" "$2")"
   for yritys in 1 2 3; do
     if on_kaynnissa && [ "$(istunnon_nimi)" = "$istunto" ]; then
-      tmux new-window -d -t "=$istunto:" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 8>&-
+      ruutu="$(tmux new-window -d -P -F '#{pane_id}' -t "=$istunto:" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 8>&-)"; merkitse_ruutu "$ruutu" "$1"
       sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
       return 0
     fi
     istunto="$(istunnon_nimi)"
     # cd: palvelimen työkansioksi jäisi muuten työpuu, jossa komento ajettiin, eikä sitä voisi siivota. 8>&-: palvelin jäisi pitämään käynnistysvuoroa
-    if ilmoitus="$(cd "$juuri" && tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)"; then
+    if ilmoitus="$(cd "$juuri" && tmux new-session -d -P -F '#{pane_id}' -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)"; then
       # tiimi katso, tiimi seuraa ja johtajan tilarivi ovat auki, vaikka nimi vaihtuisi. Kirjataan vain täällä: muu komento voi
       # päätellä nimen väärin, jos se ei pääse tmuxiin (hiekkalaatikko).
-      printf '%s\n' "$istunto" > "$tilakansio/istunto"; return 0
+      merkitse_ruutu "${ilmoitus##*$'\n'}" "$1"; printf '%s\n' "$istunto" > "$tilakansio/istunto"; return 0
     fi
   done
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
 
-# Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan: agentti on ruuduista vanhin.
-agentin_ruutu() { tmux list-panes -t "=$istunto:=$1" -F '#{pane_id} #{pane_pid} #{pane_current_command}' 2>/dev/null | sort -t% -k2n | sed -n 1p; }
+# Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan tai siirtää ruudun, joten ruutu on merkitty. Ennen
+# merkintää (ja vanhalla versiolla käynnistetyssä tiimissä) agentti on ikkunansa vanhin ruutu.
+agentin_ruutu() {
+  tmux list-panes -s -t "=$istunto" -F '#{@tiimi}|#{@tiimi_ikkuna}|#{pane_id} #{pane_pid} #{pane_current_command}|#{window_name}' 2>/dev/null | sort -t% -k2n \
+    | awk -F'|' -v n="$1" '$1 == n && !oma { oma = $3 } $1 $2 == "" && $4 == n && !vanhin { vanhin = $3 } END { if (oma vanhin == "") exit 1; print (oma ? oma : vanhin) }'
+}
+merkitse_ruutu() { tmux set-option -p -t "$1" @tiimi "$2" \; set-option -w -t "$1" @tiimi_ikkuna "$2" 2>/dev/null || true; } # merkitse_ruutu <ruutu> <nimi>
+agentti_kaynnissa() { on_kaynnissa && agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
+# avaa_agentti <nimi> <komento>: omaan ruutuunsa, jos se on jäljellä; muuten ikkunaansa, johon käyttäjän ruutu on jäänyt, tai uuteen ikkunaan.
+avaa_agentti() {
+  local ruutu=""
+  if on_kaynnissa; then read -r ruutu _ < <(agentin_ruutu "$1") || true; fi
+  if [ -n "$ruutu" ]; then
+    tmux respawn-pane -k -t "$ruutu" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")"
+    [ -z "$(tmux show-options -pqv -t "$ruutu" @tiimi)" ] || return 0 # merkitty ruutu voi olla siirretty toiseen ikkunaan
+  elif on_kaynnissa && ikkuna_on "$1"; then ruutu="$(tmux split-window -d -P -F '#{pane_id}' -t "=$istunto:=$1" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")")"
+  else avaa_ikkuna "$1" "$2"; return; fi
+  merkitse_ruutu "$ruutu" "$1"
+}
 
 # avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.
 # Katselu suljetaan vasta irrotuksen jälkeen, ja agentin istunto jatkuu. Asetusta destroy-unattached ei saa käyttää:
@@ -381,7 +398,7 @@ toimita() ( # oma alikuori: lukko vapautuu aina
   case "$nimi" in ''|*[!A-Za-z0-9-]*) virhe "toimita vaatii ikkunan nimen" ;; esac
   compgen -G "$viestit/$nimi/*.txt" >/dev/null || return 0
   # Sulkeutuneen agentin ruudussa on komentorivi, joka ajaisi viestin komentoina.
-  if ! { on_kaynnissa && ikkuna_on "$nimi" && ! sulkeutunut "$nimi"; }; then echo "Viesti jonossa: istunto $nimi ei ole käynnissä."; return 0; fi
+  if ! agentti_kaynnissa "$nimi"; then echo "Viesti jonossa: istunto $nimi ei ole käynnissä."; return 0; fi
   read -r ruutu _ < <(agentin_ruutu "$nimi")
   if ! mkdir "$lukko" 2>/dev/null; then
     [ "$(ika_s "$lukko")" -ge 60 ] || { echo "Viesti jonossa: edellistä kirjoitetaan."; return 0; }
@@ -420,12 +437,16 @@ kaynnistysvuoro() {
 }
 
 # Merge-vuoro ja selain ovat kansioita, joissa on haltijan nimi (kuka) ja ottoaika (alku). Kesken jäänyt lukko näkyy vanhana.
-haltija() { cat "$1/kuka" 2>/dev/null || echo tuntematon; }
-otettu() { cat "$1/alku" 2>/dev/null || echo 0; }
+haltija() { local kuka; kuka="$(cat "$1/kuka" 2>/dev/null || true)"; echo "${kuka:-tuntematon}"; }
+otettu() { local alku; alku="$(cat "$1/alku" 2>/dev/null || true)"; case "$alku" in ''|*[!0-9]*) echo 0 ;; *) echo "$alku" ;; esac; }
 otettu_min() { echo $(( ($(nyt) - $(otettu "$1")) / 60 )); } # montako minuuttia sitten
-kirjaa_haltija() { mkdir "$1" && nyt > "$1/alku" && printf '%s\n' "$2" > "$1/kuka"; } # kirjaa_haltija <kansio> <nimi>
+kirjaa_haltija() { # kirjaa_haltija <kansio> <nimi>
+  mkdir "$1" || return 1
+  if ! { nyt > "$1/alku" && printf '%s\n' "$2" > "$1/kuka"; }; then rm -rf "$1"; return 1; fi # levy täynnä
+}
 haltijan_tila() { # haltijan_tila <otsikko> <kansio>
-  if [ -d "$2" ]; then echo "$1: $(haltija "$2"), otettu $(kello "$(otettu "$2")") ($(otettu_min "$2") min sitten)."; else echo "$1: vapaa."; fi
+  if [ -d "$2" ] && [ "$(otettu "$2")" = 0 ]; then echo "$1: kirjaus jäi kesken, seuraava pyytäjä saa sen."
+  elif [ -d "$2" ]; then echo "$1: $(haltija "$2"), otettu $(kello "$(otettu "$2")") ($(otettu_min "$2") min sitten)."; else echo "$1: vapaa."; fi
 }
 
 # --- Merge-vuoro --------------------------------------------------------------------------------
@@ -524,7 +545,7 @@ muisti() {
   vapaa="$({ LC_ALL=C free -m 2>/dev/null || true; } | awk '/^Mem:/ {print $7}')" # LC_ALL: free kääntää otsikkonsa
   case "$vapaa" in ''|*[!0-9]*) virhe "vapaan muistin määrää ei saatu selville (free -m)" ;; esac # tuntematon ei ole riittävä
   if [ -z "$raja" ]; then echo "Käytettävissä $vapaa Mt."; return 0; fi
-  case "$raja" in *[!0-9]*) virhe "raja megatavuina" ;; esac
+  case "$raja" in *[!0-9]*|??????????*) virhe "raja megatavuina" ;; esac # liian pitkä luku ei mahdu vertailuun
   if [ "$vapaa" -lt "$raja" ]; then echo "MUISTI VÄHISSÄ: käytettävissä $vapaa Mt, raja $raja Mt."; return 1; fi
   echo "Muisti riittää: käytettävissä $vapaa Mt, raja $raja Mt."
 }
@@ -542,7 +563,7 @@ ajoja_enintaan() { echo "${TIIMI_AJOJA_ENINTAAN:-$(cat "$tilakansio/ajoja" 2>/de
 AJOVALI_S="${TIIMI_AJOVALI_S:-8}"                # uusi ajo alkaa vasta, kun edellisen muistinkäyttö näkyy
 SELAIN_VANHENEE_MIN="${TIIMI_SELAIN_VANHENEE_MIN:-60}"
 
-luku() { case "${1:-}" in ''|*[!0-9]*) virhe "$2 vaatii luvun" ;; esac; }
+luku() { case "${1:-}" in ''|*[!0-9]*|??????????*) virhe "$2 vaatii luvun" ;; esac; }
 elossa() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
 
 # Lyhyt lukko ajojen kirjanpidolle: sen sisällä ei odoteta mitään. Keskeytetty komento vapauttaa omansa (kirjanpito_vapauta):
@@ -1046,8 +1067,9 @@ kaynnista() {
   fi
 
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
-    : > "$kokoonpano"; echo "$valittu" > "$tilakansio/ohjelma"
+    echo "$valittu" > "$tilakansio/ohjelma"
     { git rev-parse -q --verify "$(paahaara 2>/dev/null)" || echo "-"; nyt; } > "$tilakansio/alku"
+    : > "$kokoonpano" # viimeisenä: jos kirjoitus ei onnistu (levy täynnä), edellinen tiimi säilyy
   fi
 
   [ "$kuiva" = 1 ] || rm -f "$tilakansio/lopetettu"
@@ -1061,7 +1083,7 @@ kaynnista() {
         local n=1; while ikkuna_on "lisays-$n" || grep -q "^lisays-$n"$'\t' "$kokoonpano" 2>/dev/null || [[ "$varatut" == *" lisays-$n "* ]]; do n=$((n + 1)); done
         nimi="lisays-$n"
         [ "$kehote" = "/lisays" ] && continue # tyhjää lisäysistuntoa ei lisätä käynnissä olevaan tiimiin
-      elif ikkuna_on "$nimi"; then
+      elif agentti_kaynnissa "$nimi"; then # sulkeutunut agentti saa uuden tehtävän samaan ruutuun
         echo "  $nimi on jo käynnissä, ohitetaan."; continue
       fi
     fi
@@ -1074,7 +1096,7 @@ kaynnista() {
     lukittuna kokoonpano kirjaa_kokoonpano "$nimi" "$(printf '%s\t%s\t%s\t%s' "$nimi" "$tunniste" "$lupatila" "$kehote")"
     [ "$valittu" = claude ] || gemini_alusta "$nimi"
     echo "  $nimi käynnistyy."
-    avaa_ikkuna "$nimi" "$ajo"
+    avaa_agentti "$nimi" "$ajo"
     avattu=$((avattu + 1))
   done
   [ "$kuiva" = 1 ] && return 0
@@ -1111,12 +1133,12 @@ jatka() {
   tarvitsee_tmuxin
   [ "$kuiva" = 1 ] || kaynnistysvuoro
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
-  local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit ruutu
+  local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit
   if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
   else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"; rm -f "$tilakansio/lopetettu"; fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
-    if on_kaynnissa && ikkuna_on "$nimi" && ! sulkeutunut "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
+    if agentti_kaynnissa "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
     if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else
       tapa="aloittaa roolin alusta (keskustelua ei tallessa)"
       # Claude ei käynnisty tunnisteella, jolla on jo tiedosto.
@@ -1128,8 +1150,7 @@ jatka() {
     if [ "$kuiva" = 1 ]; then echo "[$nimi] $tapa: (cd $juuri && $ajo)"; continue; fi
     echo "  $nimi $tapa."
     [ "$(ohjelma)" = claude ] || gemini_uudestaan "$nimi"
-    if on_kaynnissa && ikkuna_on "$nimi"; then read -r ruutu _ < <(agentin_ruutu "$nimi"); tmux respawn-pane -k -t "$ruutu" -c "$TYOKANSIO" bash -c "$(lyhyena "$nimi" "$ajo")"
-    else avaa_ikkuna "$nimi" "$ajo"; fi
+    avaa_agentti "$nimi" "$ajo"
     avattu=$((avattu + 1))
   done <<<"$rivit"
   [ "$kuiva" = 1 ] && return 0
@@ -1176,9 +1197,14 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   kaynnistysvuoro
   # Kokoonpano ensin: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
-  if on_kaynnissa && ikkuna_on "$nimi"; then
+  local ruutu=""; if on_kaynnissa; then read -r ruutu _ < <(agentin_ruutu "$nimi") || true; fi
+  if [ -n "$ruutu" ] || { on_kaynnissa && ikkuna_on "$nimi"; }; then
     sulje_katselut "" "$nimi" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
-    tmux kill-window -t "=$istunto:=$nimi"
+    # Ruutu voi olla siirretty toiseen ikkunaan, tai omassa ikkunassa voi olla toinen agentti: silloin suljetaan vain oma ruutu.
+    if tmux list-panes -t "${ruutu:-=$istunto:=$nimi}" -F '#{@tiimi}|#{@tiimi_ikkuna}' \
+      | awk -F'|' -v n="$nimi" '$1 != "" && ($1 != n || $2 != n) { vain_ruutu = 1 } END { exit !vain_ruutu }'; then
+      if [ -n "$ruutu" ]; then tmux kill-pane -t "$ruutu"; fi
+    else tmux kill-window -t "${ruutu:-=$istunto:=$nimi}"; fi
   fi
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.

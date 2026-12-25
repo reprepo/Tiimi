@@ -33,7 +33,8 @@ mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"
 tila="$HOME/.claude/sessions/$$.json"; trap 'rm -f "$tila"' EXIT
 kirjaa() { printf '{"pid":%s,"sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
 kirjaa
-while read -r rivi; do
+while printf '> '; read -r rivi; do
+  printf '%s: %s\\n' "$nimi" "$rivi" >> "$HOME/saadut"
   case "$rivi" in sulje) break ;; "/clear "*) # vaihtaa tunnisteen ja luo heti tiedoston, joka viittaa edelliseen keskusteluun
     printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"%s","via":"clear"}]}\n' "\${rivi#* }" "$sid" > "$HOME/.claude/projects/p/\${rivi#* }.jsonl"
     sid="\${rivi#* }"; kirjaa ;; esac
@@ -124,6 +125,20 @@ test('merge-vuoro: jonottaja saa vuoron, kun se vapautuu', async t => {
   assert.equal((await b.loppu).koodi, 0); assert.match(y.ok('vuoro', 'tila'), /Vuoro: b/)
 })
 
+// Levy on täynnä: tiedoston voi luoda, mutta siihen ei mahdu mitään.
+const levyTaynna = (y, ...a) => spawnSync('bash', ['-c', 'ulimit -f 0; exec "$0" "$@"', KOMENTO, ...a], { cwd: y.repo, env: y.env, encoding: 'utf8' })
+
+test('täysi levy ei jätä vuoroa eikä selainta lukkoon', t => {
+  const y = ymparisto(t)
+  for (const [komento, kansio] of [['vuoro', 'vuoro'], ['selain', 'selain']]) {
+    assert.notEqual(levyTaynna(y, komento, 'ota', 'a').status, 0); assert.equal(existsSync(join(y.tila, kansio)), false, komento)
+    // Vanhan version jäljiltä kirjaus voi olla kesken: aika on tyhjä.
+    mkdirSync(join(y.tila, kansio)); writeFileSync(join(y.tila, kansio, 'alku'), '')
+    const tila = y.aja(komento, 'tila'); assert.equal(tila.virhe, ''); assert.match(tila.ulos, /kirjaus jäi kesken/)
+    y.ok(komento, 'ota', 'b'); assert.match(y.ok(komento, 'tila'), /: b, otettu/)
+  }
+})
+
 test('merge-vuoro: vanhentunut vuoro siirtyy seuraavalle, tuoreempi ei', t => {
   const y = ymparisto(t); y.ok('vuoro', 'ota', 'a')
   const otettu = min => writeFileSync(join(y.tila, 'vuoro/alku'), `${Math.floor(Date.now() / 1000) - min * 60}\n`)
@@ -196,7 +211,8 @@ test('tuntematon muisti ei ole riittävä', t => {
     const r = y.aja(...a); assert.equal(r.koodi, 1, a.join(' ')); assert.equal(r.ulos, ''); assert.equal(r.virhe, 'tiimi: vapaan muistin määrää ei saatu selville (free -m)\n')
   }
   assert.match(y.ok('tila'), /Selain: vapaa[^]*käynnissä 0\/2, jonossa 0[^]*Päätösjono on tyhjä/) // muu tila näkyy silti
-  y.muisti(1000); assert.match(y.ok('muisti', '1000'), /Muisti riittää: käytettävissä 1000 Mt/); assert.equal(y.aja('muisti', '1001').koodi, 1)
+  y.muisti(1000); assert.match(y.aja('muisti', '9'.repeat(20)).virhe, /raja megatavuina/)
+  assert.match(y.ok('muisti', '1000'), /Muisti riittää: käytettävissä 1000 Mt/); assert.equal(y.aja('muisti', '1001').koodi, 1)
 })
 
 test('keskeytetty ajo lopettaa komentonsa lapsineen ja vapauttaa paikan', async t => {
@@ -631,6 +647,47 @@ test('jatka ei avaa johtajan keskustelua, vaikka agentti ei ole vielä vastannut
   const kutsu = y.kutsut().at(-1), uusi = valinta(kutsu, '--session-id')
   assert.match(uusi, /^[0-9a-f-]{36}$/); assert.notEqual(uusi, alussa[1][1]); assert.ok(!kutsu.includes('--resume')); assert.equal(kutsu.at(-1), '/lisays Jatko. Tee yksi')
   assert.deepEqual(y.kokoonpano(), [alussa[0], [alussa[1][0], uusi, ...alussa[1].slice(2)]])
+})
+
+test('siirretty ruutu: agentti löytyy merkinnällä, saa omat viestinsä eikä käynnisty toiseen kertaan', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1')
+  const ikkuna = nimi => `=${y.istunto}:=${nimi}`, ruutu = nimi => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id} #{pane_pid}')).find(r => r.startsWith(`${nimi} `))
+  const alussa = ['katselmus', 'lisays-1'].map(ruutu), kutsuja = y.kutsut().length, id = alussa[0].split(' ')[1]
+  const ennallaan = () => {
+    const r = y.ok('jatka', '--ei-liity'); for (const n of ['katselmus', 'lisays-1']) assert.match(r, new RegExp(`${n} on käynnissä`))
+    assert.deepEqual(['katselmus', 'lisays-1'].map(ruutu), alussa); assert.equal(y.kutsut().length, kutsuja)
+  }
+  y.tmux('join-pane', '-d', '-s', id, '-t', ikkuna('lisays-1')); ennallaan() // katselmus on vanhempi ruutu
+  writeFileSync(join(y.tila, 'ohjelma'), 'gemini\n') // viestit ovat Gemini-tiimissä
+  assert.match(y.ok('viesti', 'lisays-1', 'vain lisäykselle'), /Viesti toimitettu/)
+  await odota(() => /vain lisäykselle/.test(readFileSync(join(y.koti, 'saadut'), 'utf8')), 'viesti perillä')
+  assert.match(readFileSync(join(y.koti, 'saadut'), 'utf8'), /^Koe repo\.v1: lisays-1: vain lisäykselle$/m)
+  writeFileSync(join(y.tila, 'ohjelma'), 'claude\n')
+  y.tmux('break-pane', '-d', '-s', id, '-n', 'oma'); ennallaan()
+  // Sulkeminen vie vain agentin oman ruudun, ei ikkunaa, johon se on siirretty.
+  y.tmux('join-pane', '-d', '-s', id, '-t', ikkuna('lisays-1')); y.ok('lopeta', 'katselmus', '--kylla')
+  assert.equal(ruutu('katselmus'), undefined); assert.equal(ruutu('lisays-1'), alussa[1]); assert.deepEqual(y.agentit(), { 'lisays-1': 'odottaa' })
+})
+
+test('käyttäjän oma ruutu ei näy agenttina, kun agentin ruutu on suljettu', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
+  const ikkuna = `=${y.istunto}:=lisays-1`, ruudut = () => rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id} #{pane_pid}')), [agentti] = ruudut()
+  y.tmux('split-window', '-d', '-t', ikkuna, `'${SLEEP}' 60; true`); y.tmux('kill-pane', '-t', agentti.split(' ')[0]); const [oma] = ruudut()
+  await odota(() => y.agentit()['lisays-1'] === 'kaatunut', 'agentti näkyy kaatuneena')
+  assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 jatkaa keskustelua/); await y.kaikkiElossa()
+  assert.equal(ruudut().length, 2); assert.ok(ruudut().includes(oma)); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/)
+})
+
+test('sulkeutunut agentti saa uuden tehtävän, vaikka sen ikkuna on auki', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '--katselmus', 'vanha'); await y.sulje('katselmus')
+  assert.match(y.ok('--katselmus', 'uusi tehtävä', '--ei-liity'), /katselmus käynnistyy/); await y.kaikkiElossa()
+  assert.equal(y.kutsut().at(-1).at(-1), '/katselmus uusi tehtävä'); assert.equal(y.ikkunat().filter(n => n === 'katselmus').length, 1)
+  assert.match(y.ok('--katselmus', 'kolmas', '--ei-liity'), /katselmus on jo käynnissä/)
+})
+
+test('epäonnistunut käynnistys ei hävitä edellisen tiimin kokoonpanoa', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const alussa = y.kokoonpano(); y.ok('lopeta', '--kylla')
+  assert.notEqual(levyTaynna(y, '--ei-liity').status, 0); assert.deepEqual(y.kokoonpano(), alussa)
 })
 
 test('jaettu ikkuna: jatka ei sulje työssä olevaa agenttia eikä käyttäjän omaa ruutua', async t => {
