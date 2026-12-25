@@ -4,7 +4,8 @@
 import { spawnSync } from 'node:child_process'
 import readline from 'node:readline'
 import { lue, tila } from './agentit.mjs'
-import { ika, jarjesta, lyhenna, MERKKI, NIMI, tapahtumat, tilanVari, vari, yhteenveto } from './esitys.mjs'
+import { ika, jarjesta, kello, lyhenna, MERKKI, NIMI, osatRiville, sarakkeet, tapahtumat, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
+import { kappale, markdown } from './markdown.mjs'
 
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
 if (!process.stdin.isTTY || !process.stdout.isTTY) { console.error('tiimi katso tarvitsee terminaalin. Sama tekstinä: tiimi agentit'); process.exit(1) }
@@ -13,65 +14,72 @@ const n = { valittu: '', avoinna: null, valilehti: 'raportit', raportti: 0, vier
 let t = tila(tilakansio, repo, istunto), sisalto = null, ajastin
 const nahty = new Set(tapahtumat(t).map(x => x.avain))
 
+// Automaattinen rivitys (?7) on pois: merkki, joka on odotettua leveämpi (esim. ✅), ei saa siirtää muita rivejä.
 const kirjoita = s => process.stdout.write(s)
-const avaaNaytto = () => { kirjoita('\x1b[?1049h\x1b[?25l'); process.stdin.setRawMode(true); process.stdin.resume() }
-const suljeNaytto = () => { process.stdin.setRawMode(false); process.stdin.pause(); kirjoita('\x1b[?25h\x1b[?1049l') }
+const avaaNaytto = () => { kirjoita('\x1b[?1049h\x1b[?25l\x1b[?7l'); process.stdin.setRawMode(true); process.stdin.resume() }
+const suljeNaytto = () => { process.stdin.setRawMode(false); process.stdin.pause(); kirjoita('\x1b[?7h\x1b[?25h\x1b[?1049l') }
 
 const rivit = () => jarjesta(t.agentit).flatMap(a => [{ avain: a.nimi, sid: a.sid, ikkuna: a.ikkuna ? a.nimi : '', otsikko: a.nimi, a, syvyys: 0 },
   ...a.alit.map(x => ({ avain: `${a.nimi}/${x.id}`, sid: a.sid, ali: x.id, ikkuna: a.ikkuna ? a.nimi : '', otsikko: x.kuvaus, a: x, syvyys: x.syvyys }))])
 
-function rivita(teksti, leveys) {
-  return teksti.split('\n').flatMap(r => {
-    const ulos = []; let jaljella = r.replace(/\t/g, '  ')
-    while ([...jaljella].length > leveys) {
-      const pala = [...jaljella].slice(0, leveys).join(''), vali = pala.lastIndexOf(' ')
-      const raja = vali > leveys / 2 ? vali : pala.length
-      ulos.push(jaljella.slice(0, raja)); jaljella = jaljella.slice(raja).replace(/^ /, '')
-    }
-    return [...ulos, jaljella]
-  })
+function listanRivi(r, leveys, s) {
+  const a = r.a, alku = r.syvyys
+    ? `${'  '.repeat(r.syvyys)}└ ${MERKKI[a.tila]} ${lyhenna(r.otsikko, Math.max(20, Math.floor(leveys * 0.45)))}  ${NIMI[a.tila]} ${ika(t.aika, a.toimintaAika)}`
+    : `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${lyhenna(tilanNimi(a), s.tila).padEnd(s.tila)}  ${ika(t.aika, a.toimintaAika).padEnd(6)}`
+  const loppu = lyhenna(`${r.syvyys ? ' · ' : '  '}${toiminta(a)}`, Math.max(0, leveys - [...alku].length))
+  if (r.avain === n.valittu) return vari(7, lyhenna(`${alku}${loppu}`, leveys).padEnd(leveys))
+  return `${vari(tilanVari(a.tila), lyhenna(alku, leveys))}${vari(2, loppu)}`
+}
+
+function piirraLista(leveys, korkeus) {
+  const otsikko = `Tiimi ${repo}  `, kaikki = rivit()
+  const ulos = [`${vari(1, otsikko)}${osatRiville(yhteenveto(t, leveys - otsikko.length), leveys - otsikko.length)}`, '']
+  if (!kaikki.length) return [[...ulos, 'Tiimiä ei ole käynnistetty tässä projektissa.', ...kappale('Käynnistä se kirjoittamalla /tiimi Claude Codessa tai Geminissä.', leveys)], 'q lopeta']
+  const paatoksia = t.paatokset.length, nayta = korkeus < 16 ? 1 : 3, paatokset = []
+  if (paatoksia) {
+    paatokset.push('', vari(33, lyhenna('Päätettävää sinulle. Vastaa johtajan istunnossa: /tiimi päätökset', leveys)))
+    for (const p of t.paatokset.slice(0, nayta)) paatokset.push(vari(33, lyhenna(`? ${p.kuka}: ${p.kysymys}`, leveys)))
+    if (paatoksia > nayta) paatokset.push(vari(33, `  ja ${paatoksia - nayta} muuta`))
+  }
+  const tilaa = Math.max(1, korkeus - 4 - paatokset.length)
+  const i = Math.max(0, kaikki.findIndex(r => r.avain === n.valittu)); n.valittu = kaikki[i].avain
+  const alku = Math.max(0, Math.min(i - Math.floor(tilaa / 2), kaikki.length - tilaa)), s = sarakkeet(t.agentit)
+  ulos.push(...kaikki.slice(alku, alku + tilaa).map(r => listanRivi(r, leveys, s)), ...paatokset)
+  return [ulos, `${kaikki.length > tilaa ? `${i + 1}/${kaikki.length} · ` : ''}↑↓ valitse · Enter lue · a avaa istunto · q lopeta`]
+}
+
+function piirraLuku(leveys, korkeus) {
+  const r = rivit().find(x => x.avain === n.avoinna.avain) ?? n.avoinna, raportit = sisalto.raportit
+  const valittu = raportit[n.raportti], onRaportit = n.valilehti === 'raportit'
+  const nimi = lyhenna(r.syvyys ? `${r.ikkuna || r.avain.split('/')[0]} › ${r.otsikko}` : r.otsikko, Math.max(10, leveys - 40))
+  const teksti = onRaportit
+    ? valittu ? markdown(valittu.teksti, leveys) : ['Ei vielä raportteja. Työvaiheet näkyvät näppäimellä t.']
+    : sisalto.vaiheet.flatMap(v => kappale(`${kello(v.aika, t.aika)}  ${v.laji === 'puhe' ? `“${v.teksti}”` : v.teksti}`, leveys, 7).map(x => v.laji === 'teko' || v.laji === 'tapahtuma' ? vari(2, x) : x))
+  if (!teksti.length) teksti.push('Ei vielä työvaiheita.')
+  const tilaa = Math.max(1, korkeus - 5), enintaan = Math.max(0, teksti.length - tilaa)
+  if (n.vieritys === Infinity) n.vieritys = enintaan
+  n.vieritys = Math.max(0, Math.min(n.vieritys, enintaan))
+  const kohta = enintaan ? ` · ${Math.round(100 * n.vieritys / enintaan)} %` : ''
+  const tieto = !onRaportit ? 'Työvaiheet, uusin alimpana' : valittu ? `Raportti ${n.raportti + 1}/${raportit.length} · ${kello(valittu.aika, t.aika)}${valittu.kenelle ? ` · viesti: ${valittu.kenelle}` : ''}` : 'Raportit'
+  // Vain ne näppäimet, jotka tässä kohdassa tekevät jotain.
+  const nappaimet = ['Esc takaisin', enintaan && '↑↓ vieritä', onRaportit ? 't työvaiheet' : 'r raportit',
+    onRaportit && n.raportti < raportit.length - 1 && 'v vanhempi', onRaportit && n.raportti > 0 && 'u uudempi', 'a istunto', 'q lopeta']
+  return [[`${vari(1, nimi)}  ${vari(tilanVari(r.a.tila), lyhenna(`${MERKKI[r.a.tila]} ${tilanNimi(r.a)}`, leveys - [...nimi].length - 2))}`,
+    vari(2, lyhenna(tieto, leveys - kohta.length) + kohta), '', ...teksti.slice(n.vieritys, n.vieritys + tilaa)], nappaimet.filter(Boolean).join(' · ')]
 }
 
 function piirra() {
   const leveys = process.stdout.columns || 80, korkeus = process.stdout.rows || 24
-  const kello = aika => aika ? new Date(aika).toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' }) : ''
-  let ulos = [], alarivi
-  if (!n.avoinna) {
-    ulos.push(`${vari(1, `Tiimi ${repo}`)}  ${yhteenveto(t).map(([x, h]) => vari(h ? 33 : 0, x)).join(' · ')}`, '')
-    const kaikki = rivit(), tilaa = korkeus - 5 - Math.min(3, t.paatokset.length)
-    const i = Math.max(0, kaikki.findIndex(r => r.avain === n.valittu)); n.valittu = kaikki[i]?.avain ?? ''
-    const alku = Math.max(0, Math.min(i - Math.floor(tilaa / 2), kaikki.length - tilaa))
-    for (const r of kaikki.slice(alku, alku + tilaa)) {
-      const nimi = `${'  '.repeat(r.syvyys)}${r.syvyys ? '└ ' : ''}${MERKKI[r.a.tila]} ${r.otsikko}`
-      const teksti = `${lyhenna(nimi, 32).padEnd(33)}${lyhenna(`${NIMI[r.a.tila]}${r.a.syy ? `: ${r.a.syy}` : ''}`, 28).padEnd(29)}${ika(t.aika, r.a.toimintaAika).padEnd(8)}${r.a.toiminta}`
-      ulos.push(r.avain === n.valittu ? vari(7, lyhenna(teksti, leveys).padEnd(leveys)) : vari(tilanVari(r.a.tila), lyhenna(teksti, leveys)))
-    }
-    if (!kaikki.length) ulos.push('Tiimiä ei ole käynnistetty.')
-    for (const p of t.paatokset.slice(0, 3)) ulos.push(vari(33, lyhenna(`? ${p.kuka}: ${p.kysymys}`, leveys)))
-    alarivi = '↑↓ valitse · Enter lue · a avaa istunto · q lopeta'
-  } else {
-    const r = rivit().find(x => x.avain === n.avoinna.avain) ?? n.avoinna, raportit = sisalto.raportit
-    const valittu = raportit[n.raportti]
-    ulos.push(`${vari(1, r.otsikko)}  ${vari(tilanVari(r.a.tila), NIMI[r.a.tila])}`)
-    ulos.push(n.valilehti === 'raportit'
-      ? vari(2, valittu ? `Raportti ${n.raportti + 1}/${raportit.length} · ${kello(valittu.aika)}${valittu.kenelle ? ` · viesti: ${valittu.kenelle}` : ''}` : 'Ei vielä raportteja')
-      : vari(2, 'Työvaiheet, uusin alimpana'), '')
-    const teksti = n.valilehti === 'raportit' ? rivita(valittu?.teksti ?? '', leveys) : sisalto.vaiheet.flatMap(v => rivita(`${kello(v.aika)}  ${v.teksti}`, leveys))
-    const tilaa = korkeus - 5, enintaan = Math.max(0, teksti.length - tilaa)
-    if (n.vieritys === Infinity) n.vieritys = enintaan
-    n.vieritys = Math.max(0, Math.min(n.vieritys, enintaan))
-    ulos.push(...teksti.slice(n.vieritys, n.vieritys + tilaa))
-    alarivi = `r raportit · t työvaiheet · v/u vanhempi/uudempi · ↑↓ vieritä · a avaa istunto · Esc takaisin${enintaan ? ` · ${Math.round(100 * n.vieritys / enintaan)} %` : ''}`
-  }
+  let [ulos, alarivi] = (n.avoinna ? piirraLuku : piirraLista)(leveys, korkeus)
   ulos = ulos.slice(0, korkeus - 2)
   while (ulos.length < korkeus - 2) ulos.push('')
   ulos.push(vari(33, lyhenna(n.ilmoitus, leveys)), vari(2, lyhenna(alarivi, leveys)))
-  kirjoita(`\x1b[H${ulos.map(r => `${r}\x1b[K`).join('\r\n')}\x1b[J`)
+  kirjoita(`\x1b[H${ulos.map(r => `\x1b[2K${r}`).join('\r\n')}\x1b[J`)
 }
 
 function paivita() {
   t = tila(tilakansio, repo, istunto)
-  const uudet = tapahtumat(t).filter(x => !nahty.has(x.avain))
+  const uudet = tapahtumat(t, 'sinua').filter(x => !nahty.has(x.avain))
   for (const x of uudet) nahty.add(x.avain)
   if (uudet.length) { n.ilmoitus = `${uudet.length > 1 ? `(${uudet.length}) ` : ''}${uudet.at(-1).teksti}`; kirjoita('\x07') }
   if (n.avoinna) {
