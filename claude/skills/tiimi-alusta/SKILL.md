@@ -88,7 +88,7 @@ Yksi AskUserQuestion-kierros. Kerro kysymyksessä, mitä löysit, ja ehdota sit�
 
 - **Pushsääntö**: kaikki roolit saavat pushata, kun testit ovat vihreät / vain korjaukset (bugijahti ja
   katselmus) / aina kysytään. Jos push laukaisee julkaisun, sano se kysymyksessä. Jos etärepoa ei ole, älä kysy
-  tätä: kirjaa osioon, että etärepoa ei ole eikä mitään pushata, ja jätä työpuun komennosta pois etuliite `origin/`.
+  tätä: kirjaa osioon, että etärepoa ei ole eikä mitään pushata.
 - **Agenttien enimmäismäärä**: ehdota koneen muistin perusteella.
 - **Avointen asioiden lista**: olemassa oleva tiedosto, uusi `docs/AVOIMET.md` tai ei listaa.
 - **Vienti repoon**: commit ja push päähaaraan / commit omaan haaraan / jätä commitoimatta.
