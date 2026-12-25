@@ -8,6 +8,9 @@ description: "Näyttää agenttitiimin tilanteen projektissa: avoimet työpuut j
 Kerää tilanne ja näytä se tiiviisti. Tämä komento vain lukee: älä muokkaa, mergeä, poista tai pushaa mitään.
 Ainoa sallittu muutos on `git fetch origin`. Älä aja `tiimi`-komennon muuttavia alikomentoja.
 
+Jos `git remote` ei tulosta mitään, projektilla ei ole etärepoa: jätä `git fetch origin` pois ja käytä haaran
+`origin/<päähaara>` tilalla haaraa `<päähaara>`.
+
 ## Kerää
 
 1. `git fetch origin`, päähaaran nimi projektin `CLAUDE.md`:n osiosta "Tiimityö" (muuten `origin/HEAD`).
