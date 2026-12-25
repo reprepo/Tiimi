@@ -49,7 +49,7 @@ const haeLoki = async ($: EngineInterface) => {
     const loki = JSON.parse(await tiimiKomento($, ['lue', valinta.sid, ...(valinta.ali ? [valinta.ali] : [])])) as Loki
     await paivitaNakyma({ loki, virhe: null })
   } catch (v) { // edellinen sisältö jää näkyviin
-    $.ui.log(`tiimi-agentit: ${virheteksti(v)}`)
+    if ((await read($, nakyma)).virhe !== virheteksti(v)) $.ui.log(virheteksti(v))
     await paivitaNakyma({ virhe: virheteksti(v) })
   }
 }
@@ -77,8 +77,8 @@ const ilmoita = async ($: EngineInterface, nyt: Tiimi) => {
 
 // Yksittäinen virhe menee ohi seuraavalla haulla. Kolmannesta alkaen lista kertoo, ettei se ole ajan tasalla.
 const paivitaTaiKerro = ($: EngineInterface) => paivita($).catch(async v => {
-  viimeisinVirhe = virheteksti(v)
-  $.ui.log(`tiimi-agentit: ${viimeisinVirhe}`)
+  // Rivi näkyy keskustelussa: sama virhe kirjataan kerran eikä joka haulla.
+  if (viimeisinVirhe !== virheteksti(v)) $.ui.log(viimeisinVirhe = virheteksti(v))
   if (++virheita === 3) await update($, vanhentunut, () => true)
 })
 
@@ -90,7 +90,7 @@ const paivita = async ($: EngineInterface) => {
     await ilmoita($, nyt)
     await update($, tiimi, () => nyt)
     await update($, uudet, u => { const jaljella = listassa(nyt, u); return jaljella.length === u.length ? u : jaljella })
-    virheita = 0
+    virheita = 0; viimeisinVirhe = ''
     if (await read($, vanhentunut)) await update($, vanhentunut, () => false)
     if (await paneeliAuki($)) await haeLoki($)
   } finally {
