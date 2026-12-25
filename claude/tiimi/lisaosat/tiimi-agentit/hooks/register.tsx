@@ -31,6 +31,7 @@ let kesken = false
 let kierros = 0
 let virheita = 0 // peräkkäisiä epäonnistuneita hakuja
 let viimeisinVirhe = ''
+let avataan = false // toinen painallus ennen terminaalin luovutusta näyttäisi turhan virheen
 let edellinen: Tiimi | null = null
 let ilmoitetut: Set<string> | null = null // null = ensimmäinen haku: vanhoista tapahtumista ei ilmoiteta
 
@@ -141,16 +142,25 @@ const vaihdaNakyma = async ($: EngineInterface, valinta: Valinta) => {
 const avaaIstunto = async ($: EngineInterface, nimi: string) => {
   // Tulos kerrotaan näkymässä itsessään: se peittää koko ruudun, joten toast jäisi sen alle eikä napista näyttäisi tapahtuvan mitään.
   const kerro = (ilmoitus: string | null) => update($, nakyma, n => ({ ...n, ilmoitus }))
-  await kerro(null)
+  if (avataan) return
+  avataan = true
   try {
+    await kerro(null)
     const r = await $.process.run(['tiimi', 'avaa', nimi], { cwd: juuri ?? hakemisto, terminal: true })
-    if (r.exitCode !== 0) return kerro(`Istuntoa ${nimi} ei voitu avata. Syy: tiimi avaa ${nimi} · palauta: /tiimi jatka`)
+    if (r.exitCode !== 0) {
+      // Terminaalissa ajetun komennon tuloste ei tule lisäosalle. Sama komento ilman terminaalia kertoo syyn eikä avaa mitään.
+      const syy = (await tiimiKomento($, ['avaa', nimi]).then(() => '', virheteksti)).replace(/^tiimi: /, '')
+      const tunnettu = syy && !syy.includes('tarvitsee terminaalin')
+      return await kerro(`Istuntoa ${nimi} ei voitu avata${tunnettu ? `: ${syy}` : ''}${syy.includes('siirretty') ? '' : ' · palauta: /tiimi jatka'}`)
+    }
     // tiimi lopeta <ikkuna> päättää myös katselun: ilman ilmoitusta agentti vain katoaisi listasta.
     const nyt = JSON.parse(await tiimiKomento($, ['agentit', '--json']).catch(() => 'null')) as Tiimi | null
     if (nyt && !nyt.agentit.some(a => a.nimi === nimi)) await kerro(`${nimi} suljettiin`)
   } catch (v) {
     // Claude Code ei anna terminaalia esimerkiksi silloin, kun käynnissä oleva vuoro alkoi toisen istunnon viestistä.
     await kerro(`Claude Code ei anna avata istuntoa juuri nyt. Yritä uudestaan, kun tämä vuoro on päättynyt, tai aja toisessa terminaalissa projektin kansiossa: tiimi avaa ${nimi} (${virheteksti(v).replace(/^.* refused: /, '')})`)
+  } finally {
+    avataan = false
   }
 }
 
@@ -256,12 +266,13 @@ export const register: Register = on => {
           {kohde && <Text color={VARI[kohde.tila]}>{`  ${MERKKI[kohde.tila]} ${NIMI[kohde.tila]}`}</Text>}
           {kohde && t && <Text dimColor>{`  viimeksi ${ika(t.aika, kohde.toimintaAika)}`}</Text>}
         </Text>
+        {/* Avaamista ei jäädä odottamaan: katselu kestää kauan, ja Claude Code antaa painallukselle vain 10 sekuntia. */}
         <Box gap={1} flexWrap="wrap">
           <Button key="raportit" hotkey="r" label="r Raportit" variant={n.valilehti === 'raportit' ? 'primary' : 'secondary'} onPress={vaihda('raportit')} />
           <Button key="vaiheet" hotkey="t" label="t Työvaiheet" variant={n.valilehti === 'vaiheet' ? 'primary' : 'secondary'} onPress={vaihda('vaiheet')} />
           {n.valilehti === 'raportit' && i + 1 < raportit.length && <Button key="vanhempi" hotkey="v" label="v Vanhempi" onPress={nayta(i + 1)} />}
           {n.valilehti === 'raportit' && i > 0 && <Button key="uudempi" hotkey="u" label="u Uudempi" onPress={nayta(i - 1)} />}
-          <Button key="istunto" hotkey="a" label={v.ali ? `a Avaa ${v.nimi}` : 'a Avaa istunto'} onPress={() => avaaIstunto($, v.nimi)} />
+          <Button key="istunto" hotkey="a" label={v.ali ? `a Avaa ${v.nimi}` : 'a Avaa istunto'} onPress={() => { void avaaIstunto($, v.nimi) }} />
           {v.ali && <Button key="palaa" hotkey="p" label="p Palaa" onPress={() => vaihdaNakyma($, { nimi: v.nimi, sid: a?.sid || v.sid, ali: null, kuvaus: v.nimi })} />}
           <Button key="sulje" hotkey="q" role="dismiss" label="q Sulje" onPress={() => $.ui.close({ id: PANEELI })} />
         </Box>

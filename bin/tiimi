@@ -363,11 +363,11 @@ avaa() {
     read -r ikkuna _ < <(tmux display-message -p -t "$ruutu" '#{window_id}')
     nayta=(select-window -t "=$katselu:$ikkuna"); [ "$(tmux display-message -p -t "$ikkuna" '#{@tiimi}|#{window_name}')" = "|$nimi" ] || nayta+=(\; select-pane -t "$ruutu")
   fi
-  # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
+  # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana. Sisemmälle tmuxille näppäin annetaan kahdesti.
   local -a palvelin=(); [ -n "${TMUX:-}" ] && palvelin=(-S "${TMUX%%,*}")
   env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option detach-on-destroy on \; set-option status-right-length 60 \; \
-    set-option status-right " Ctrl-b d: takaisin johtajan luo " \; "${nayta[@]}" || tulos=$?
+    set-option status-right " ${TMUX:+Ctrl-b }Ctrl-b d: takaisin johtajan luo " \; "${nayta[@]}" || tulos=$?
   if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>
   return "$tulos"
 }

@@ -94,7 +94,7 @@ Tiimi lisays-2 odottaa sinua · 1 päätös sinulle · 2 töissä · 1 odottaa �
 | `r` / `t` | agentin raportit / työvaiheet |
 | `v` / `u` | vanhempi / uudempi raportti |
 | `a` | avaa agentin oman istunnon, jossa voit lukea ja kirjoittaa |
-| `Ctrl-b d` | palaa agentin istunnosta johtajan luo |
+| `Ctrl-b d` | palaa agentin istunnosta johtajan luo. Jos johtaja on itse tmuxissa: `Ctrl-b Ctrl-b d` |
 | `Esc` | sulkee lukunäkymän |
 
 Saat ilmoituksen, kun agentti odottaa sinua, istunto kaatuu, uusi raportti valmistuu tai sinulle tulee päätettävää. Lista
