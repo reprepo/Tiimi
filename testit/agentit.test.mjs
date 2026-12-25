@@ -143,14 +143,19 @@ test('omaa aliagenttiaan pitkään odottava aliagentti on töissä, pysäytetty 
 
 test('aliagentin itse pysäyttämä aliagentti ei pidä istuntoa töissä', t => {
   const y = ymparisto(t, ['a']); y.kokoonpano(['a']); y.istunto('a', { startedAt: Date.now() - 3600e3 }); y.loki('a', puhe('m1', 'x') + loppu)
-  const ilmoitukset = lahde => rivi({ type: 'user', isMeta: true, origin: { kind: lahde }, timestamp: new Date(Date.now() - 500e3).toISOString(), message: { content: '[SYSTEM NOTIFICATION - NOT USER INPUT]\n\n<task-notification>\n<task-id>A1</task-id>\n<status>stopped</status>\n<summary>x</summary>' } })
-  const nyt = lahde => {
+  const timestamp = new Date(Date.now() - 500e3).toISOString(), ilmoitus = (id, status, summary = 'x') => `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`
+  const kayttajana = (kind, ...i) => rivi({ type: 'user', isMeta: true, origin: { kind }, timestamp, message: { content: `[SYSTEM NOTIFICATION - NOT USER INPUT]\n\n${i.join('\n\n')}` } })
+  const liitteena = (...i) => rivi({ attachment: { type: 'queued_command', prompt: i.join('\n\n'), commandMode: 'task-notification' }, type: 'attachment', timestamp })
+  const nyt = ilmoitukset => {
+    rmSync(join(y.juuri, 'tila/agentit.json'), { force: true })
     y.ali('a', 'A1', { description: 'Lapsi', spawnDepth: 2, parentAgentId: 'A' }, teko('m1', 'Bash', { command: 'x' }), 600e3)
-    y.ali('a', 'A', { description: 'Vanhempi', finished: true }, teko('m1', 'Agent', { description: 'Lapsi' }) + ilmoitukset(lahde) + teko('m2', 'SubagentHandback', { message: 'Valmis.' }), 400e3)
+    y.ali('a', 'A', { description: 'Vanhempi', finished: true }, teko('m1', 'Agent', { description: 'Lapsi' }) + ilmoitukset + teko('m2', 'SubagentHandback', { message: 'Valmis.' }), 400e3)
     const [a] = y.tila().agentit; return [a.tila, a.alit.find(x => x.id === 'A1').tila]
   }
-  assert.deepEqual(nyt('peer'), ['toissa', 'toissa']) // toisen istunnon viestissä lainattu ilmoitus ei ole pysäytys
-  rmSync(join(y.juuri, 'tila/agentit.json')); assert.deepEqual(nyt('task-notification'), ['odottaa', 'keskeytynyt'])
+  const seis = ilmoitus('A1', 'stopped'), muu = ilmoitus('b1', 'completed')
+  // Toisen istunnon viestissä tai toisen työn tuloksessa lainattu ilmoitus ei ole pysäytys.
+  for (const r of [kayttajana('peer', seis), liitteena(muu), liitteena(ilmoitus('b1', 'completed', `lainaus: ${seis}`))]) assert.deepEqual(nyt(r), ['toissa', 'toissa'], r)
+  for (const r of [kayttajana('task-notification', seis), kayttajana('task-notification', muu, seis), liitteena(seis), liitteena(muu, seis)]) assert.deepEqual(nyt(r), ['odottaa', 'keskeytynyt'], r)
 })
 
 test('valtava rivi lokin lopussa ei tyhjennä viimeisintä toimintaa', t => {

@@ -181,6 +181,17 @@ test('saman tilan aikana toistuva kaatuminen erottuu edellisestä', t => {
   assert.notEqual(alkoi(1000), alkoi(2000))
 })
 
+test('jatketun istunnon toinen kirjautumispyyntö erottuu ensimmäisestä', t => {
+  const y = ymparisto(t), alkoi = kaynnistetty => { y.kirjaa('a', { tila: 'authenticating', kaynnistetty }); const [a] = y.tila().agentit; assert.equal(a.syy, 'kirjautuminen'); return a.alkoi }
+  assert.notEqual(alkoi(1000), alkoi(2000)); assert.equal(alkoi(2000), alkoi(2000))
+})
+
+test('syöte ilman tilaa säilyttää edellisen tilan', t => {
+  const y = ymparisto(t); y.kirjaa('a', {}); y.loki('sid-a', vastaus('Valmis.'))
+  y.aja('tilarivi.mjs', [], { syote: '{"conversation_id":"sid-a"}', env: { TIIMI_NIMI: 'a', TIIMI_TILAKANSIO: join(y.juuri, 'tila') } })
+  assert.equal(JSON.parse(readFileSync(join(y.juuri, 'tila/gemini/a.json'), 'utf8')).tila, 'idle')
+})
+
 test('vajaa syöte ei hävitä istunnon tunnistetta eikä käyttäjän omaa tilariviä', t => {
   const y = ymparisto(t), polku = join(y.juuri, 'tila/gemini/a.json')
   y.kirjaa('a', { tila: 'working' })
