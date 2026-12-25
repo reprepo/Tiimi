@@ -3,7 +3,7 @@
 // verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -213,6 +213,12 @@ test('tauko ja keskeytys tavoittavat myös lapsen, jolla on oma prosessiryhmä',
   await odota(() => existsSync(pidi), 'ajo käynnistyy'); const pid = readFileSync(pidi, 'utf8').trim()
   assert.match(y.ok('hiljaa', 'm', '--', 'cut', '-d ', '-f3', `/proc/${pid}/stat`), /^T/)
   a.kill('SIGTERM'); assert.equal((await a.loppu).koodi, 143); await odota(() => !existsSync(`/proc/${pid}`), 'lapsi päättyy')
+})
+
+test('ilman pkilliä ajoa ja hiljaista hetkeä ei aloiteta', t => {
+  const y = ymparisto(t), PATH = join(y.juuri, 'ohjelmat'); mkdirSync(PATH)
+  for (const o of ['bash', 'git', 'sed', 'basename', 'cksum', 'cut', 'mkdir', 'awk', 'tr', 'date', 'cat']) symlinkSync(mista(o), join(PATH, o))
+  for (const a of [['ajo', 'a', '--', 'true'], ['hiljaa', 'a', '--', 'true']]) { const r = y.aja(...a, { env: { PATH } }); assert.equal(r.koodi, 1); assert.match(r.virhe, /pkill puuttuu/) }
 })
 
 test('ajojono: mahdoton muistivaatimus hylätään, ja odotuksen syy näkyy', async t => {
