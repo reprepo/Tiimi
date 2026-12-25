@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { elossa, loppurivit, lueJson, rajaaAliagentit, rivina, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
 
-const KOTI = process.env.TIIMI_GEMINI_KOTI || join(homedir(), '.gemini', 'antigravity-cli')
+export const KOTI = process.env.TIIMI_GEMINI_KOTI || join(homedir(), '.gemini', 'antigravity-cli')
 const KAYNNISTYS_KESTAA_MS = 90e3
 const HILJAA_ENINTAAN_MS = 45 * 60e3 // aliagentti, jonka loki ei ole kasvanut tässä ajassa, on pysähtynyt
 
