@@ -229,6 +229,7 @@ maara() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $3"; fi; } # maara <l
 istunnon_nimella() { case "$1" in ''|-*) virhe "$2 vaatii istunnon nimen" ;; esac; } # istunnon_nimella <nimi> <komento>
 yksi_rivi() { printf '%s' "$1" | tr '\n\t' '  '; }
 nyt() { date +%s; }
+ika_s() { echo $(( $(nyt) - $(stat -c %Y "$1" 2>/dev/null || nyt) )); } # montako sekuntia tiedoston tai kansion muutoksesta on
 kello() { date -d "@$1" '+%d.%m. %H:%M' 2>/dev/null || date -r "$1" '+%d.%m. %H:%M'; }
 
 # --- tmux ---------------------------------------------------------------------------------------
@@ -375,7 +376,7 @@ toimita() ( # oma alikuori: lukko vapautuu aina
   compgen -G "$viestit/$nimi/*.txt" >/dev/null || return 0
   if ! { on_kaynnissa && ikkuna_on "$nimi"; }; then echo "Viesti jonossa: istunto $nimi ei ole käynnissä."; return 0; fi
   if ! mkdir "$lukko" 2>/dev/null; then
-    [ $(( $(nyt) - $(stat -c %Y "$lukko" 2>/dev/null || nyt) )) -ge 60 ] || { echo "Viesti jonossa: edellistä kirjoitetaan."; return 0; }
+    [ "$(ika_s "$lukko")" -ge 60 ] || { echo "Viesti jonossa: edellistä kirjoitetaan."; return 0; }
   fi
   trap 'rmdir "$lukko" 2>/dev/null || true' EXIT
   for f in "$viestit/$nimi"/*.txt; do
@@ -393,15 +394,16 @@ toimita() ( # oma alikuori: lukko vapautuu aina
 )
 
 # lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
+tarvitsee_flockin() { command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"; }
 lukittuna() {
-  command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
+  tarvitsee_flockin
   ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
 }
 
 # Yksi komento kerrallaan käynnistää, jatkaa tai sulkee istuntoja. Muuten kaksi istuntoa voisi saada saman nimen, tai tiimi jatka
 # avaisi juuri suljetun. Vuoro kestää komennon loppuun tai liittymiseen asti ja vapautuu, vaikka prosessi kuolisi.
 kaynnistysvuoro() {
-  command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
+  tarvitsee_flockin
   exec 8>"$tilakansio/kaynnistys.flock"
   flock -n 8 || { echo "Odotetaan, että toinen käynnistys tai sulkeminen valmistuu."; flock 8; }
   valitse_istunto # odottaessa on voinut käynnistyä samannimisen repon tiimi
@@ -538,7 +540,7 @@ kirjanpito_minulla=0
 kirjanpito_kiinni() {
   mkdir -p "$ajot/jono" "$ajot/kaynnissa"
   while ! mkdir "$ajot/lukko" 2>/dev/null; do
-    local ika; ika=$(( $(nyt) - $(stat -c %Y "$ajot/lukko" 2>/dev/null || nyt) ))
+    local ika; ika="$(ika_s "$ajot/lukko")"
     if [ "$ika" -ge 30 ]; then rmdir "$ajot/lukko" 2>/dev/null || true; fi
     sleep 0.2
   done
@@ -581,15 +583,18 @@ ajot_siivoa() {
     elossa "$(basename "$f")" || rm -f "$f"
   done
   if [ -d "$hiljaisuus" ] && ! elossa "$(cat "$hiljaisuus/pid" 2>/dev/null)"; then
-    if [ $(( $(nyt) - $(stat -c %Y "$hiljaisuus" 2>/dev/null || nyt) )) -ge 5 ]; then
+    if [ "$(ika_s "$hiljaisuus")" -ge 5 ]; then
       rm -rf "$hiljaisuus"; viesti_ajoille CONT
     fi
   fi
 }
 
+tarkista_ajot() { kirjanpito_kiinni; ajot_siivoa; kirjanpito_auki; }
+
 ajoja_kaynnissa() { find "$ajot/kaynnissa" -type f 2>/dev/null | wc -l; }
-jonon_alku() { { cat "$ajot"/jono/* 2>/dev/null || true; } | sort -t$'\t' -k1,1n -k2,2n -k3,3n | sed -n "1,${1}p" | cut -f3; }
-jonon_karki() { jonon_alku 1; }
+jono() { { cat "$ajot"/jono/* 2>/dev/null || true; } | sort -t$'\t' -k1,1n -k2,2n -k3,3n; } # rivit vuorojärjestyksessä
+jonon_alku() { jono | sed -n "1,${1}p" | cut -f3; } # ensimmäisten prosessit
+jonon_pituus() { find "$ajot/jono" -type f | wc -l; }
 
 ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se on vielä käynnissä
   kirjanpito_vapauta; rm -f "$ajot/jono/$$"
@@ -621,12 +626,12 @@ ajo() {
   [ "${koneessa:-0}" = 0 ] || [ "$raja" -lt "$koneessa" ] || virhe "ajo vaatii muistia $raja Mt, mutta koneessa on yhteensä $koneessa Mt"
   ajo_pid=""
   trap ajo_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
-  kirjanpito_kiinni; ajot_siivoa; kirjanpito_auki # vanhat jäljet pois ennen omaa merkintää
+  tarkista_ajot # vanhat jäljet pois ennen omaa merkintää
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tarkeys" "$(nyt)" "$$" "$(yksi_rivi "$nimi")" "$raja" "$(yksi_rivi "$*")" > "$ajot/jono/$$"
   while [ -z "$ajo_pid" ]; do
     kirjanpito_kiinni; ajot_siivoa
     local edellinen; edellinen="$(cat "$ajot/edellinen" 2>/dev/null || echo 0)"
-    if [ ! -d "$hiljaisuus" ] && [ "$(jonon_karki)" = "$$" ] && [ "$(ajoja_kaynnissa)" -lt "$(ajoja_enintaan)" ] \
+    if [ ! -d "$hiljaisuus" ] && [ "$(jonon_alku 1)" = "$$" ] && [ "$(ajoja_kaynnissa)" -lt "$(ajoja_enintaan)" ] \
       && [ $(( $(nyt) - edellinen )) -ge "$AJOVALI_S" ] && muisti "$raja" >/dev/null; then
       setsid nice -n 19 "$@" & ajo_pid=$! # nice: käyttäjän omat ohjelmat menevät edelle
       printf '%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$(nyt)" "$(yksi_rivi "$*")" > "$ajot/kaynnissa/$ajo_pid"
@@ -635,11 +640,11 @@ ajo() {
     kirjanpito_auki
     # Jonon neljä ensimmäistä kyselevät tiheästi, jotta vapaa paikka täyttyy heti. Muut harvemmin, ettei pitkä jono kuormita konetta.
     if [ -z "$ajo_pid" ]; then
-      if jonon_alku 4 | grep -qx "$$"; then sleep 3; else sleep $(( 5 + 2 * $(find "$ajot/jono" -type f | wc -l) )); fi
+      if jonon_alku 4 | grep -qx "$$"; then sleep 3; else sleep $(( 5 + 2 * $(jonon_pituus) )); fi
     fi
   done
   while elossa "$ajo_pid"; do
-    [ -d "$hiljaisuus" ] && { kirjanpito_kiinni; ajot_siivoa; kirjanpito_auki; }
+    [ -d "$hiljaisuus" ] && tarkista_ajot
     sleep 1
   done
   local tulos=0; wait "$ajo_pid" || tulos=$?
@@ -647,18 +652,18 @@ ajo() {
 }
 
 ajo_tila() {
-  kirjanpito_kiinni; ajot_siivoa; kirjanpito_auki
+  tarkista_ajot
   local f nimi alku komento
-  echo "Ajoja käynnissä $(ajoja_kaynnissa)/$(ajoja_enintaan), jonossa $(find "$ajot/jono" -type f | wc -l)."
+  echo "Ajoja käynnissä $(ajoja_kaynnissa)/$(ajoja_enintaan), jonossa $(jonon_pituus)."
   for f in "$ajot"/kaynnissa/*; do
     [ -f "$f" ] || continue
     IFS=$'\t' read -r nimi alku komento < "$f"
     printf '  käynnissä: %s, %d min, %.70s\n' "$nimi" $(( ($(nyt) - alku) / 60 )) "$komento"
   done
-  { cat "$ajot"/jono/* 2>/dev/null || true; } | sort -t$'\t' -k1,1n -k2,2n -k3,3n | while IFS=$'\t' read -r tarkeys _ _ nimi raja komento; do
+  jono | while IFS=$'\t' read -r tarkeys _ _ nimi raja komento; do
     printf '  jonossa: %s, tärkeys %s%s, %.70s\n' "$nimi" "$tarkeys" "$(muisti "$raja" >/dev/null 2>&1 || echo ", odottaa muistia ($raja Mt)")" "$komento"
   done
-  if [ -d "$hiljaisuus" ]; then echo "  Hiljainen hetki: $(cat "$hiljaisuus/kuka" 2>/dev/null || echo tuntematon), ajot ovat tauolla."; fi
+  if [ -d "$hiljaisuus" ]; then echo "  Hiljainen hetki: $(haltija "$hiljaisuus"), ajot ovat tauolla."; fi
 }
 
 hiljaa_lopeta() {

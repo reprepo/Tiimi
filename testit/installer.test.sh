@@ -110,6 +110,12 @@ testi_erikoiset() {
   k="$(koti tiedosto)"; mkdir -p "$k/.claude/skills"; echo oma > "$k/.claude/skills/tiimi"; u="$(aja "$k")"
   ok "tiedosto kansion paikalla: syy kerrotaan eikä mitään asenneta" 'grep -q "paikalla on tiedosto: $k/.claude/skills/tiimi" <<<"$u" && [ ! -e $k/.local/share/tiimi/agentit.mjs ]' || { echo "$u"; return 1; }
 }
+testi_pitka_luettelo() { # keskeytyneet asennukset kasvattavat luetteloa
+  local k r; k="$(koti pitka)"; r="$k/.gemini/config/skills/tiimi/SKILL.md"
+  printf '#!/bin/bash\n' > "$k/ohjelmat/agy"; chmod +x "$k/ohjelmat/agy"; aja "$k" >/dev/null; [ -f "$r" ] || { echo "VIKA  Gemini-rooleja ei asennettu"; return 1; }
+  printf '%064d  /ei-ole/%0100000d\n' 0 0 >> "$k/.local/share/tiimi/asennetut.sha256"; rm "$k/ohjelmat/agy"; aja "$k" >/dev/null
+  ok "Gemini-roolit säilyvät päivityksessä, vaikka luettelo on pitkä eikä agy ole polussa" '[ -f $r ]'
+}
 testi_keskeytynyt() {
   local k mv; k="$(koti keskeytynyt)"; mv="$(readlink "$k/ohjelmat/mv")"; rm "$k/ohjelmat/mv"
   printf '#!/bin/bash\n[ "${@: -1}" = "%s/.claude/tiimi/SAANNOT.md" ] && { kill -TERM $PPID; exit 1; }\nexec %s "$@"\n' "$k" "$mv" > "$k/ohjelmat/mv"; chmod +x "$k/ohjelmat/mv"
@@ -119,6 +125,6 @@ testi_keskeytynyt() {
   ok "keskeytyneen asennuksen voi poistaa" '[ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude/skills ]' || { find "$k/.claude" "$k/.local"; return 1; }
 }
 
-pidit=(); for t in uusi muokattu puuttuvat gemini vanha_versio katkennut paivita klooni erikoiset keskeytynyt; do "testi_$t" & pidit+=($!); done
+pidit=(); for t in uusi muokattu puuttuvat gemini vanha_versio katkennut paivita klooni erikoiset pitka_luettelo keskeytynyt; do "testi_$t" & pidit+=($!); done
 viat=0; for p in "${pidit[@]}"; do wait "$p" || viat=$((viat + 1)); done
 [ "$viat" = 0 ] && echo "Kaikki läpi." || { echo "Epäonnistuneita ryhmiä: $viat"; exit 1; }
