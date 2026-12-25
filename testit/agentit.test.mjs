@@ -14,12 +14,12 @@ const teko = (id, name, input) => rivi({ type: 'assistant', uuid: `u-${id}`, tim
 const loppu = rivi({ type: 'system', subtype: 'turn_duration', timestamp: new Date(T0).toISOString() })
 
 // Keinotekoinen ~/.claude, tilakansio ja tmux, joka listaa annetut ikkunat.
-function ymparisto(t, ikkunat) {
+function ymparisto(t, ikkunat, muuttujat = {}) {
   const juuri = mkdtempSync(join(tmpdir(), 'tiimi-testi-'))
   t.after(() => rmSync(juuri, { recursive: true, force: true }))
   for (const d of ['projects/p', 'sessions', 'tila', 'bin']) mkdirSync(join(juuri, d), { recursive: true })
   writeFileSync(join(juuri, 'bin/tmux'), `#!/bin/sh\nprintf '%s\\n' ${ikkunat.join(' ')}\n`); chmodSync(join(juuri, 'bin/tmux'), 0o755)
-  const env = { ...process.env, CLAUDE_CONFIG_DIR: juuri, PATH: `${join(juuri, 'bin')}:${process.env.PATH}` }
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: juuri, PATH: `${join(juuri, 'bin')}:${process.env.PATH}`, ...muuttujat }
   const aja = (...a) => JSON.parse(execFileSync(process.execPath, [SKRIPTI, ...a], { env, encoding: 'utf8' }))
   return {
     juuri,
@@ -134,12 +134,14 @@ test('omaa aliagenttiaan pitkään odottava aliagentti on töissä, pysäytetty 
   y.loki('a', puhe('m1', 'Pysäytin.') + ilmoitus('A', 'killed', Date.now() - 49 * 60e3) + loppu); assert.deepEqual(tilat(), [['A', 'keskeytynyt'], ['A1', 'toissa']])
 })
 
-test('jatkettu istunto, jonka käynnistys ei etene, pyytää käyttäjää eikä näy kaatuneena', { skip: !existsSync('/proc/1/task/1/children') }, t => {
-  const y = ymparisto(t, ['a']); y.kokoonpano(['a']); writeFileSync(join(y.juuri, 'bin/tmux'), "#!/bin/sh\necho '1 a'\n") // prosessi 1 on varmasti käynnissä
-  const kaynnistynyt = Date.now() - Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000
+test('jatkettu istunto, jonka käynnistys ei etene, pyytää käyttäjää eikä näy kaatuneena', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t, ['a'], { TIIMI_KAYNNISTYS_KESTAA_MS: '300' }); y.kokoonpano(['a']) // testi ei odota oikeaa 90 sekunnin rajaa
+  const kaynnistynyt = Date.now(), ikkuna = spawn('sh', ['-c', 'sleep 30; true'], { detached: true }); t.after(() => process.kill(-ikkuna.pid))
+  writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho '${ikkuna.pid} a'\n`)
+  await new Promise(r => setTimeout(r, 600))
   const katoa = startedAt => { y.istunto('a', { startedAt }); y.tila(); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); const [a] = y.tila().agentit; return [a.tila, a.syy] }
   assert.deepEqual(katoa(kaynnistynyt - 60e3), ['tarvitsee', 'käynnistys ei etene']) // nähty vain ennen ikkunan nykyistä prosessia
-  assert.deepEqual(katoa(kaynnistynyt + 60e3), ['kaatunut', ''])
+  assert.deepEqual(katoa(Date.now()), ['kaatunut', ''])
 })
 
 test('käynnistyksessä kaatunut istunto näkyy kaatuneena heti, ja etenemätön pyytää käyttäjää', { skip: !existsSync('/proc/self/stat') }, async t => {
