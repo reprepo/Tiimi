@@ -1296,14 +1296,15 @@ lopeta() {
     esac; shift
   done
   if [ -n "$nimi" ]; then lopeta_yksi "${nimi#"$repo: "}" "$kylla"; return; fi
-  local siirretyt ruutu; merkitse_vanhat
+  local siirretyt ruutu taustalla; merkitse_vanhat; taustalla="$(taustatyot)"
   siirretyt="$(muualla)"
   if on_kaynnissa && tiimin_agentteja; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
-  elif [ -z "$siirretyt" ]; then
+  elif [ -z "$siirretyt$taustalla" ]; then
     if tiimi_auki; then : > "$tilakansio/lopetettu"; fi # agenttien ruudut on suljettu yksitellen: tiimi voi nyt käynnistyä alusta
     echo "Tiimi ei ole käynnissä ($istunto)."; return 0
   fi
   if [ -n "$siirretyt" ]; then sed 's/^\([^ ]*\) .*/  \1 (toisessa tmux-istunnossa)/' <<<"$siirretyt"; fi
+  if [ -n "$taustalla" ]; then sed 's/^\([^ ]*\) .*/  \1 (taustalla)/' <<<"$taustalla"; fi
   if [ "$kylla" = 0 ]; then
     read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
@@ -1317,7 +1318,18 @@ lopeta() {
   if on_kaynnissa && tiimin_agentteja; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
   # Muualle siirretyt sekä ikkunat, jotka käyttäjä on liittänyt omaan tmux-istuntoonsa.
   muualla | while read -r nimi ruutu; do tmux kill-pane -t "$ruutu" 2>/dev/null || true; done
+  pysayta_taustatyot "$taustalla" # viimeisenä: komento voi olla itse taustaistunnossa
   echo "Suljettu."
+}
+
+# Taustalle siirtynyt agentti (Claude Coden taustaistunto) ei sulkeudu ruutunsa mukana: "nimi tunnus" riveittäin.
+taustatyot() { [ "$(ohjelma)" != claude ] || node "$OSAT/agentit.mjs" taustalla "$tilakansio" "$repo" "$istunto" 2>/dev/null | tr '\t' ' ' || true; }
+pysayta_taustatyot() { # pysayta_taustatyot <rivit>; keskustelu säilyy, ja tiimi jatka avaa sen
+  local nimi tunnus
+  while read -r nimi tunnus; do
+    [ -z "$tunnus" ] || "$CLAUDE" stop "$tunnus" </dev/null >/dev/null 2>&1 \
+      || echo "Huom: $nimi jatkaa taustalla, koska sen pysäytys ei onnistunut. Pysäytä se itse: claude stop $tunnus"
+  done <<<"$1"
 }
 
 lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on suljettu: silloin vain kokoonpano muuttuu
@@ -1330,13 +1342,15 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
-  local ruutu=""; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  local ruutu="" taustalla; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  taustalla="$(taustatyot | awk -v n="$nimi" '$1 == n')"
   # Kokoonpano ennen ruutua: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
   if [ -n "$ruutu" ]; then
     sulje_katselut "" "$nimi" "$ruutu" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
     tmux kill-pane -t "$ruutu" # ei koko ikkunaa: siinä voi olla käyttäjän oma ruutu tai toinen agentti
   fi
+  pysayta_taustatyot "$taustalla"
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.
   if [ "$(haltija "$vuorolukko")" = "$repo: $nimi" ]; then echo "Huom: merge-vuoro jäi istunnolle. Tarkista, jäikö merge kesken, ja vapauta: tiimi vuoro vapauta \"$repo: $nimi\""; fi
