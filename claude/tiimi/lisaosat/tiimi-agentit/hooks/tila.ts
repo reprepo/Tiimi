@@ -32,6 +32,12 @@ export const ika = (nyt: number, aika: number) => {
   return min < 1 ? 'nyt' : min < 60 ? `${min} min` : min < 48 * 60 ? `${Math.floor(min / 60)} h` : `${Math.floor(min / 1440)} pv`
 }
 
+/** Lukemattomat, joiden rivi on yhä listassa: poistuneen aliagentin raporttia ei voi enää avata. */
+export const listassa = (t: Tiimi, avaimet: readonly string[]) => {
+  const rivit = new Set(t.agentit.flatMap(a => [a.sid, ...a.alit.map(x => `${a.sid}/${x.id}`)]))
+  return avaimet.filter(a => rivit.has(a))
+}
+
 /** Huomiota vaativat ensin, muut kokoonpanon järjestyksessä. */
 export const jarjesta = (agentit: readonly Agentti[]) => {
   const arvo = (a: Agentti) => (a.tila === 'tarvitsee' ? 0 : a.tila === 'kaatunut' ? 1 : 2)
@@ -93,7 +99,7 @@ export const tapahtumat = (ennen: Tiimi, nyt: Tiimi): Ilmoitus[] => {
   for (const a of nyt.agentit) {
     const vanha = ennen.agentit.find(b => b.nimi === a.nimi)
     if (a.tila === 'tarvitsee') ulos.push({ laji: 'tarvitsee', avain: `t:${a.nimi}:${a.alkoi}`, teksti: `${a.nimi} odottaa sinua: ${a.syy}` })
-    if (a.tila === 'kaatunut' && vanha?.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: `k:${a.nimi}:${a.sid}`, teksti: `${a.nimi} on kaatunut. Palauta: /tiimi jatka` })
+    if (a.tila === 'kaatunut' && vanha?.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: `k:${a.nimi}:${a.sid}:${a.alkoi}`, teksti: `${a.nimi} on kaatunut. Palauta: /tiimi jatka` })
     if (a.raportti?.pitka) ulos.push({ laji: 'raportti', avain: `r:${a.raportti.id}`, teksti: `${a.nimi}: ${a.raportti.otsikko}`, agentti: a.sid })
     for (const x of a.alit) {
       if (x.tila === 'valmis' && x.raportti) ulos.push({ laji: 'raportti', avain: `r:${x.raportti.id}`, teksti: `${a.nimi} › ${x.kuvaus}: valmis`, agentti: `${a.sid}/${x.id}` })

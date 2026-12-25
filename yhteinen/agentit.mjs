@@ -7,11 +7,11 @@
 import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ika, jarjesta, NIMI, sarakkeet, tilanNimi, toiminta } from './esitys.mjs'
 import * as gemini from './gemini.mjs'
-import { elossa, listaa, loppurivit, lueJson, rajaaAliagentit, rivina, siisti, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
+import { elossa, HILJAA_ENINTAAN_MS, ikkunanProsessi, joukossaToissa, KAYNNISTYS_KESTAA_MS, listaa, loppurivit, lueJson, rajaaAliagentit, rivina, siisti, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
 
 const KOTI = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 const PROJEKTIT = join(KOTI, 'projects')
@@ -41,24 +41,26 @@ function tyokalu(nimi, s = {}) {
 
 // Muuttaa lokirivit työvaiheiksi ja raporteiksi. Raportti = kierroksen viimeinen viesti, aliagentin luovutus tai viesti toiselle.
 function tulkitse(rivit, paattynyt) {
-  const vaiheet = [], raportit = []
+  const vaiheet = [], raportit = [], pysaytetyt = {}
   let ehdokas = null
   const raportoi = r => { if (r && r.teksti.trim()) raportit.push(r) }
   for (const rivi of rivit) {
     if (!rivi || rivi.startsWith('{"type":"api-request')) continue
+    if (rivi.startsWith('{"type":"queue-operation"')) { kirjaaPysaytetyt(rivi, pysaytetyt); continue }
     const kiinnostaa = rivi.includes('"assistant"') || rivi.includes('"turn_duration"') || rivi.includes('"type":"user"')
     if (!kiinnostaa) continue
     let j; try { j = JSON.parse(rivi) } catch { continue }
+    if (!j) continue
     const aika = Date.parse(j.timestamp) || 0
     if (j.type === 'system' && j.subtype === 'turn_duration') { raportoi(ehdokas); ehdokas = null; continue }
     const sisalto = j.message?.content
     if (j.type === 'assistant' && Array.isArray(sisalto)) {
       for (const osa of sisalto) {
-        if (osa.type === 'text' && osa.text?.trim() && !/^No response requested\.?$/.test(osa.text.trim())) { // Claude Coden täyteteksti
+        if (osa?.type === 'text' && osa.text?.trim() && !/^No response requested\.?$/.test(osa.text.trim())) { // Claude Coden täyteteksti
           vaiheet.push({ aika, laji: 'puhe', teksti: osa.text })
           if (ehdokas && ehdokas.viesti === j.message.id) ehdokas.teksti += `\n\n${osa.text}`
           else ehdokas = { id: j.uuid, viesti: j.message.id, aika, laji: 'raportti', teksti: osa.text }
-        } else if (osa.type === 'tool_use') {
+        } else if (osa?.type === 'tool_use') {
           ehdokas = null
           const s = osa.input ?? {}
           if (osa.name === 'SubagentHandback') {
@@ -73,13 +75,23 @@ function tulkitse(rivit, paattynyt) {
       }
     } else if (j.type === 'user' && typeof sisalto === 'string') {
       const lahde = j.origin?.kind
-      if (lahde === 'task-notification') vaiheet.push({ aika, laji: 'tapahtuma', teksti: 'taustatyö valmistui' })
+      if (j.isCompactSummary) vaiheet.push({ aika, laji: 'tapahtuma', teksti: 'tiivisti keskustelunsa' })
+      else if (lahde === 'task-notification') vaiheet.push({ aika, laji: 'tapahtuma', teksti: 'taustatyö valmistui' })
       else if (lahde === 'peer') vaiheet.push({ aika, laji: 'tapahtuma', teksti: 'sai viestin toiselta istunnolta' })
       else if (!j.isMeta) vaiheet.push({ aika, laji: 'ohje', teksti: `ohje: ${rivina(sisalto.replace(/<[^>]+>/g, ' '))}` })
     }
   }
   if (paattynyt) raportoi(ehdokas)
-  return { vaiheet, raportit }
+  return { vaiheet, raportit, pysaytetyt }
+}
+
+// Kesken pysäytetty aliagentti ei saa valmistumismerkintää. Pysäytyksestä kertoo vain ilmoitus sen käynnistäneelle istunnolle.
+function kirjaaPysaytetyt(rivi, pysaytetyt) {
+  if (!rivi.includes('<task-notification>')) return
+  let j; try { j = JSON.parse(rivi) } catch { return }
+  const alku = String(j.content ?? '').split('<summary>')[0]
+  if (j.operation !== 'enqueue' || !alku.startsWith('<task-notification>') || !/<status>(killed|stopped|failed)</.test(alku)) return
+  for (const [, id] of alku.matchAll(/<task-id>([\w-]+)</g)) pysaytetyt[id] = Date.parse(j.timestamp) || 0
 }
 
 // Kasvattaa luettavaa osuutta, kunnes riittää: yhdellä rivillä voi olla megatavujen kuvakaappaus.
@@ -97,13 +109,13 @@ function lueLoki(tulkki, polku, paattynyt, riittaa, koot) {
 const vaiheRivina = (v, enintaan) => rivina(v.laji === 'puhe' ? v.teksti.replace(/^\s*\|?[\s:|-]*-{3}[\s:|-]*$/gm, '').replace(/^\s*\||\|\s*$/gm, '').replace(/ \| /g, ' · ').replace(/[#*`]/g, '') : v.teksti, enintaan)
 
 function tiivistelma(tulkki, polku, paattynyt) {
-  const { vaiheet, raportit, kysymys } = lueLoki(tulkki, polku, paattynyt, t => t.vaiheet.length > 0 && t.raportit.some(r => r.laji === 'raportti'), [256e3, 2e6, 12e6])
+  const { vaiheet, raportit, kysymys, pysaytetyt } = lueLoki(tulkki, polku, paattynyt, t => t.vaiheet.length > 0 && t.raportit.some(r => r.laji === 'raportti'), [256e3, 2e6, 12e6])
   const viimeinen = vaiheet.at(-1)
   const raportti = raportit.findLast(r => r.laji === 'raportti')
   return {
     toiminta: viimeinen ? vaiheRivina(viimeinen) : '',
     toimintaAika: viimeinen?.aika ?? 0,
-    ...(kysymys ? { kysymys } : {}),
+    ...(kysymys ? { kysymys } : {}), ...(pysaytetyt ? { pysaytetyt } : {}),
     raportti: raportti ? { id: raportti.id, aika: raportti.aika, otsikko: rivina(raportti.teksti.replace(/[#*`_>]/g, ''), 100), pitka: raportti.teksti.length >= PITKA_RAPORTTI } : null,
   }
 }
@@ -130,33 +142,52 @@ function elavatIstunnot() {
 
 const odotuksenSyy = s => /permission|approv/i.test(s) ? 'lupapyyntö' : /input|question/i.test(s) ? 'kysymys' : 'avoin valintaikkuna'
 
+// Valmiille aliagentille voi lähettää jatkoviestin: silloin loki kasvaa valmistumismerkinnän jälkeen.
+function aliagentinMerkinta(loki) {
+  const polku = loki.replace(/\.jsonl$/, '.meta.json'), m = lueJson(polku) ?? {}, st = tiedot(loki)
+  return { m, st, valmis: m.finished === true && Boolean(st) && st.mtimeMs - (tiedot(polku)?.mtimeMs ?? 0) < 60e3 }
+}
+
 function aliagentit(kansio, sid, istunto, muisti, nyt) {
-  const hakemisto = join(kansio, sid, 'subagents')
-  const kaikki = []
+  const hakemisto = join(kansio, sid, 'subagents'), paaloki = join(kansio, `${sid}.jsonl`), paa = tiedot(paaloki)
+  const kaikki = [], pysaytetyt = (paa && muisti(paaloki, paa, false).pysaytetyt) ?? {}
   for (const f of listaa(hakemisto)) {
     if (!f.endsWith('.meta.json')) continue
     const loki = join(hakemisto, f.replace('.meta.json', '.jsonl'))
-    const st = tiedot(loki), mt = tiedot(join(hakemisto, f))
+    const { m, st, valmis } = aliagentinMerkinta(loki), id = f.slice('agent-'.length, -'.meta.json'.length)
     if (!st || nyt - st.mtimeMs > 24 * 3600e3) continue
-    const m = lueJson(join(hakemisto, f)) ?? {}
-    // Valmiille agentille voi lähettää jatkoviestin: silloin loki kasvaa valmistumismerkinnän jälkeen.
-    const valmis = m.finished === true && st.mtimeMs - mt.mtimeMs < 60e3
-    const tila = valmis ? 'valmis' : istunto && st.mtimeMs > istunto.startedAt ? 'toissa' : 'keskeytynyt'
-    if (tila !== 'toissa' && nyt - st.mtimeMs > VALMIS_NAKYY_MS) continue
-    kaikki.push([{
-      id: f.slice('agent-'.length, -'.meta.json'.length), kuvaus: rivina(m.description || m.name || m.agentType, 90),
-      tyyppi: m.agentType ?? '', syvyys: m.spawnDepth ?? 1, tila, aika: Math.round(st.mtimeMs), ...muisti(loki, st, valmis),
-    }])
+    // Pysäytettyäkin voi jatkaa: silloin loki kasvaa pysäytyksen jälkeen.
+    const jatkuu = istunto && st.mtimeMs > istunto.startedAt && nyt - st.mtimeMs < HILJAA_ENINTAAN_MS && st.mtimeMs > (pysaytetyt[id] ?? 0) + 5000
+    const { pysaytetyt: _, ...tiedoista } = muisti(loki, st, valmis)
+    kaikki.push({ vanhempi: m.parentAgentId, a: {
+      id, kuvaus: rivina(m.description || m.name || m.agentType, 90), tyyppi: m.agentType ?? '', syvyys: m.spawnDepth ?? 1,
+      tila: valmis ? 'valmis' : jatkuu ? 'toissa' : 'keskeytynyt', aika: Math.round(st.mtimeMs), ...tiedoista,
+    } })
   }
-  return rajaaAliagentit(kaikki)
+  // Sisäkkäiset pysyvät vanhempansa alla. Vanhempi näkyy niin kauan kuin jokin sen aliagentti työskentelee.
+  const lapset = id => kaikki.filter(x => x.vanhempi === id).map(ryhma).filter(r => r.length)
+  const ryhma = ({ a }) => { const omat = rajaaAliagentit(lapset(a.id)); return a.tila === 'toissa' || nyt - a.aika < VALMIS_NAKYY_MS || joukossaToissa(omat) ? [a, ...omat] : [] }
+  const juuret = kaikki.filter(x => !kaikki.some(y => y !== x && y.a.id === x.vanhempi))
+  return rajaaAliagentit(juuret.map(ryhma).filter(r => r.length))
+}
+
+// Istunnon hakemiston repo: toisen kansion samannimisen repon istunnolla on sama nimi. Tyhjä, jos repo ei selviä.
+function reponGit(hakemisto) {
+  for (let d = hakemisto; d && d !== dirname(d); d = dirname(d)) {
+    const polku = join(d, '.git'), st = tiedot(polku)
+    if (!st) continue
+    try { return realpathSync(st.isDirectory() ? polku : /^gitdir: (.+?)(?:\/worktrees\/[^/]+)?\s*$/.exec(readFileSync(polku, 'utf8'))[1]) } catch { return '' }
+  }
+  return ''
 }
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
-function claudeLahde(repo, muisti, nyt) {
-  const elavat = elavatIstunnot()
+function claudeLahde(tilakansio, repo, muisti, nyt) {
+  const elavat = elavatIstunnot(), oma = dirname(tilakansio)
+  const omaRepo = s => { const g = reponGit(s.cwd); return !g || !existsSync(oma) || g === realpathSync(oma) }
   return (nimi, tunniste) => {
     // /clear vaihtaa istunnon tunnisteen, mutta nimi pysyy.
-    const istunto = elavat.find(s => s.sessionId === tunniste) ?? elavat.find(s => s.name === `${repo}: ${nimi}`)
+    const istunto = elavat.find(s => s.sessionId === tunniste) ?? elavat.find(s => s.name === `${repo}: ${nimi}` && omaRepo(s))
     const sid = istunto?.sessionId ?? tunniste
     const kansio = keskustelukansio(sid)
     const alit = kansio ? aliagentit(kansio, sid, istunto, muisti, nyt) : []
@@ -164,7 +195,7 @@ function claudeLahde(repo, muisti, nyt) {
     if (istunto?.status === 'waiting') tila = ['tarvitsee', odotuksenSyy(String(istunto.waitingFor ?? ''))]
     else if (istunto?.status === 'busy' || alit.some(x => x.tila === 'toissa')) tila = ['toissa', '']
     else if (istunto?.status === 'shell') tila = ['tausta', '']
-    return { sid, elossa: Boolean(istunto), alkoi: istunto?.statusUpdatedAt ?? 0, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
+    return { sid, elossa: Boolean(istunto), alkoi: istunto?.statusUpdatedAt ?? 0, kerta: istunto?.startedAt, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
   }
 }
 
@@ -173,23 +204,26 @@ export const tiiminOhjelma = tilakansio => { try { return readFileSync(join(tila
 export function tila(tilakansio, repo, tmuxIstunto) {
   const nyt = Date.now()
   const muistiPolku = join(tilakansio, 'agentit.json')
-  const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {} }
+  const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {}, kerrat: {} }
   // Lokia ei lueta uudestaan, jos se ei ole muuttunut: joutilas istunto ei maksa mitään.
   const onGemini = tiiminOhjelma(tilakansio) === 'gemini'
   const muisti = (loki, st, paattynyt) => {
     const avain = `${st.size}:${Math.round(st.mtimeMs)}:${paattynyt ? 1 : 0}`
+    if (uusi.lokit[loki]?.avain === avain) return uusi.lokit[loki].yhteenveto
     const ennen = vanha.lokit?.[loki]
     let yhteenveto = ennen?.avain === avain ? ennen.yhteenveto : null
     if (!yhteenveto) try { yhteenveto = tiivistelma(onGemini ? gemini.tulkitse : tulkitse, loki, paattynyt) } catch { yhteenveto = { toiminta: '', toimintaAika: 0, raportti: null } }
     if (!yhteenveto.raportti && ennen?.yhteenveto.raportti) yhteenveto.raportti = ennen.yhteenveto.raportti
+    if (ennen?.yhteenveto.pysaytetyt) yhteenveto.pysaytetyt = Object.fromEntries(Object.entries({ ...ennen.yhteenveto.pysaytetyt, ...yhteenveto.pysaytetyt }).slice(-50))
     uusi.lokit[loki] = { avain, yhteenveto }
     return yhteenveto
   }
-  let ikkunat = []
+  const ikkunat = new Map() // nimi → ikkunan prosessi
   try {
-    ikkunat = execFileSync('tmux', ['list-windows', '-t', `=${tmuxIstunto}`, '-F', '#{window_name}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n')
+    const rivit = execFileSync('tmux', ['list-windows', '-t', `=${tmuxIstunto}`, '-F', '#{pane_pid} #{window_name}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n')
+    for (const r of rivit) { const [, pid, ikkunanNimi] = /^(?:(\d+) )?(.*)$/.exec(r); ikkunat.set(ikkunanNimi, pid) }
   } catch { /* tiimi ei ole käynnissä */ }
-  const lahde = onGemini ? gemini.lahde(tilakansio, muisti, nyt) : claudeLahde(repo, muisti, nyt)
+  const lahde = onGemini ? gemini.lahde(tilakansio, muisti, nyt) : claudeLahde(tilakansio, repo, muisti, nyt)
   const lopetettu = existsSync(join(tilakansio, 'lopetettu'))
   const agentit = []
   let kokoonpano = ''
@@ -197,22 +231,25 @@ export function tila(tilakansio, repo, tmuxIstunto) {
   for (const rivi of kokoonpano.split('\n')) {
     const [nimi, tunniste] = rivi.split('\t')
     if (!nimi || !tunniste) continue
-    const { sid, elossa: kaynnissa, alkoi, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy } = lahde(nimi, tunniste)
-    const ikkuna = ikkunat.includes(nimi)
+    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy } = lahde(nimi, tunniste)
+    const ikkuna = ikkunat.has(nimi)
     if (kaynnissa || (vanha.nahty?.[nimi] === tunniste && ikkuna)) uusi.nahty[nimi] = tunniste
-    const st = loki && tiedot(loki)
-    const a = { nimi, sid, ikkuna, tila: nykyinen, syy, alkoi, ...(st ? muisti(loki, st, false) : { toiminta: '', toimintaAika: 0, raportti: null }), alit }
+    if (kerta || vanha.kerrat?.[nimi]) uusi.kerrat[nimi] = kerta || vanha.kerrat[nimi]
+    const st = loki && tiedot(loki), { pysaytetyt: _, ...tiedoista } = st ? muisti(loki, st, false) : { toiminta: '', toimintaAika: 0, raportti: null }
+    const a = { nimi, sid, ikkuna, tila: nykyinen, syy, alkoi, ...tiedoista, alit }
     if (!kaynnissa) {
+      const prosessi = ikkunanProsessi(ikkunat.get(nimi))
       a.syy = ''
-      a.tila = lopetettu ? 'suljettu' : ikkuna && (kaynnistyy || vanha.nahty?.[nimi] !== tunniste) ? 'kaynnistyy' : 'kaatunut'
-      if (a.tila === 'kaynnistyy' && jumissa) { a.tila = 'tarvitsee'; a.syy = 'käynnistys ei etene' }
+      a.alkoi ||= uusi.kerrat[nimi] ?? 0 // jatkettu istunto säilyttää tunnisteensa: käynnistyshetki erottaa kaatumiset
+      a.tila = lopetettu ? 'suljettu' : ikkuna && !prosessi.sulkeutunut && (kaynnistyy || vanha.nahty?.[nimi] !== tunniste || (prosessi.ika > 0 && prosessi.ika < KAYNNISTYS_KESTAA_MS)) ? 'kaynnistyy' : 'kaatunut'
+      if (a.tila === 'kaynnistyy' && (jumissa || prosessi.ika > KAYNNISTYS_KESTAA_MS)) { a.tila = 'tarvitsee'; a.syy = 'käynnistys ei etene' }
     }
     agentit.push(a)
   }
   let paatokset = []
-  try { paatokset = readFileSync(join(tilakansio, 'paatokset.tsv'), 'utf8').split('\n').filter(Boolean).map(r => { const [aika, kuka, kysymys] = r.split('\t'); return { id: `${aika}:${kuka}:${kysymys}`.slice(0, 200), kuka: kuka?.replace(`${repo}: `, ''), kysymys: rivina(kysymys, 200) } }) } catch { /* ei jonoa */ }
+  try { paatokset = readFileSync(join(tilakansio, 'paatokset.tsv'), 'utf8').split('\n').filter(Boolean).map(r => { const [aika, kuka, kysymys] = r.split('\t'); return { id: `${aika}:${kuka}:${kysymys}`.slice(0, 200), kuka: rivina(kuka?.replace(`${repo}: `, ''), 60), kysymys: rivina(kysymys, 200) } }) } catch { /* ei jonoa */ }
   try { writeFileSync(`${muistiPolku}.${process.pid}`, JSON.stringify(uusi)); renameSync(`${muistiPolku}.${process.pid}`, muistiPolku) } catch { /* välimuisti ei ole välttämätön */ }
-  return { aika: nyt, kaynnissa: ikkunat.length > 0, lopetettu, agentit, paatokset }
+  return { aika: nyt, kaynnissa: ikkunat.size > 0, lopetettu, agentit, paatokset }
 }
 
 // --- Yhden agentin lukunäkymä -------------------------------------------------------------------
@@ -224,7 +261,7 @@ export function lue(sid, aliagentti) {
   if (!kansio && !existsSync(geminiLoki)) return { raportit: [], vaiheet: [] }
   const loki = !kansio ? geminiLoki : aliagentti ? join(kansio, sid, 'subagents', `agent-${aliagentti}.jsonl`) : join(kansio, `${sid}.jsonl`)
   if (!existsSync(loki)) return { raportit: [], vaiheet: [] }
-  const paattynyt = Boolean(aliagentti && lueJson(loki.replace(/\.jsonl$/, '.meta.json'))?.finished)
+  const paattynyt = Boolean(aliagentti && aliagentinMerkinta(loki).valmis)
   const t = lueLoki(kansio ? tulkitse : gemini.tulkitse, loki, paattynyt, x => x.raportit.length >= 20 && x.vaiheet.length >= 150, [2e6, 12e6, 40e6])
   let tilaa = 200e3
   const raportit = []

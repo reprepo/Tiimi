@@ -28,7 +28,11 @@ const kayttajanRivi = () => {
   return nykyinen && !omaKomento(nykyinen) ? nykyinen : lueJson(ALKUPERAINEN)?.statusLine ?? null
 }
 // Ilman käyttäjän omaa komentoa ohjelman tavallinen tilarivi pysyy näkyvissä meidän rivimme kanssa.
-const tiiminRivi = oma => ({ ...(oma ?? { stack_with_default: true }), type: 'command', command: KOMENTO })
+// Käyttäjän pois kytkemä rivi ei saa kytkeä pois meidän riviämme: istunnon tila kirjautuu vain sen kautta.
+function tiiminRivi(oma) {
+  const { enabled, ...muut } = oma ?? {}
+  return { ...muut, ...(oma && enabled !== false ? {} : { stack_with_default: true }), type: 'command', command: KOMENTO }
+}
 
 // --- Asetukset ----------------------------------------------------------------------------------
 

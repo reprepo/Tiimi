@@ -346,6 +346,23 @@ test('lopeta <ikkuna>: kaatunut agentti, suljettu tiimi ja viimeinen ikkuna', as
   assert.equal(y.aja('jatka', '--ei-liity').koodi, 1); assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/)
 })
 
+test('yhtaikaiset lisäykset saavat kukin oman nimen, ja yhtaikaiset samat roolit vain yhden istunnon', async t => {
+  const y = ymparisto(t); await y.kaynnista('0', '--ei-jahtia')
+  const ajot = [...['A', 'B', 'C', 'D'].map(x => ['--lisays', x]), ['--jahti', 'X'], ['--jahti', 'Y']].map(a => y.taustalle('--ei-liity', ...a))
+  for (const r of await Promise.all(ajot.map(l => l.loppu))) assert.equal(r.koodi, 0, r.ulos)
+  const nimet = ['bugijahti', 'katselmus', 'lisays-1', 'lisays-2', 'lisays-3', 'lisays-4']
+  assert.deepEqual(y.ikkunat().sort(), nimet); assert.deepEqual(y.kokoonpano().map(r => r[0]).sort(), nimet)
+  assert.deepEqual(y.kokoonpano().map(r => r[3]).filter(k => k.startsWith('/lisays')).sort(), ['/lisays A', '/lisays B', '/lisays C', '/lisays D'])
+})
+
+test('lopeta <ikkuna> odottaa kesken olevaa jatkamista, eikä istunto jää auki', async t => {
+  const y = ymparisto(t); await y.kaynnista('6'); y.ok('lopeta', '--kylla')
+  const jatko = y.taustalle('jatka', '--ei-liity'); await odota(() => y.ikkunat().length >= 2, 'jatkaminen alkaa')
+  y.ok('lopeta', 'lisays-6', '--kylla'); assert.equal((await jatko.loppu).koodi, 0)
+  assert.ok(!y.ikkunat().includes('lisays-6')); assert.deepEqual(y.ikkunat(), y.kokoonpano().map(r => r[0]))
+  for (const r of await Promise.all([1, 2, 3].map(() => y.taustalle('lopeta', '--kylla').loppu))) assert.equal(r.koodi, 0, r.ulos)
+})
+
 test('lopeta <ikkuna> kertoo istunnolle jääneistä lukoista mutta ei vapauta niitä', async t => {
   const y = ymparisto(t), nimi = 'Koe repo.v1: lisays-1'; await y.kaynnista('1')
   y.ok('vuoro', 'ota', nimi); y.ok('selain', 'ota', nimi)
