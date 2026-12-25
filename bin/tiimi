@@ -180,7 +180,8 @@ elif [ ! -e "$juuri/.git" ]; then
   if [ "$(cd "$(git rev-parse --git-dir)" && pwd)" = "$yhteinen" ] && tyokansio="$(git rev-parse --show-toplevel 2>/dev/null)"; then
     juuri="$tyokansio"
     [ "$(cat "$tilakansio/juuri" 2>/dev/null)" = "$juuri" ] || { printf '%s\n' "$juuri" > "$tilakansio/juuri"; } 2>/dev/null || true
-  elif [ -s "$tilakansio/juuri" ]; then juuri="$(cat "$tilakansio/juuri")"; fi
+  elif [ -s "$tilakansio/juuri" ]; then juuri="$(cat "$tilakansio/juuri")"
+  elif [ "$(git config --file "$yhteinen/config" core.bare || true)" != true ]; then virhe "pääkopiota ei tunneta, koska git-hakemisto on erillään. Aja tiimi ensin pääkopiossa"; fi
 fi
 [ -d "$juuri" ] || virhe "pääkopiota ei löytynyt"
 repo="$(basename "$juuri")"
@@ -263,8 +264,8 @@ avaa_ikkuna() {
       return 0
     fi
     istunto="$(istunnon_nimi)"
-    # 8>&-: palvelin jäisi pitämään käynnistysvuoroa
-    if ilmoitus="$(tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)"; then
+    # cd: palvelimen työkansioksi jäisi muuten työpuu, jossa komento ajettiin, eikä sitä voisi siivota. 8>&-: palvelin jäisi pitämään käynnistysvuoroa
+    if ilmoitus="$(cd "$juuri" && tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)"; then
       # tiimi katso, tiimi seuraa ja johtajan tilarivi ovat auki, vaikka nimi vaihtuisi. Kirjataan vain täällä: muu komento voi
       # päätellä nimen väärin, jos se ei pääse tmuxiin (hiekkalaatikko).
       printf '%s\n' "$istunto" > "$tilakansio/istunto"; return 0
@@ -395,8 +396,10 @@ toimita() ( # oma alikuori: lukko vapautuu aina
 
 # lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
 tarvitsee_flockin() { command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"; }
+lukittuna_jos_voi() { if [ -w "$tilakansio" ]; then lukittuna "$@"; else "${@:2}"; fi; } # pelkkä luku onnistuu myös kirjoitussuojatussa repossa
 lukittuna() {
   tarvitsee_flockin
+  [ -w "$tilakansio" ] || virhe "tiimin tietoihin ei voi kirjoittaa: $tilakansio"
   ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
 }
 
@@ -444,7 +447,7 @@ vuoro_vapauta() {
 vuoro() {
   local toiminto="${1:-tila}"; shift || true
   case "$toiminto" in
-    tila) lukittuna vuoro vuoro_tila ;;
+    tila) lukittuna_jos_voi vuoro vuoro_tila ;;
     ota)
       local nimi="${1:-}"; istunnon_nimella "$nimi" "vuoro ota"; shift
       local odota=0
@@ -471,7 +474,7 @@ vuoro() {
 # --- Päätösjono ---------------------------------------------------------------------------------
 
 # Lukko estää lisäyksen katoamisen, kun toinen istunto poistaa rivejä samaan aikaan.
-paatos() { lukittuna paatos paatos_tee "$@"; }
+paatos() { if [ "${1:-lista}" = lista ]; then lukittuna_jos_voi paatos paatos_tee "$@"; else lukittuna paatos paatos_tee "$@"; fi; }
 
 paatos_tee() {
   local toiminto="${1:-lista}"; shift || true
@@ -565,9 +568,15 @@ viesti_ajolle() {
     }')"
   for signaali in "${@:2}"; do kill "-$signaali" $pidit 2>/dev/null || true; done
 }
+# Tämä komento ja sen kutsujat. Ajo, jonka sisällä komento on, on yksi niistä.
+kutsujat() { ps -eo pid=,ppid= | awk -v p="$$" '{ vanhempi[$1] = $2 } END { while (p > 1 && (p in vanhempi)) { print p; p = vanhempi[p] } }'; }
 viesti_ajoille() { # viesti_ajoille STOP|CONT
-  local f
-  for f in "$ajot"/kaynnissa/*; do [ -f "$f" ] || continue; viesti_ajolle "$(basename "$f")" "$1"; done
+  local f omat; omat="$(kutsujat)"
+  for f in "$ajot"/kaynnissa/*; do
+    [ -f "$f" ] || continue
+    if [ "$1" = STOP ] && grep -Fxq "$(basename "$f")" <<<"$omat"; then continue; fi # hiljaa ajon sisällä pysäyttäisi itsensä
+    viesti_ajolle "$(basename "$f")" "$1"
+  done
 }
 
 # Poistaa kuolleiden prosessien jäljet. Jos hiljaisuuden pyytäjä on kaatunut, ajot jatkuvat.
@@ -580,7 +589,9 @@ ajot_siivoa() {
   fi
   for f in "$ajot"/jono/* "$ajot"/kaynnissa/*; do
     [ -f "$f" ] || continue
-    elossa "$(basename "$f")" || rm -f "$f"
+    if elossa "$(basename "$f")"; then continue; fi
+    case "$f" in "$ajot"/kaynnissa/*) viesti_ajolle "$(basename "$f")" CONT ;; esac # lapset eivät saa jäädä tauolle
+    rm -f "$f"
   done
   if [ -d "$hiljaisuus" ] && ! elossa "$(cat "$hiljaisuus/pid" 2>/dev/null)"; then
     if [ "$(ika_s "$hiljaisuus")" -ge 5 ]; then
@@ -599,7 +610,7 @@ jonon_pituus() { find "$ajot/jono" -type f | wc -l; }
 ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se on vielä käynnissä
   kirjanpito_vapauta; rm -f "$ajot/jono/$$"
   if [ -n "${ajo_pid:-}" ]; then
-    if elossa "$ajo_pid"; then viesti_ajolle "$ajo_pid" TERM CONT; fi
+    if elossa "$ajo_pid"; then viesti_ajolle "$ajo_pid" TERM CONT; else viesti_ajolle "$ajo_pid" CONT; fi
     rm -f "$ajot/kaynnissa/$ajo_pid"
   fi
   return 0
@@ -624,6 +635,9 @@ ajo() {
   local koneessa; koneessa="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)"
   # Ajo, joka ei voi koskaan alkaa, tukkisi jonon.
   [ "${koneessa:-0}" = 0 ] || [ "$raja" -lt "$koneessa" ] || virhe "ajo vaatii muistia $raja Mt, mutta koneessa on yhteensä $koneessa Mt"
+  if [ -d "$hiljaisuus" ] && grep -Fxq "$(cat "$hiljaisuus/pid" 2>/dev/null || echo -)" <<<"$(kutsujat)"; then
+    virhe "ajo ei ala hiljaisen hetken sisällä, koska jono on tauolla. Aja komento suoraan"
+  fi
   ajo_pid=""
   trap ajo_lopeta EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP
   tarkista_ajot # vanhat jäljet pois ennen omaa merkintää
@@ -726,7 +740,7 @@ selain_odota() { # odottaa enintään <min>, että selain sulkeutuu
 selain() {
   local toiminto="${1:-tila}"; shift || true
   case "$toiminto" in
-    tila) lukittuna selain selain_tila ;;
+    tila) lukittuna_jos_voi selain selain_tila ;;
     ota)
       local nimi="${1:-}" raja=3500 odota=0; istunnon_nimella "$nimi" "selain ota"; shift
       while [ $# -gt 0 ]; do
