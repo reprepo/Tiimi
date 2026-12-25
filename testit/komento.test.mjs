@@ -608,6 +608,16 @@ test('jatka palauttaa keskustelun, joka alkoi /clear-komennosta', async t => {
   assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k2' })
 })
 
+test('jatka ei kadota uudelleen nimettyä istuntoa, jonka uusin keskustelu on tyhjä', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
+  const clear = (sid, edellinen, vastaus) => {
+    writeFileSync(join(y.koti, `.claude/projects/p/${sid}.jsonl`), `${JSON.stringify({ type: 'derived-from', sessions: [{ id: edellinen, via: 'clear' }] })}\n${vastaus}`); vaihda(join(kansio, tiedosto), JSON.stringify({ ...s, name: 'oma nimi', sessionId: sid }))
+  }
+  const nyt = () => { const [a] = JSON.parse(y.ok('agentit', '--json')).agentit; return [a.tila, a.sid] }
+  assert.deepEqual(nyt(), ['odottaa', s.sessionId]); clear('eka', s.sessionId, '{"type":"assistant"}\n'); assert.deepEqual(nyt(), ['odottaa', 'eka']); clear('tyhja', 'eka', ''); assert.deepEqual(nyt(), ['odottaa', 'tyhja'])
+  y.ok('jatka', '--ei-liity'); assert.equal(y.kokoonpano()[0][1], 'eka'); assert.deepEqual([nyt(), nyt()], [['odottaa', 'tyhja'], ['odottaa', 'tyhja']])
+})
+
 test('jatka palauttaa vain päättyneet ja kadonneet istunnot', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '2')
   await y.sulje('katselmus'); y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-2`)
