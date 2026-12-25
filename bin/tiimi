@@ -226,6 +226,17 @@ elif [ ! -e "$juuri/.git" ]; then
 fi
 [ -d "$juuri" ] || virhe "pääkopiota ei löytynyt"
 repo="$(basename "$juuri")"; runko="$juuri" # paljaalla repolla git-hakemisto, muuten pääkopio
+# Rakenteessa Peli/.bare git-hakemiston nimi on kaikilla projekteilla sama, joten nimi tulee yläkansiosta. Nimi kuuluu kuitenkin tiimille:
+# vanhemmalla versiolla luotu tiimi pitää nimensä .bare, kunnes uusi tiimi korvaa sen (nimea_tiimi). Tiedosto nimi kertoo, että se on tehty.
+projekti="$repo"
+if [ -n "$paljas" ]; then case "$repo" in .bare|.git)
+  projekti="$(basename "$(dirname "$juuri")")"
+  if [ ! -s "$tilakansio/kokoonpano.tsv" ] || [ -e "$tilakansio/nimi" ]; then repo="$projekti"; fi ;;
+esac; fi
+nimea_tiimi() { # nimea_tiimi <kuiva 0/1>: uusi tiimi saa projektin nimen
+  [ "$1" = 1 ] || [ "$(basename "$runko")" = "$projekti" ] || printf '%s\n' "$projekti" > "$tilakansio/nimi"
+  [ "$repo" = "$projekti" ] || { repo="$projekti"; istunto="$(istunnon_nimi)"; }
+}
 
 # tmux ei salli istunnon nimessä pisteitä eikä kaksoispisteitä, ja # aloittaa muotoilun. Toisessa kansiossa voi olla käynnissä
 # samannimisen repon tiimi: silloin nimen perään tulee polusta laskettu tunnus.
@@ -1399,7 +1410,8 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
     # Jos kirjoitus silti epäonnistuu, edellinen tiimi säilyy: tiedostot vaihdetaan vasta, kun molemmat on kirjoitettu.
     echo "$valittu" > "$tilakansio/ohjelma.uusi"
     { git rev-parse -q --verify "$(paahaara 2>/dev/null)" || echo "-"; nyt; } > "$tilakansio/alku.uusi"
-    mv "$tilakansio/ohjelma.uusi" "$tilakansio/ohjelma"; mv "$tilakansio/alku.uusi" "$tilakansio/alku"; : > "$kokoonpano"
+    mv "$tilakansio/ohjelma.uusi" "$tilakansio/ohjelma"; mv "$tilakansio/alku.uusi" "$tilakansio/alku"; nimea_tiimi 0; : > "$kokoonpano"
+  elif [ "$lisataan" = 0 ]; then nimea_tiimi 1
   fi
 
   if [ "$kuiva" = 0 ]; then

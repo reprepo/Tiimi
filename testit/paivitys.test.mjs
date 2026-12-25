@@ -3,7 +3,7 @@
 // Se kestää minuutteja, joten sen voi ajaa rinnakkaisina osina: TIIMI_KAIKKI_JULKAISUT=1/4, 2/4, 3/4 ja 4/4.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { odota, rivit, ymparisto } from './ymparisto.mjs'
@@ -51,4 +51,21 @@ test('päivitys paljaassa repossa: git-hakemistoon käynnistetty vanha tiimi lö
   await odota(() => y.kutsut().length === 2, 'vanha tiimi'); const alussa = paikat(); assert.equal(alussa[0], `tiimi-p-git|katselmus|${paljas}`)
   await odota(() => JSON.parse(y.ok('agentit', '--json', { cwd })).agentit.every(a => a.tila === 'odottaa'), 'agentit näkyvät'); assert.match(y.ok('jatka', '--ei-liity', { cwd }), /katselmus on käynnissä[^]*lisays-1 on käynnissä/); assert.deepEqual(paikat(), alussa)
   y.ok('lopeta', '--kylla', { cwd }); assert.deepEqual(paikat(), []); y.ok('jatka', '--ei-liity', { cwd }); assert.deepEqual(paikat(), alussa.map(x => x.replace(paljas, paa)))
+})
+
+test('päivitys rakenteessa Peli/.bare: vanha tiimi pitää nimensä, ja vasta uusi tiimi saa projektin nimen', { skip: puuttuu('453ad21') }, async t => {
+  const y = ymparisto(t), vanha = join(y.juuri, 'vanha'), bare = join(y.juuri, 'Peli/.bare'), cwd = join(y.juuri, 'Peli/main'); mkdirSync(vanha); execFileSync('tar', ['-x', '-C', vanha], { input: execFileSync('git', ['archive', '453ad21'], { cwd: REPO, maxBuffer: 1e8 }) })
+  y.git('clone', '-q', '--bare', y.repo, bare); y.git('-C', bare, 'worktree', 'add', '-q', cwd, 'main')
+  const paikat = () => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{window_name}|#{pane_pid}')), tilat = () => JSON.parse(y.ok('agentit', '--json', { cwd })).agentit.map(a => a.tila), nimet = () => y.kutsut().map(k => k[k.indexOf('-n') + 1])
+  const r = spawnSync(join(vanha, 'bin/tiimi'), ['--ei-liity', '--ei-jahtia', '1'], { cwd, env: { ...y.env, TIIMI_OSAT: join(vanha, 'yhteinen') }, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr)
+  await odota(() => y.kutsut().length === 2 && tilat().every(x => x === 'odottaa'), 'vanha tiimi näkyy'); const alussa = paikat(); assert.match(alussa[0], /^tiimi--bare\|katselmus\|/)
+  // Käynnissä: tila, jatko ja lisäys osuvat vanhaan tiimiin, eikä rinnalle synny toista.
+  assert.match(y.ok('tila', { cwd }), /katselmus[^]*lisays-1/); assert.match(y.ok('jatka', '--ei-liity', { cwd }), /katselmus on käynnissä[^]*lisays-1 on käynnissä/); assert.deepEqual(paikat(), alussa)
+  y.ok('--ei-liity', '--lisays', 'b', { cwd }); await odota(() => y.kutsut().length === 3, 'lisäys'); assert.equal(paikat().length, 3); assert.ok(paikat().every(x => x.startsWith('tiimi--bare|')))
+  // Tallennettu: jatko avaa saman tiimin samalla nimellä.
+  y.ok('lopeta', '--kylla', { cwd }); assert.deepEqual(paikat(), []); y.ok('jatka', '--ei-liity', { cwd }); await odota(() => y.kutsut().length === 6 && tilat().every(x => x === 'odottaa'), 'jatko'); assert.ok(paikat().every(x => x.startsWith('tiimi--bare|'))); assert.ok(nimet().every(n => n.startsWith('.bare: ')))
+  // Uusi tiimi: projektin nimi, myös --kuiva kertoo sen. Sen jälkeen kaikki komennot käyttävät uutta nimeä.
+  y.ok('lopeta', '--kylla', { cwd }); y.ok('--kuiva', { cwd }); assert.equal(existsSync(join(bare, 'tiimi/nimi')), false); y.ok('--ei-liity', '--ei-jahtia', '1', { cwd }); await odota(() => y.kutsut().length === 8 && tilat().every(x => x === 'odottaa'), 'uusi tiimi')
+  assert.deepEqual(nimet().slice(6).sort(), ['Peli: katselmus', 'Peli: lisays-1']); assert.deepEqual(paikat().map(x => x.split('|')[0]), ['tiimi-Peli', 'tiimi-Peli']); const uudet = paikat(); y.ok('jatka', '--ei-liity', { cwd }); assert.deepEqual(paikat(), uudet)
+  y.ok('lopeta', '--kylla', { cwd }); assert.deepEqual(paikat(), []); y.ok('jatka', '--ei-liity', { cwd }); await odota(() => y.kutsut().length === 10, 'uuden jatko'); assert.ok(nimet().slice(8).every(n => n.startsWith('Peli: '))); assert.ok(paikat().every(x => x.startsWith('tiimi-Peli|')))
 })
