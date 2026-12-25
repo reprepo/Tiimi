@@ -248,6 +248,7 @@ test('kun istuntoa ei voi avata, näkymä kertoo sen ja neuvoo toisen tavan', as
   aseta({ avaus: 1, syy: 'tiimi: tämä komento tarvitsee terminaalin' }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).toContain('Istuntoa a ei voitu avata · palauta')
   aseta({ syy: 'tiimi: a on siirretty toiseen tmux-istuntoon: muu' }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).toContain('ei voitu avata: a on siirretty toiseen tmux-istuntoon: muu |')
   aseta({ syy: 'tiimi: a työskentelee taustalla ilman ruutua. Palauta se: tiimi jatka' }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).toContain('ilman ruutua. Palauta se: tiimi jatka |') // neuvo vain kerran
+  aseta({ syy: 'tiimi: istunnon a keskustelu jatkuu taustalla: claude agents' }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).toContain('jatkuu taustalla: claude agents |') // tiimi jatka ei avaisi sitä
   aseta({ avaus: 0 }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).not.toContain('avata') // onnistunut avaus poistaa ilmoituksen
 })
 

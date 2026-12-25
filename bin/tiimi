@@ -503,6 +503,7 @@ avaa() {
   if [ -z "$ruutu" ] && ! ikkuna_on "$nimi" && [ -n "$(taustatyot oma "$nimi")" ]; then
     virhe "$nimi työskentelee taustalla ilman ruutua. Palauta se: tiimi jatka"
   fi
+  if [ -z "$ruutu" ] && ! ikkuna_on "$nimi" && [ -n "$(taustatyot ehka "$nimi")" ]; then virhe "istunnon $nimi keskustelu jatkuu taustalla: claude agents"; fi
   [ -n "$ruutu" ] || ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
   [ -z "$ruutu" ] || tiimin_ruutu "$ruutu" || virhe "$nimi on siirretty toiseen tmux-istuntoon: $(tmux display-message -p -t "$ruutu" '#{session_name}')"
   if [ "$valilehti" = 1 ]; then avaa_valilehteen "$nimi"; return; fi
