@@ -1,5 +1,7 @@
 node_modules/
 .claude-plugin/types/
+# Claude Code luo tämän, kun lisäosaa kokeillaan valinnalla --plugin-dir
+claude/tiimi/lisaosat/tiimi-agentit/tsconfig.json
 # Syntyvät, kun kloonia ajetaan suoraan (TIIMI_OSAT)
 yhteinen/johtajat/
 yhteinen/alkuperainen-tilarivi.json

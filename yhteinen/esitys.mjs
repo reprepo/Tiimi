@@ -19,6 +19,12 @@ export function lyhenna(teksti, leveys) {
 }
 /** Lyhentää tai täyttää tekstin tasan leveyteen. */
 export const tayta = (teksti, leveys) => { const t = lyhenna(teksti, leveys); return t + ' '.repeat(Math.max(0, leveys - sarakkeita(t))) }
+/** Alarivin näppäinohjeet tärkein ensin: ne, jotka eivät mahdu, jäävät lopusta pois kokonaan. */
+export function nappainrivi(ohjeet, leveys) {
+  const ulos = ohjeet.filter(Boolean)
+  while (ulos.length > 1 && sarakkeita(ulos.join(' · ')) > leveys) ulos.pop()
+  return ulos.join(' · ')
+}
 /** Osat [teksti, värikoodi] yhdeksi riviksi, joka mahtuu leveyteen. */
 export function lyhennaOsat(osat, leveys) {
   let tilaa = leveys, ulos = ''
@@ -52,10 +58,13 @@ export const sarakkeet = agentit => ({
   tila: Math.min(26, Math.max(8, ...agentit.map(a => sarakkeita(tilanNimi(a))))),
 })
 
-/** Tiivis rivi osina [teksti, huomio]. Jos nimet eivät mahdu leveyteen, niiden tilalla on määrä. */
+/** Tiivis rivi osina [teksti, huomio]. Jos kaikki ei mahdu leveyteen, nimien tilalla on määrä ja viimeiset osat jäävät pois. */
 export function yhteenveto(t, leveys = Infinity) {
-  const kaikki = osat(t, 2)
-  return kaikki.map(([x]) => x).join(' · ').length <= leveys ? kaikki : osat(t, 0)
+  const mahtuu = o => sarakkeita(o.map(([x]) => x).join(' · ')) <= leveys
+  let ulos = osat(t, 2)
+  if (!mahtuu(ulos)) ulos = osat(t, 0)
+  while (ulos.length > 1 && !ulos.at(-1)[1] && !mahtuu(ulos)) ulos.pop() // huomiota vaativat jäävät aina
+  return ulos
 }
 function osat(t, nimia) {
   const joukko = tila => t.agentit.filter(a => a.tila === tila), ulos = []

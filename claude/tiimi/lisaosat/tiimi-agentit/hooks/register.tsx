@@ -152,7 +152,7 @@ export const register: Register = on => {
     } else await update($, auki, a => !a)
     const t = await read($, tiimi)
     const text = !t?.agentit.length ? 'Tiimiä ei ole käynnistetty tässä projektissa. Käynnistä se komennolla /tiimi.'
-      : (await read($, auki)) ? 'Agenttilista on auki syöttörivin yläpuolella. Siirry siihen: ctrl+x tab, sitten nuolet ja Enter.' : 'Agenttilista on tiiviinä.'
+      : (await read($, auki)) ? 'Agenttilista on auki syöttörivin yläpuolella. Siirry siihen: ctrl+x tab. Tab valitsee agentin ja Enter avaa sen.' : 'Agenttilista on tiiviinä.'
     return { text, isTextDisplayOnly: true }
   })
 
@@ -186,12 +186,12 @@ export const register: Register = on => {
         <Box gap={1}>
           <Box flexShrink={0}><Text bold>Tiimi</Text></Box>
           <Text wrap="truncate-end">
-            {yhteenveto(t, uusia.length, leveys - 40).map((o, i) => (
+            {yhteenveto(t, uusia.length, leveys - 29).map((o, i) => (
               <Text color={o.huomio ? 'warning' : undefined} dimColor={!o.huomio}>{i ? ' · ' : ''}{o.teksti}</Text>
             ))}
           </Text>
-          <Button key="nayta" autoFocus label={isAuki ? 'Piilota' : 'Näytä agentit'} onPress={() => update($, auki, a => !a)} />
-          {!e.props.isFocused && <Box flexShrink={0}><Text dimColor>ctrl+x tab</Text></Box>}
+          <Button key="nayta" autoFocus label={isAuki ? 'Piilota' : 'Näytä'} onPress={() => update($, auki, a => !a)} />
+          <Box flexShrink={0}><Text dimColor>{e.props.isFocused ? 'Tab, Enter' : 'ctrl+x tab'}</Text></Box>
         </Box>
         {isVanhentunut && <Text color="warning">{lyhenna(`Tilaa ei saada luettua: tiedot ovat klo ${kello(t.aika)}. Kokeile: tiimi agentit`, leveys - 1)}</Text>}
         {isAuki && t.paatokset[0] && <Text color="warning">{lyhenna(`? Vastaa komennolla /tiimi päätökset: ${t.paatokset[0].kysymys}`, leveys - 1)}</Text>}

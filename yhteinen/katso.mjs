@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process'
 import readline from 'node:readline'
 import { lue, tila } from './agentit.mjs'
-import { ika, jarjesta, kello, lyhenna, lyhennaOsat, MERKKI, NIMI, sarakkeet, sarakkeita, tapahtumat, tayta, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
+import { ika, jarjesta, kello, lyhenna, lyhennaOsat, MERKKI, nappainrivi, NIMI, sarakkeet, sarakkeita, tapahtumat, tayta, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
 import { kappale, markdown } from './markdown.mjs'
 
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
@@ -45,7 +45,7 @@ function piirraLista(leveys, korkeus) {
   const i = Math.max(0, kaikki.findIndex(r => r.avain === n.valittu)); n.valittu = kaikki[i].avain
   const alku = Math.max(0, Math.min(i - Math.floor(tilaa / 2), kaikki.length - tilaa)), s = sarakkeet(t.agentit)
   ulos.push(...kaikki.slice(alku, alku + tilaa).map(r => listanRivi(r, leveys, s)), ...paatokset)
-  return [ulos, `${kaikki.length > tilaa ? `${i + 1}/${kaikki.length} · ` : ''}↑↓ valitse · Enter lue · a avaa istunto · q lopeta`]
+  return [ulos, nappainrivi([kaikki.length > tilaa && `${i + 1}/${kaikki.length}`, '↑↓ valitse', 'Enter lue', 'q lopeta', 'a avaa istunto'], leveys)]
 }
 
 function piirraLuku(leveys, korkeus) {
@@ -65,7 +65,7 @@ function piirraLuku(leveys, korkeus) {
   const nappaimet = ['Esc takaisin', enintaan && '↑↓ vieritä', onRaportit ? 't työvaiheet' : 'r raportit',
     onRaportit && n.raportti < raportit.length - 1 && 'v vanhempi', onRaportit && n.raportti > 0 && 'u uudempi', 'a istunto', 'q lopeta']
   return [[`${vari(1, nimi)}  ${vari(tilanVari(r.a.tila), lyhenna(`${MERKKI[r.a.tila]} ${tilanNimi(r.a)}`, leveys - sarakkeita(nimi) - 2))}`,
-    vari(2, lyhenna(tieto, leveys - kohta.length) + kohta), '', ...teksti.slice(n.vieritys, n.vieritys + tilaa)], nappaimet.filter(Boolean).join(' · ')]
+    vari(2, lyhenna(tieto, leveys - kohta.length) + kohta), '', ...teksti.slice(n.vieritys, n.vieritys + tilaa)], nappainrivi(nappaimet, leveys)]
 }
 
 function piirra() {

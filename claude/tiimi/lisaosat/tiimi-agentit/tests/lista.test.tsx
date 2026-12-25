@@ -28,8 +28,9 @@ test('huomiota vaativat ovat yhteenvedossa ensin', () => {
   expect(osat).toEqual(['lisays-1 odottaa sinua', 'designer kaatunut', '2 töissä', '1 aliagentti', '1 uusi raportti'])
 })
 
-test('kapeassa ikkunassa nimien tilalla on määrä', () => {
-  expect(yhteenveto(NYT, 0, 30).map(o => o.teksti)).toEqual(['1 odottaa sinua', '2 töissä', '1 aliagentti'])
+test('kapeassa ikkunassa nimien tilalla on määrä ja viimeiset osat jäävät pois', () => {
+  expect(yhteenveto(NYT, 0, 41).map(o => o.teksti)).toEqual(['1 odottaa sinua', '2 töissä', '1 aliagentti'])
+  expect(yhteenveto(NYT, 0, 30).map(o => o.teksti)).toEqual(['1 odottaa sinua', '2 töissä'])
 })
 
 test('sarakkeet ovat pisimmän tekstin levyiset', () => {
