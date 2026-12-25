@@ -125,10 +125,20 @@ varmuuskopioi() {
   mkdir -p "$(dirname "$kohde")"; cp -p "$1" "$kohde"
 }
 
+kerro_varmuuskopiot() { [ -z "$VARMUUS" ] || sano "Muokkaamasi tiedostot on tallennettu kansioon $VARMUUS"; }
+
+# poista_asennettu <luettelon rivi>: käyttäjän muokkaama tiedosto varmuuskopioidaan ensin.
+poista_asennettu() {
+  local kohde="${1:66}"
+  [ -e "$kohde" ] || return 0
+  [ "$(summa "$kohde")" = "${1:0:64}" ] || varmuuskopioi "$kohde"
+  rm -f "$kohde"
+}
+
 siirra_luettelo() { if [ -f "$VANHA_LUETTELO" ]; then mkdir -p "$TIIMI"; [ -f "$LUETTELO" ] || cp "$VANHA_LUETTELO" "$LUETTELO"; rm -f "$VANHA_LUETTELO"; fi; }
 
 asenna_tiedostot() {
-  local lahde kohde vanha uusi maara=0 uusi_luettelo="$TMP/luettelo"
+  local lahde kohde vanha uusi rivi maara=0 uusi_luettelo="$TMP/luettelo"
   : > "$uusi_luettelo"
   while IFS=$'\t' read -r lahde kohde; do
     uusi="$(summa "$lahde")"
@@ -146,16 +156,12 @@ asenna_tiedostot() {
   # Uudesta versiosta poistuneet tiedostot.
   if [ -f "$LUETTELO" ]; then
     while IFS= read -r rivi; do
-      kohde="${rivi:66}"
-      grep -Fxq -- "$kohde" <(cut -c67- "$uusi_luettelo") && continue
-      [ -e "$kohde" ] || continue
-      [ "$(summa "$kohde")" = "${rivi:0:64}" ] || varmuuskopioi "$kohde"
-      rm -f "$kohde"
+      grep -Fxq -- "${rivi:66}" <(cut -c67- "$uusi_luettelo") || poista_asennettu "$rivi"
     done < "$LUETTELO"
   fi
   mv -f "$uusi_luettelo" "$LUETTELO"
   if [ "$maara" = 0 ]; then sano "Tiedostot olivat jo ajan tasalla."; else sano "Asennettu tai päivitetty $maara tiedostoa."; fi
-  [ -z "$VARMUUS" ] || sano "Muokkaamasi tiedostot on tallennettu kansioon $VARMUUS"
+  kerro_varmuuskopiot
 }
 
 lisaosa() {
@@ -194,15 +200,14 @@ poista() {
   fi
   if [ -f "$TIIMI/tilarivi.mjs" ] && on node; then node "$TIIMI/tilarivi.mjs" --poista || true; fi
   rm -rf "$TIIMI/johtajat"
-  local rivi kohde
+  local rivi
   while IFS= read -r rivi; do
-    kohde="${rivi:66}"; [ -e "$kohde" ] || continue
-    [ "$(summa "$kohde")" = "${rivi:0:64}" ] || varmuuskopioi "$kohde"
-    rm -f "$kohde"; rmdir -p --ignore-fail-on-non-empty "$(dirname "$kohde")" 2>/dev/null || true
+    [ -e "${rivi:66}" ] || continue
+    poista_asennettu "$rivi"; rmdir -p --ignore-fail-on-non-empty "$(dirname "${rivi:66}")" 2>/dev/null || true
   done < "$LUETTELO"
   rm -f "$LUETTELO"; rmdir "$TIIMI" 2>/dev/null || true
   sano "Poistettu. Projektien ohjetiedostoihin (CLAUDE.md, AGENTS.md) ei koskettu."
-  [ -z "$VARMUUS" ] || sano "Muokkaamasi tiedostot on tallennettu kansioon $VARMUUS"
+  kerro_varmuuskopiot
 }
 
 # --- Pääohjelma ---------------------------------------------------------------------------------
