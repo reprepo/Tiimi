@@ -15,8 +15,9 @@ kaytto() {
 Käynnistys:
   tiimi [N] [valinnat]          käynnistä tiimi tmuxiin (N = lisäysistuntojen
                                 määrä, oletus 2)
-  tiimi jatka                   käynnistä kaatuneet tai suljetut istunnot
-                                uudelleen ja jatka niiden keskusteluja
+  tiimi jatka [--alusta]        käynnistä kaatuneet tai suljetut istunnot
+                                uudelleen ja jatka niiden keskusteluja; --alusta
+                                aloittaa roolit alusta, jos niitä ei löydy
   tiimi liity                   liity käynnissä olevaan tiimiin
   tiimi tila                    näytä ikkunat, merge-vuoro ja päätösjonon pituus
   tiimi agentit [--json]        listaa istunnot ja niiden aliagentit: tila ja
@@ -195,9 +196,11 @@ esac
 CLAUDE="${TIIMI_CLAUDE:-claude}"
 # Clauden asetuskansion voi vaihtaa muuttujalla CLAUDE_CONFIG_DIR, joka voi olla myös tiedostossa ~/.claude/settings.json. Sama päättely:
 # installer.sh. Muuttuja viedään ympäristöön, jotta agentit ja agentit.mjs käyttävät samaa kansiota.
-if [ -z "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$HOME/.claude/settings.json" ] && [[ "$(<"$HOME/.claude/settings.json")" == *CLAUDE_CONFIG_DIR* ]]; then
-  CLAUDE_CONFIG_DIR="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).env?.CLAUDE_CONFIG_DIR ?? ""' "$HOME/.claude/settings.json" 2>/dev/null || true)"
-fi
+asetusten_kansio() {
+  [ -r "$HOME/.claude/settings.json" ] && [[ "$(<"$HOME/.claude/settings.json")" == *CLAUDE_CONFIG_DIR* ]] || return 0
+  node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).env?.CLAUDE_CONFIG_DIR ?? ""' "$HOME/.claude/settings.json" 2>/dev/null || true
+}
+if [ -z "${CLAUDE_CONFIG_DIR:-}" ]; then CLAUDE_CONFIG_DIR="$(asetusten_kansio)"; fi
 kayta_asetuskansiota() { # kayta_asetuskansiota <muuttujan arvo>; tyhjä: muuttujaa ei ole
   if [ -n "$1" ]; then export CLAUDE_CONFIG_DIR="$1"; else unset CLAUDE_CONFIG_DIR; fi
   CLAUDEN="${1:-$HOME/.claude}"; KESKUSTELUT="$CLAUDEN/projects" # kuten yhteinen/agentit.mjs
@@ -1248,10 +1251,12 @@ siivoa_yksi() {
 skillikansiot() { if [ "$1" = gemini ]; then printf '%s\n' "$HOME/.gemini/config/skills" "$juuri/.agents/skills"; else printf '%s\n' "$CLAUDEN/skills" "$juuri/.claude/skills"; fi; }
 skilli_on() { local k; while IFS= read -r k; do [ -f "$k/$2/SKILL.md" ] && return 0; done < <(skillikansiot "$1"); return 1; } # skilli_on <ohjelma> <rooli>
 
+asennetut_kansiot() { cut -c67- "$OSAT/asennetut.sha256" 2>/dev/null | sed -n 's|/skills/tiimi/SKILL\.md$||p' | grep -Fxv -- "$HOME/.gemini/config" || true; }
+
 # Roolit on asennettu, mutta ei siihen asetuskansioon, jota Claude nyt käyttää: agentit eivät tuntisi omaa komentoaan.
 vaadi_roolit() {
   local muualla; [ "$(ohjelma)" = claude ] && ! skilli_on claude tiimi || return 0
-  muualla="$(cut -c67- "$OSAT/asennetut.sha256" 2>/dev/null | sed -n 's|/skills/tiimi/SKILL\.md$||p' | grep -Fxv -e "$HOME/.gemini/config" -e "$CLAUDEN" | paste -sd' ' || true)"
+  muualla="$(asennetut_kansiot | grep -Fxv -- "$CLAUDEN" | paste -sd' ' || true)"
   [ -z "$muualla" ] || virhe "tiimin rooleja ei ole Clauden asetuskansiossa $CLAUDEN
   Ne on asennettu tänne: $muualla
   Kansion määrää CLAUDE_CONFIG_DIR. Asenna roolit myös nykyiseen kansioon:
@@ -1509,6 +1514,53 @@ sulkeutunut() {
 
 # /clear vaihtaa Claude-istunnon tunnisteen. Jatketaan uusimmasta keskustelusta, jossa on viestejä, eikä siitä, jolla ikkuna avattiin.
 vaihda_tunniste() { awk -F'\t' -v OFS='\t' -v n="$1" -v t="$2" '$1 == n { $2 = t } { print }'; } # kokoonpano putkessa
+tiimin_keskusteluja() { # tiimin_keskusteluja <asetuskansio>: onko siellä yhdenkään agentin keskustelu
+  local tunniste f
+  while IFS=$'\t' read -r _ tunniste _; do
+    [ -n "$tunniste" ] || continue
+    for f in "$1"/projects/*/"$tunniste.jsonl"; do [ ! -e "$f" ] || return 0; done
+  done < "$kokoonpano"
+  return 1
+}
+
+# Asetuskansio, jossa tiimiä jatketaan. Vanhemman version tiimiltä kirjaus puuttuu, ja käyttäjä on voinut siirtää kirjatun kansion. Silloin
+# kansio on se, josta tiimin keskustelut löytyvät: väärässä kansiossa roolit alkaisivat alusta.
+jatkon_asetuskansio() { # jatkon_asetuskansio <alusta 0/1>: 1 = roolit saavat alkaa alusta, jos keskusteluja ei löydy
+  [ "$(ohjelma)" = claude ] || return 0
+  if etsi_asetuskansio; then
+    # Claude Code noudattaa kansion ~/.claude asetuksia, vaikka ympäristössä olisi toinen arvo.
+    local muualle; muualle="$(asetusten_kansio)"
+    [ "$CLAUDEN" = "$HOME/.claude" ] && [ -n "$muualle" ] && [ "${muualle%/}" != "$HOME/.claude" ] || return 0
+    [ "$1" = 1 ] || virhe "tiimin keskustelut ovat kansiossa ~/.claude, mutta sen settings.json
+  ohjaa Clauden kansioon $muualle
+  Jos haluat jatkaa keskusteluja, poista CLAUDE_CONFIG_DIR tiedostosta
+  ~/.claude/settings.json ja aja tiimi jatka uudestaan.
+  Jos et tarvitse niitä, aloita roolit alusta:
+  tiimi jatka --alusta"
+  fi
+  [ "$1" = 1 ] || virhe "tiimin keskusteluja ei löydy, joten roolit alkaisivat alusta.
+  Clauden asetuskansio on nyt $CLAUDEN
+  Jos tiimi on luotu toisessa kansiossa, jatka sitä siinä:
+  CLAUDE_CONFIG_DIR=<kansio> tiimi jatka
+  Jos keskusteluja ei enää ole, aloita roolit alusta:
+  tiimi jatka --alusta"
+  kayta_asetuskansiota "$TERMINAALIN_KANSIO"
+}
+etsi_asetuskansio() {
+  local k kirjattu="" on=0; if [ -e "$tilakansio/asetuskansio" ]; then on=1; kirjattu="$(cat "$tilakansio/asetuskansio")"; fi
+  if [ "$on" = 1 ] && [ "$kirjattu" = "${CLAUDE_CONFIG_DIR:-}" ] && [ -d "$KESKUSTELUT" ]; then return 0; fi
+  while IFS= read -r k; do
+    tiimin_keskusteluja "$k" || continue
+    [ "$k" != "$CLAUDEN" ] || return 0
+    echo "Tiimin keskustelut ovat Clauden asetuskansiossa $k"
+    if [ "$k" = "$HOME/.claude" ]; then k=""; fi
+    kayta_asetuskansiota "$k"; return 0
+  done < <(printf '%s\n' "$CLAUDEN" "$HOME/.claude"; asennetut_kansiot)
+  # Kirjattu kansio on paikallaan, mutta yksikään agentti ei ehtinyt aloittaa keskustelua.
+  if [ "$on" = 1 ] && [ -d "${kirjattu:-$HOME/.claude}" ]; then kayta_asetuskansiota "$kirjattu"; return 0; fi
+  return 1
+}
+
 tuore_kokoonpano() {
   local rivit nimi tunniste; rivit="$(cat "$kokoonpano")"
   if [ "$(ohjelma)" = claude ]; then
@@ -1522,14 +1574,15 @@ paivita_kokoonpano() { tuore_kokoonpano > "$kokoonpano.uusi"; mv "$kokoonpano.uu
 kirjaa_tunniste() { vaihda_tunniste "$1" "$2" < "$kokoonpano" > "$kokoonpano.uusi"; mv "$kokoonpano.uusi" "$kokoonpano"; } # ajetaan lukittuna
 
 jatka() {
-  local liity=1 kuiva=0
+  local liity=1 kuiva=0 alusta=0
   while [ $# -gt 0 ]; do
-    case "$1" in --ei-liity) liity=0 ;; --kuiva) kuiva=1 ;; *) virhe "tuntematon valinta: $1" ;; esac; shift
+    case "$1" in --ei-liity) liity=0 ;; --kuiva) kuiva=1 ;; --alusta) alusta=1 ;; *) virhe "tuntematon valinta: $1" ;; esac; shift
   done
   tarvitsee_tmuxin
   vaadi_tyokansio
   [ "$kuiva" = 1 ] || kaynnistysvuoro
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
+  jatkon_asetuskansio "$alusta"
   vaadi_roolit
   local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit prosessi takaraja
   local ehka oma tyo; ehka="$(taustatyot ehka)"; oma="$(taustatyot oma)"
@@ -1538,7 +1591,7 @@ jatka() {
   else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"
     merkitse_vanhat
     rm -f "$tilakansio/lopetettu"
-    kirjaa_asetuskansio # käyttäjä on voinut siirtää kansion, ja vanhemman version tiimiltä kirjaus puuttuu
+    kirjaa_asetuskansio
   fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
