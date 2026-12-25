@@ -341,7 +341,7 @@ test('lopeta <ikkuna>: kaatunut agentti, suljettu tiimi ja viimeinen ikkuna', as
   await y.kaynnista('1')
   await y.sulje('bugijahti'); y.ok('lopeta', 'bugijahti', '--kylla'); assert.deepEqual(y.agentit(), { katselmus: 'odottaa', 'lisays-1': 'odottaa' })
   y.ok('lopeta', '--kylla'); y.ok('lopeta', 'lisays-1', '--kylla') // suljetusta tiimistä poistuu vain kokoonpanon rivi
-  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 1 istuntoa/); await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus'])
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 1 istunto /); await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus'])
   y.ok('lopeta', 'katselmus', '--kylla'); assert.equal(y.tmux('list-sessions'), ''); assert.deepEqual(y.agentit(), {})
   assert.equal(y.aja('jatka', '--ei-liity').koodi, 1); assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/)
 })
