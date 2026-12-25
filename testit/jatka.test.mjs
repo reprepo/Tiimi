@@ -166,3 +166,10 @@ test('epäonnistunut käynnistys ei hävitä edellisen tiimin kokoonpanoa', asyn
     const r = levyTaynna(y, kt, '--ei-liity'); assert.notEqual(r.status, 0); assert.match(r.stderr, /levy on täynnä/); assert.deepEqual(y.kokoonpano(), alussa); assert.equal(ohjelma(), ennen) // ilman ohjelmaa Gemini-tiimi jatkuisi Claudella
   }
 })
+
+test('jatka löytää keskustelun, kun Claude Coden kansio on vaihdettu muuttujalla CLAUDE_CONFIG_DIR', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); await y.sulje('lisays-1')
+  const muu = join(y.juuri, 'muu-claude'), sid = y.kokoonpano()[0][1]; renameSync(join(y.koti, '.claude'), muu)
+  assert.match(y.ok('jatka', '--ei-liity', { env: { CLAUDE_CONFIG_DIR: muu } }), /lisays-1 jatkaa keskustelua/)
+  await odota(() => y.kutsut().length === 2, 'palautus'); assert.deepEqual(y.kutsut()[1].slice(0, 2), ['--resume', sid])
+})
