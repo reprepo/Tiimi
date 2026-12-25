@@ -117,11 +117,16 @@ testi_pitka_luettelo() { # keskeytyneet asennukset kasvattavat luetteloa
   ok "Gemini-roolit säilyvät päivityksessä, vaikka luettelo on pitkä eikä agy ole polussa" '[ -f $r ]'
 }
 testi_keskeytynyt() {
-  local k mv; k="$(koti keskeytynyt)"; mv="$(readlink "$k/ohjelmat/mv")"; rm "$k/ohjelmat/mv"
+  local k mv u; k="$(koti keskeytynyt)"; mv="$(readlink "$k/ohjelmat/mv")"; rm "$k/ohjelmat/mv"
   printf '#!/bin/bash\n[ "${@: -1}" = "%s/.claude/tiimi/SAANNOT.md" ] && { kill -TERM $PPID; exit 1; }\nexec %s "$@"\n' "$k" "$mv" > "$k/ohjelmat/mv"; chmod +x "$k/ohjelmat/mv"
   aja "$k" >/dev/null
-  ok "keskeytynyt asennus ei jätä väliaikaisia tiedostoja" '[ -e $k/.local/share/tiimi/agentit.mjs ] && [ ! -e $k/.local/bin/tiimi ] && [ -z "$(find $k -name "*.uusi.*")" ]' || return 1
-  rm "$k/ohjelmat/mv"; ln -s "$mv" "$k/ohjelmat/mv"; aja "$k" --poista --kylla >/dev/null
+  ok "keskeytynyt asennus ei jätä väliaikaisia tiedostoja" '[ -e $k/.local/share/tiimi/agentit.mjs ] && [ ! -e $k/.local/bin/tiimi ] && [ -z "$(find $k -name "*.uusi.*")" ]' || { ls -l "$k/.local/share/tiimi/agentit.mjs" "$k/.local/bin/tiimi"; find "$k" -name "*.uusi.*"; return 1; }
+  # Toinen signaali saapuu, kun siivous on jo kesken.
+  rm "$k/ohjelmat/mv" "$k/ohjelmat/rm"; printf '#!/bin/bash\nexit 1\n' > "$k/ohjelmat/mv"
+  printf '#!/bin/bash\nkill -TERM $PPID\nPATH=%q exec rm "$@"\n' "$PATH" > "$k/ohjelmat/rm"; chmod +x "$k/ohjelmat/"{mv,rm}
+  mkdir "$k/tmp"; TMPDIR="$k/tmp" aja "$k" >/dev/null
+  ok "signaali kesken siivouksen ei jätä väliaikaisia tiedostoja" '[ -z "$(find $k -name "*.uusi.*")$(ls -A $k/tmp)" ]' || { find "$k" -name "*.uusi.*"; ls -A "$k/tmp"; return 1; }
+  for u in mv rm; do rm "$k/ohjelmat/$u"; ln -s "$(command -v $u)" "$k/ohjelmat/$u"; done; aja "$k" --poista --kylla >/dev/null
   ok "keskeytyneen asennuksen voi poistaa" '[ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude/skills ]' || { find "$k/.claude" "$k/.local"; return 1; }
 }
 

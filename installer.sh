@@ -236,6 +236,12 @@ poista() {
   kerro_varmuuskopiot
 }
 
+siivoa() { # toinen signaali ei saa katkaista siivousta
+  trap '' HUP INT TERM
+  [ -z "$KESKEN" ] || rm -f "$KESKEN"
+  [ -z "$TMP" ] || rm -rf "$TMP"
+}
+
 # --- Pääohjelma ---------------------------------------------------------------------------------
 
 # Kaikki on funktioissa, ja main ajetaan viimeisellä rivillä: katkennut lataus ei tee mitään.
@@ -251,7 +257,8 @@ main() {
   done
   [ "$(uname -s)" = Linux ] || virhe "tämä asennin on Linuxille. Windowsissa käytä WSL:ää."
   ALKUPERAINEN_PATH="$PATH"
-  TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"; [ -z "$KESKEN" ] || rm -f "$KESKEN"' EXIT
+  trap siivoa EXIT; trap 'siivoa; exit 129' HUP; trap 'siivoa; exit 130' INT; trap 'siivoa; exit 143' TERM
+  TMP="$(mktemp -d)"
   if [ "$toiminto" = poista ]; then poista; return 0; fi
 
   siirra_luettelo
