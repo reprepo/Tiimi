@@ -18,7 +18,7 @@ function ymparisto(t, ikkunat, muuttujat = {}) {
   const juuri = mkdtempSync(join(tmpdir(), 'tiimi-testi-'))
   t.after(() => rmSync(juuri, { recursive: true, force: true }))
   for (const d of ['projects/p', 'sessions', 'tila', 'bin']) mkdirSync(join(juuri, d), { recursive: true })
-  writeFileSync(join(juuri, 'bin/tmux'), `#!/bin/sh\nprintf '%s\\n' ${ikkunat.join(' ')}\n`); chmodSync(join(juuri, 'bin/tmux'), 0o755)
+  writeFileSync(join(juuri, 'bin/tmux'), `#!/bin/sh\nprintf '||%%1 |%s|\\n' ${ikkunat.join(' ')}\n`); chmodSync(join(juuri, 'bin/tmux'), 0o755)
   const env = { ...process.env, CLAUDE_CONFIG_DIR: juuri, PATH: `${join(juuri, 'bin')}:${process.env.PATH}`, ...muuttujat }
   const aja = (...a) => JSON.parse(execFileSync(process.execPath, [SKRIPTI, ...a], { env, encoding: 'utf8' }))
   return {
@@ -173,7 +173,7 @@ test('valtava rivi lokin lopussa ei tyhjennä viimeisintä toimintaa', t => {
 test('jatkettu istunto, jonka käynnistys ei etene, pyytää käyttäjää eikä näy kaatuneena', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t, ['a'], { TIIMI_KAYNNISTYS_KESTAA_MS: '300' }); y.kokoonpano(['a']) // testi ei odota oikeaa 90 sekunnin rajaa
   const kaynnistynyt = Date.now(), ikkuna = spawn('sh', ['-c', 'sleep 30; true'], { detached: true }); t.after(() => process.kill(-ikkuna.pid))
-  writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho '${ikkuna.pid} a'\n`)
+  writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho '||%1 ${ikkuna.pid}|a|'\n`)
   await new Promise(r => setTimeout(r, 600))
   const katoa = startedAt => { y.istunto('a', { startedAt }); y.tila(); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); const [a] = y.tila().agentit; return [a.tila, a.syy] }
   assert.deepEqual(katoa(kaynnistynyt - 60e3), ['tarvitsee', 'käynnistys ei etene']) // nähty vain ennen ikkunan nykyistä prosessia
@@ -186,8 +186,8 @@ test('käynnistyksessä kaatunut istunto näkyy kaatuneena heti, ja etenemätön
   const sulkeutunut = spawn('sleep', ['30']), kaynnissa = spawn('sh', ['-c', 'sleep 30; true'], { detached: true })
   t.after(() => { sulkeutunut.kill(); process.kill(-kaynnissa.pid) })
   await new Promise(r => setTimeout(r, 3300))
-  ikkunat(`${sulkeutunut.pid} a`); assert.deepEqual(nyt(), ['kaatunut', ''])
-  ikkunat(`${kaynnissa.pid} a`); assert.deepEqual(nyt(), ['kaynnistyy', ''])
+  ikkunat(`||%1 ${sulkeutunut.pid}|a|`); assert.deepEqual(nyt(), ['kaatunut', ''])
+  ikkunat(`||%1 ${kaynnissa.pid}|a|`); assert.deepEqual(nyt(), ['kaynnistyy', ''])
   y.istunto('a'); nyt(); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); assert.deepEqual(nyt(), ['kaynnistyy', ''], 'tiimi jatka käynnisti ikkunan juuri uudestaan')
 })
 

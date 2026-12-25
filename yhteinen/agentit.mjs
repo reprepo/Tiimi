@@ -212,15 +212,18 @@ function reponGit(hakemisto) {
 
 const omassaRepossa = (hakemisto, oma) => { const g = reponGit(hakemisto); return hakemisto === oma || !g || !existsSync(oma) || g === realpathSync(oma) }
 
-// Tiimin ikkunat: nimi → agentin prosessi. Käyttäjä voi jakaa ikkunan: agentti on ruuduista vanhin.
+// Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu.
 function tiiminIkkunat(istunto, oma) {
-  const ikkunat = new Map()
+  const ikkunat = new Map(), vanhimmat = new Map()
   let rivit = []
-  try { rivit = execFileSync('tmux', ['-u', 'list-panes', '-s', '-t', `=${istunto}`, '-F', '#{pane_id} #{pane_pid} #{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n') } catch { /* tiimi ei ole käynnissä */ }
-  const ruudut = rivit.map(r => /^(?:%(\d+) )?(?:(\d+) )?([^|]*)\|?(.*)$/.exec(r)).sort((a, b) => a[1] - b[1])
-  if (ruudut[0]?.[4] && !omassaRepossa(ruudut[0][4], oma)) return ikkunat // toisen kansion samannimisen repon tiimi
-  for (const [, , pid, nimi] of ruudut) if (nimi && !ikkunat.has(nimi)) ikkunat.set(nimi, pid)
-  return ikkunat
+  try { rivit = execFileSync('tmux', ['-u', 'list-panes', '-s', '-t', `=${istunto}`, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{pane_id} #{pane_pid}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n') } catch { /* tiimi ei ole käynnissä */ }
+  const ruudut = rivit.map(r => { const [merkki, ikkuna, ruutu = '', nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, id, pid, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
+  if (ruudut[0]?.polku && !omassaRepossa(ruudut[0].polku, oma)) return ikkunat // toisen kansion samannimisen repon tiimi
+  for (const { merkki, ikkuna, pid, nimi } of ruudut) {
+    if (merkki && !ikkunat.has(merkki)) ikkunat.set(merkki, pid)
+    else if (!merkki && !ikkuna && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
+  }
+  return new Map([...vanhimmat, ...ikkunat])
 }
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
