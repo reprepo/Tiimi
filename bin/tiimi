@@ -1216,7 +1216,8 @@ kaynnista() {
     merkitse_vanhat
   fi
 
-  local rivi nimi kehote tunniste ajo avattu=0 varatut=" " prosessi takaraja=$(( $(nyt) + 10 ))
+  local rivi nimi kehote tunniste ajo avattu=0 varatut=" " prosessi takaraja=$(( $(nyt) + 10 )) taustalla=""
+  [ "$lisataan" = 0 ] || taustalla="$(taustatyot)"
   for rivi in "${roolit[@]}"; do
     nimi="${rivi%%$'\t'*}"; kehote="${rivi#*$'\t'}"
     if [ "$lisataan" = 1 ]; then
@@ -1229,6 +1230,8 @@ kaynnista() {
         echo "  $nimi on jo käynnissä, ohitetaan."; continue
       elif ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
         kerro_elossa "$nimi" "$prosessi"; continue
+      elif grep -q "^$nimi " <<<"$taustalla"; then
+        echo "  $nimi työskentelee taustalla ilman ruutua, ohitetaan. Palauta se (tiimi jatka) tai sulje se (tiimi lopeta $nimi)."; continue
       fi
     fi
     varatut+="$nimi "

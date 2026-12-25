@@ -266,7 +266,7 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
     if (!nimi) muut.push(s)
     else if (!(ruudussa.get(nimi)?.matka <= polku.length)) ruudussa.set(nimi, { matka: polku.length, istunto: s })
   }
-  return (nimi, tunniste, viimeisin, prosessi) => {
+  return (nimi, tunniste, viimeisin, prosessi, muistettuTyo) => {
     // /clear vaihtaa istunnon tunnisteen, ja käyttäjä voi vaihtaa nimen. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
     const sama = s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki, nimetty = s => s.name === `${repo}: ${nimi}` && omaRepo(s)
     let istunto, vieras = false
@@ -279,11 +279,13 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
     // Kaatuneen istunnon tiedosto jää: siitä näkee tunnisteen, vaikka kukaan ei olisi lukenut tilaa vaihdon jälkeen.
     const kaatunut = !istunto && prosessi ? lueJson(join(KOTI, 'sessions', `${prosessi.pid}.json`)) : null
     const viimeksi = istunto?.sessionId ?? (kaatunut?.procStart === prosessi?.hetki ? kaatunut?.sessionId : null) ?? viimeisin ?? tunniste
-    // Taustalle siirtynyt agentti työskentelee omassa istunnossaan, ja ruudun istunto näyttää joutilaalta. Prosessipuusta sitä ei voi päätellä:
-    // kaikkien agenttien taustaistunnot ovat sen agentin alla, joka siirtyi taustalle ensimmäisenä.
-    // Se voi myös jatkua ilman ruutua, tai ruutu vain näyttää sitä (claude --resume avaa käynnissä olevan taustaistunnon).
-    const jatko = istunto && !istunto.parkedJobId ? viimeksi : jatkunut(viimeksi)
-    const tyo = istunto?.parkedJobId ? taustalla.find(s => s.jobId === istunto.parkedJobId) : (istunto || !lopetettu) && taustalla.find(s => s.sessionId === jatko)
+    // Taustalle siirtynyt agentti työskentelee omassa istunnossaan, ja ruudun istunto näyttää joutilaalta. Taustatyö on agentin vain, jos agentin
+    // ruutu on viitannut siihen: käyttäjä voi jatkaa suljetun agentin keskustelua itse ja siirtää sen taustalle. Prosessipuukaan ei kerro
+    // omistajaa: kaikkien taustaistunnot ovat sen agentin alla, joka siirtyi taustalle ensimmäisenä.
+    const ruudunTyo = istunto ? istunto.parkedJobId : kaatunut?.procStart === prosessi?.hetki && kaatunut?.parkedJobId
+    const jatko = ruudunTyo ? jatkunut(viimeksi) : viimeksi, tyonumero = ruudunTyo || (!istunto && !lopetettu && muistettuTyo)
+    // Ruutu voi myös vain näyttää käynnissä olevaa taustaistuntoa: claude --resume avaa sen itsensä.
+    const tyo = tyonumero ? taustalla.find(s => s.jobId === tyonumero) : istunto && taustalla.find(s => s.jobId === muistettuTyo && s.sessionId === jatko)
     const sid = tyo?.sessionId ?? jatko, tekija = tyo || istunto
     const kansio = keskustelukansio(sid)
     const alit = kansio ? aliagentit(kansio, sid, tekija, muisti, nyt) : []
@@ -312,7 +314,7 @@ const TYHJA = { toiminta: '', toimintaAika: 0, raportti: null }
 export function tila(tilakansio, repo, tmuxIstunto) {
   const nyt = Date.now()
   const muistiPolku = join(tilakansio, 'agentit.json')
-  const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {}, kerrat: {}, vaihtuneet: {}, prosessit: {}, yritykset: {}, arvatut: {} }
+  const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {}, kerrat: {}, vaihtuneet: {}, prosessit: {}, yritykset: {}, arvatut: {}, taustatyot: {} }
   // Lokia ei lueta uudestaan, jos se ei ole muuttunut: joutilas istunto ei maksa mitään.
   const onGemini = lueTeksti(join(tilakansio, 'ohjelma')).trim() === 'gemini'
   const muisti = (loki, st, paattynyt) => {
@@ -336,7 +338,7 @@ export function tila(tilakansio, repo, tmuxIstunto) {
     const [nimi, tunniste] = rivi.split('\t')
     if (!nimi || !tunniste) continue
     const vaihtunut = vanha.vaihtuneet?.[nimi]?.[tunniste]
-    const { sid, vieras, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi, arvattu, taustatyo } = lahde(nimi, tunniste, vaihtunut, vanha.prosessit?.[nimi]?.[tunniste])
+    const { sid, vieras, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi, arvattu, taustatyo } = lahde(nimi, tunniste, vaihtunut, vanha.prosessit?.[nimi]?.[tunniste], vanha.taustatyot?.[nimi]?.[tunniste])
     const vanhat = vanha.prosessit?.[nimi] ?? {}, nahtyProsessi = prosessi || vanhat[tunniste]
     // Prosessin kaikki tunnisteet: tiimi jatka voi vaihtaa kokoonpanoon niistä minkä tahansa.
     if (nahtyProsessi) uusi.prosessit[nimi] = { ...Object.fromEntries(Object.entries(vanhat).filter(([, p]) => p.pid === nahtyProsessi.pid && p.hetki === nahtyProsessi.hetki)), [tunniste]: nahtyProsessi, [sid]: nahtyProsessi }
@@ -350,7 +352,9 @@ export function tila(tilakansio, repo, tmuxIstunto) {
     const st = loki && tiedot(loki), { pysaytetyt: _, ...tiedoista } = st ? muisti(loki, st, false) : TYHJA
     const a = { nimi, sid, ikkuna, tila: nykyinen, syy, alkoi, ...tiedoista, alit }
     if (arvattu) a.arvattu = true
-    if (taustatyo && !arvattu) a.taustatyo = taustatyo // arvattu voi olla käyttäjän oma, eikä sitä saa pysäyttää
+    if (taustatyo && !arvattu) { // arvattu voi olla käyttäjän oma, eikä sitä saa pysäyttää
+      a.taustatyo = taustatyo; uusi.taustatyot[nimi] = { [tunniste]: taustatyo, [sid]: taustatyo }
+    } else if (!kaynnissa && vanha.taustatyot?.[nimi]?.[tunniste]) uusi.taustatyot[nimi] = vanha.taustatyot[nimi]
     // Ruudun prosessi erottaa peräkkäiset epäonnistuneet käynnistykset. Se muistetaan, jotta ruudun sulkeminen ei näytä uudelta.
     const yritys = kaynnistyshetki(ikkunat.get(nimi)) || vanha.yritykset?.[nimi]
     if (yritys) uusi.yritykset[nimi] = yritys
