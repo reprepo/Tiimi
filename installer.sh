@@ -75,7 +75,7 @@ ohjelmat() {
   local -a puuttuu=()
   local o
   for o in git tmux node curl tar; do on "$o" || puuttuu+=("$([ "$o" = node ] && echo nodejs || echo "$o")"); done
-  { on ps && on free; } || puuttuu+=("$(case "$(paketinhallinta)" in apt-get|zypper) echo procps ;; *) echo procps-ng ;; esac)")
+  { on ps && on free && on pkill; } || puuttuu+=("$(case "$(paketinhallinta)" in apt-get|zypper) echo procps ;; *) echo procps-ng ;; esac)")
   { on flock && on setsid; } || puuttuu+=(util-linux)
   if [ "${#puuttuu[@]}" -gt 0 ]; then
     local p k; p="$(paketinhallinta)"
