@@ -29,8 +29,11 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 - Komento `bin/tiimi`: aiheittain omissa tiedostoissaan (`komento`, `ajojono`, `sisakkaiset-ajot`, `kaynnistys`, `jatka`, `ruudut`,
   `lopeta`, `katso`, `lukot`), esimerkiksi `node --test testit/jatka.test.mjs`. `komento` sisältää vuoron, päätösjonon, selaimen ja
   siivouksen, `paivitys` käynnistää tiimin aiemmilla julkaisuilla ja jatkaa sitä uudella, ja `etarepo` ajaa sääntöjen komennot
-  repossa, jolla ei ole etärepoa. Testit käyttävät väliaikaista kotihakemistoa, omaa tmux-palvelinta ja claude-jäljitelmää, joten
-  ne voi ajaa tiimin ollessa käynnissä. Yhteiset apurit: `testit/ymparisto.mjs`.
+  repossa, jolla ei ole etärepoa. `palvelin` testaa tiimin oman tmux-palvelimen, `rinnakkaiset-ajot` ajot saman ajon sisällä,
+  `versio` komennon `tiimi --versio` ja tiedon uudemmasta versiosta, `repo` repon luomisen ja salaisuuden siirron ja `purku`
+  tiimin luoman repon purkamisen. Kansion `yhteinen/` testejä ovat lisäksi `esitys` (näkymien tekstit) ja `gemini`
+  (Gemini-tiimin tila ja tilarivi). Testit käyttävät väliaikaista kotihakemistoa, omaa tmux-palvelinta ja claude-jäljitelmää,
+  joten ne voi ajaa tiimin ollessa käynnissä. Yhteiset apurit: `testit/ymparisto.mjs`.
 - Koko sarja (noin puoli minuuttia): `node --test testit/ && bash testit/installer.test.sh && claude plugin test claude/tiimi/lisaosat/tiimi-agentit`
 - Tyyppitarkistusta ei ole. Bash-tiedostoille `bash -n <tiedosto>`.
 - Kansion `claude/` muutoksen jälkeen aina `node tyokalut/gemini-roolit.mjs`, ja molemmat kansiot samaan committiin.

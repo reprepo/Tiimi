@@ -1,6 +1,6 @@
 ---
 name: tiimi
-description: "Käynnistää ja johtaa koko agenttitiimiä yhdellä komennolla: kysyy aloituskysymykset kerralla, avaa roolit (katselmus, bugijahti, lisäykset, testaaja, siistijä, dokumentoija, suorituskykyvahti, designer) omiksi Gemini-istunnoikseen, valvoo muistia, kokoaa raportit ja kysyy päätösjonon. Alikomennot: jatka, raportti, päätökset, siivoa, lopeta. Käytä, kun käyttäjä kirjoittaa /tiimi tai pyytää käynnistämään koko tiimin, jatkamaan sitä, raporttia tiimin työstä tai tiimin siivousta."
+description: "Käynnistää ja johtaa koko agenttitiimiä yhdellä komennolla: kysyy aloituskysymykset kerralla, avaa roolit (katselmus, bugijahti, lisäykset, testaaja, siistijä, dokumentoija, suorituskykyvahti, designer) omiksi Gemini-istunnoikseen, valvoo muistia, kokoaa raportit ja kysyy päätösjonon. Alikomennot: jatka, raportti, päätökset, siivoa, lopeta, pura. Käytä, kun käyttäjä kirjoittaa /tiimi tai pyytää käynnistämään koko tiimin, jatkamaan sitä, raporttia tiimin työstä tai tiimin siivousta."
 ---
 
 # Tiimin johtaja
@@ -11,7 +11,7 @@ olet käyttäjän ainoa yhteyspiste: kokoat raportit ja kysyt häneltä päätö
 
 Käyttäjän ohje on samassa viestissä, jolla tämä taito käynnistettiin, komennon perässä. Jos perässä ei ole mitään, ohjetta ei annettu.
 
-Jos ohje alkaa sanalla `jatka`, `raportti`, `päätökset`, `siivoa` tai `lopeta`, tee vain se osa (alla).
+Jos ohje alkaa sanalla `jatka`, `raportti`, `päätökset`, `siivoa`, `lopeta` tai `pura`, tee vain se osa (alla).
 Muuten käynnistä tiimi.
 
 Lue aina ensin `~/.gemini/tiimi/SAANNOT.md` ja projektin `AGENTS.md`:n osio "Tiimityö".
@@ -246,3 +246,18 @@ Kun käyttäjä haluaa sulkea yhden agentin, muu tiimi jatkaa:
    merge-vuoro tai selaimen lukko, tarkista ensin, jäikö merge kesken, ja vapauta lukko komennon antamalla ohjeella.
 3. Kerro käyttäjälle, mitkä työpuut ja haarat jäivät ja mitä niissä on kesken. Saman roolin saa takaisin uutena istuntona:
    `tiimi --gemini --ei-liity --rooli <nimi>="..."` (katselmus `--katselmus`, bugijahti `--jahti`, lisäys `--lisays`).
+
+## `pura`
+
+Poistaa git-repon, jonka tiimi on luonut (`tiimi repo luo`). Käyttäjän kansion tiedostot säilyvät, mutta historia katoaa lopullisesti.
+Tee tämä vain, kun käyttäjä pyytää sitä itse, älä ehdota sitä.
+
+1. Jos tiimi on käynnissä, kerro, että se suljetaan ensin, ja toimi kohdan `lopeta` mukaan.
+2. Aja `tiimi repo pura --kaikki`. Ilman tunnusta komento vain näyttää, mitä katoaisi. Jos se kieltäytyy, kerro syy ja lopeta. Älä kierrä kieltoa
+   äläkä poista mitään itse: tiimi ei pura repoa, jota se ei ole luonut tai jolla on etärepo.
+3. Näytä käyttäjälle koko tuloste joka kerta, myös kun hän on jo nähnyt saman listan. Sano selkokielellä, että aiempiin versioihin ei voi enää palata. Jos listalla on työtä, joka ei
+   ole käyttäjän kansiossa, tai tallentamatonta työtä, kerro se ensimmäisenä ja tarjoa sen yhdistämistä ennen purkamista.
+4. Kysy lupa: "Ei pureta" / "Puretaan, listan asiat katoavat lopullisesti". Aiempi yleinen lupa ei riitä.
+5. Vasta luvan jälkeen: `tiimi repo pura <tunnus>`. Tunnus on viimeisen näytetyn listan. Jos tilanne on muuttunut, palaa kohtaan 2.
+6. Kerro lopuksi, mitä kansioon jäi, niin kuin tulosteessa lukee, myös se, että kansion oma `.env` säilyi. Älä neuvo poistamaan
+   tiedostoa `.gitignore`: se voi olla käyttäjän oma, ja se suojaa salaisuudet.

@@ -55,6 +55,7 @@ salaisuudet ja isot tiedostot), ja repo luodaan vasta, kun hyväksyt listan. Se 
 | `/tiimi siivoa` | poistaa valmiit työpuut luvallasi ja näyttää ensin, mitä gitin ohittamia tiedostoja niissä on |
 | `/tiimi lopeta` | sulkee tiimin; keskeneräinen työ jää talteen |
 | `/tiimi lopeta bugijahti` | sulkee yhden agentin, eikä `/tiimi jatka` palauta sitä |
+| `/tiimi pura` | poistaa tiimin luoman git-repon ja työpuut luvallasi ja näyttää ensin, mitä katoaa; tiedostosi säilyvät |
 | `/agentit` | avaa ja tiivistää agenttilistan (vain Claude Code) |
 | `/tiimi-tila` | näyttää työpuut, haarat ja istunnot |
 
@@ -135,7 +136,7 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
   testejä ei ole tai niitä ei saa ajettua, hyväksyt jokaisen erän itse. Tallentamattomia muutoksiasi ei korvata: agentti kysyy
   ensin, mitä niille tehdään.
 - Jos käytät paljasta repoa työpuineen (`git clone --bare` ja `git worktree add`), agentit käynnistyvät työpuuhun, jossa on päähaara.
-  Jos sellaista ei ole, `tiimi` kertoo sen eikä käynnistä mitään.
+  Jos sellaista ei ole, `tiimi` kertoo sen eikä käynnistä mitään. Jos paljas repo on kansiossa `Peli/.bare`, tiimin nimi on `Peli`.
 
 ### Tiimi ja oma tmuxisi
 
