@@ -1,6 +1,6 @@
 // tiimi lopeta, lisäys käynnissä olevaan tiimiin ja viestit. Aja: node --test testit/lopeta.test.mjs
 import assert from 'node:assert/strict'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { KOMENTO, SLEEP, nuku, rivit, odota, ymparisto } from './ymparisto.mjs'
@@ -14,6 +14,38 @@ test('lopeta sulkee siirretynkin agentin, kun se ajetaan tiimin omasta tmux-ikku
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-session', '-d', '-s', 'muu', `'${SLEEP}' 60`); y.tmux('join-pane', '-d', '-s', `=${y.istunto}:=lisays-1`, '-t', '=muu:')
   y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', '-c', y.repo, `'${KOMENTO}' lopeta --kylla`)
   await odota(() => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}')).join() === 'muu|', 'siirretty agentti sulkeutuu')
+})
+
+test('lopeta pysäyttää myös taustalle siirtyneen agentin, ja jatka avaa sen uuden keskustelun', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '2')
+  const taustalle = async (nimi, uusi) => { y.tmux('send-keys', '-t', `=${y.istunto}:=${nimi}`, `/background ${uusi}`, 'Enter'); await odota(() => y.agentit()[nimi] === 'toissa', `${nimi} siirtyy taustalle`) }
+  const elossa = sid => { try { process.kill(Number(readFileSync(join(y.koti, `tausta-ty-${sid}`), 'utf8')), 0); return true } catch { return false } }
+  await taustalle('katselmus', 'uusi-k'); await taustalle('lisays-1', 'uusi-1'); await taustalle('lisays-2', 'uusi-2')
+  assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä[^]*lisays-1 on käynnissä[^]*lisays-2 on käynnissä/)
+  assert.doesNotMatch(y.ok('lopeta', 'lisays-2', '--kylla'), /Huom/); await odota(() => !elossa('uusi-2'), 'lisays-2 pysähtyy'); assert.deepEqual([elossa('uusi-1'), elossa('uusi-k')], [true, true])
+  y.tmux('kill-pane', '-t', `=${y.istunto}:=katselmus`); assert.equal(y.agentit().katselmus, 'toissa', 'agentti työskentelee ilman ruutua')
+  const kutsuja = y.kutsut().length; assert.match(y.ok('--ei-liity', '--katselmus', 'uusi tehtävä'), /katselmus työskentelee taustalla/); assert.equal(y.kutsut().length, kutsuja)
+  const ulos = y.ok('lopeta', '--kylla'); assert.match(ulos, /lisays-1 \(taustalla\)/); assert.doesNotMatch(ulos, /Huom/); await odota(() => !elossa('uusi-1') && !elossa('uusi-k'), 'muut pysähtyvät')
+  const ennen = y.kutsut().length; y.ok('jatka', '--ei-liity'); await odota(() => y.kutsut().length === ennen + 2, 'palautus')
+  assert.deepEqual(y.kutsut().slice(ennen).map(k => k.slice(0, 2)).sort(), [['--resume', 'uusi-1'], ['--resume', 'uusi-k']])
+})
+
+test('käyttäjän itse jatkama ja taustalle siirtämä keskustelu ei ole agentti', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const sid = y.kokoonpano()[0][1]; assert.equal(y.kokoonpano()[0][0], 'katselmus')
+  y.tmux('kill-pane', '-t', `=${y.istunto}:=katselmus`); await odota(() => y.agentit().katselmus === 'kaatunut', 'ruutu sulkeutuu')
+  y.tmux('new-session', '-d', '-s', 'oma', '-c', y.repo, `'${join(y.juuri, 'bin/claude')}' --resume ${sid} -n omani`); await odota(() => y.kutsut().length === 3, 'oma Claude'); y.tmux('send-keys', '-t', '=oma:', '/background omabg', 'Enter')
+  await odota(() => existsSync(join(y.koti, 'tausta-ty-omabg')), 'siirto'); await nuku(200); const pid = Number(readFileSync(join(y.koti, 'tausta-ty-omabg'), 'utf8')); t.after(() => { try { process.kill(pid) } catch { /* jo päättynyt */ } })
+  y.ok('jatka', '--ei-liity'); await odota(() => y.kutsut().length === 4, 'palautus'); assert.equal(y.kokoonpano()[0][1], sid); assert.deepEqual(y.kutsut()[3].slice(0, 2), ['--resume', sid])
+  assert.doesNotMatch(y.ok('lopeta', '--kylla'), /taustalla/); await nuku(200); process.kill(pid, 0)
+})
+
+test('lopeta sulkee taustaistunnot, vaikka agenttien ruudut on jo suljettu, ja kertoo, jos pysäytys ei onnistu', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1')
+  y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto')
+  y.tmux('kill-session', '-t', `=${y.istunto}`); const pid = Number(readFileSync(join(y.koti, 'tausta-ty-uusi'), 'utf8'))
+  writeFileSync(join(y.koti, 'pysaytys-ei-onnistu'), ''); assert.match(y.ok('lopeta', '--kylla'), /lisays-1 jatkaa taustalla[^]*claude stop ty-uusi/); process.kill(pid, 0)
+  rmSync(join(y.koti, 'pysaytys-ei-onnistu')); y.ok('jatka', '--ei-liity'); assert.doesNotMatch(y.ok('lopeta', '--kylla'), /Huom/)
+  await odota(() => { try { process.kill(pid, 0); return false } catch { return true } }, 'taustaistunto pysähtyy')
 })
 
 test('viesti sulkeutuneelle agentille jää jonoon eikä mene komentotulkille', async t => {
