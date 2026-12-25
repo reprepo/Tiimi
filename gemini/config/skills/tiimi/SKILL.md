@@ -178,6 +178,7 @@ Sinä yhdistät ja pushaat kaikkien istuntojen työt (`SAANNOT.md`, kohta 5). Is
 
 Kun käyttäjä antaa tehtävän, välitä se sopivalle käynnissä olevalle istunnolle viestillä, tai käynnistä
 uusi lisäysistunto: `tiimi --gemini --ei-liity --lisays "Käynnistys: /tiimi. Tehtävä: ..."`. Tarkista muisti ensin.
+Jos käyttäjä antoi tiimille luvan ajaa komentoja kysymättä, lisää komentoon myös `--tila always-proceed`: uusi istunto ei peri lupaa.
 
 ## `päätökset`
 
