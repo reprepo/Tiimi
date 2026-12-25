@@ -350,7 +350,7 @@ export function tila(tilakansio, repo, tmuxIstunto) {
     const st = loki && tiedot(loki), { pysaytetyt: _, ...tiedoista } = st ? muisti(loki, st, false) : TYHJA
     const a = { nimi, sid, ikkuna, tila: nykyinen, syy, alkoi, ...tiedoista, alit }
     if (arvattu) a.arvattu = true
-    if (taustatyo) a.taustatyo = taustatyo
+    if (taustatyo && !arvattu) a.taustatyo = taustatyo // arvattu voi olla käyttäjän oma, eikä sitä saa pysäyttää
     // Ruudun prosessi erottaa peräkkäiset epäonnistuneet käynnistykset. Se muistetaan, jotta ruudun sulkeminen ei näytä uudelta.
     const yritys = kaynnistyshetki(ikkunat.get(nimi)) || vanha.yritykset?.[nimi]
     if (yritys) uusi.yritykset[nimi] = yritys

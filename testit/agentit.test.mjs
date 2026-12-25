@@ -263,6 +263,15 @@ test('ilman tmuxia nimestä löytynyt keskustelu ei jää agentin keskusteluksi'
   rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); assert.equal(y.tila().agentit[0].sid, 'sid-a')
 })
 
+test('lopeta ei pysäytä käyttäjän samannimisen istunnon taustatyötä, kun tmuxiin ei pääse', { skip: !existsSync('/proc/self/stat') }, t => {
+  const y = ymparisto(t, ['a']), tausta = spawn('sleep', ['30']); t.after(() => tausta.kill()); y.kokoonpano(['a'])
+  const hetki = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1).split(' ')[19]
+  y.istunto('a', { parkedJobId: 'ty0', procStart: hetki(process.pid) }, 'oma')
+  writeFileSync(join(y.juuri, 'sessions', `${tausta.pid}.json`), JSON.stringify({ pid: tausta.pid, procStart: hetki(tausta.pid), kind: 'bg', jobId: 'ty0', sessionId: 'oma-2', name: 'Repo: a', startedAt: 1, status: 'busy' }))
+  const taustalla = () => execFileSync(process.execPath, [SKRIPTI, 'taustalla', join(y.juuri, 'tila'), 'Repo', 'tiimi-Repo'], { env: { ...process.env, CLAUDE_CONFIG_DIR: y.juuri, PATH: `${join(y.juuri, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' })
+  writeFileSync(join(y.juuri, 'bin/tmux'), '#!/bin/sh\necho "error connecting to /tmp/x (No such file or directory)" >&2; exit 1\n'); assert.equal(taustalla(), '')
+})
+
 test('siivoamatta jäänyt prosessi ei ole elossa', { skip: !existsSync('/proc/self/stat') }, async t => {
   const { elossa, kaynnistyshetki } = await import('../yhteinen/perus.mjs')
   // Lapsi päättyy vasta, kun sh on vaihtunut ohjelmaan, joka ei siivoa lapsiaan. Aikaisemmin päättyneen sh siivoaisi itse.
