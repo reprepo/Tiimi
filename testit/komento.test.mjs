@@ -31,7 +31,7 @@ mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"
 [ -e "$HOME/.claude/projects/p/$sid.jsonl" ] || printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"johtajan-sid","via":"subprocess","started":"%s"}]}\n' "$sid" "$sid" > "$HOME/.claude/projects/p/$sid.jsonl"
 [ -e "$HOME/ei-vastaa" ] || echo '{"type":"assistant"}' >> "$HOME/.claude/projects/p/$sid.jsonl"
 tila="$HOME/.claude/sessions/$$.json"; trap 'rm -f "$tila"' EXIT
-kirjaa() { printf '{"pid":%s,"sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
+kirjaa() { printf '{"pid":%s,"procStart":"%s","sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$(cut -d' ' -f22 /proc/$$/stat)" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
 kirjaa
 while printf '> '; read -r rivi; do
   printf '%s: %s\\n' "$nimi" "$rivi" >> "$HOME/saadut"
@@ -317,6 +317,7 @@ test('sisempi ajo ei ala hiljaisen hetken aikana eikä edellisen sisemmän rinna
   const v = y.taustalle('ajo', 'v', '--', 'sh', '-c', `'${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'; '${SLEEP}' 1.2; printf - >> '${loki}'" & echo $! > '${y.juuri}/pid'; '${SLEEP}' 0.6; '${KOMENTO}' ajo s2 -- sh -c "printf 2 >> '${loki}'"; wait`)
   await odota(() => lue() === '+', 's alkaa'); await nuku(300); process.kill(Number(readFileSync(join(y.juuri, 'pid'), 'utf8')), 'SIGKILL')
   assert.equal((await v.loppu).koodi, 0); assert.equal(lue(), '+-2')
+  const w = await y.taustalle('ajo', 'w', '--', 'sh', '-c', `'${KOMENTO}' ajo palvelin -- '${SLEEP}' 4 & '${SLEEP}' 0.3; '${KOMENTO}' ajo testit -- true`).loppu; assert.match(w.ulos, /odottaa, että ajo "palvelin" päättyy/)
 })
 
 test('sisemmät ajot kulkevat ulomman paikalla yksi kerrallaan ja odottavat muistia', async t => {
@@ -736,6 +737,29 @@ test('lopeta sulkee agentin, jonka ikkunan käyttäjä on liittänyt omaan tmux-
   y.ok('lopeta', '--kylla'); assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}')), ['oma|'])
 })
 
+test('uusi tiimi käynnistyy, vaikka tmux-istunnossa on enää käyttäjän oma ruutu, eikä se kuulu ajoon', async t => {
+  const y = ymparisto(t); y.ok('ajo', 'u', '--', 'sh', '-c', `'${join(y.juuri, 'bin/tmux')}' new-session -d -s oma "'${SLEEP}' 60"`) // palvelin syntyy ajon sisällä
+  await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'); const ymparistossa = () => readFileSync(`/proc/${y.tmux('list-panes', '-t', `=${y.istunto}:=lisays-1`, '-F', '#{pane_pid}').split('\n')[0]}/environ`, 'utf8')
+  assert.doesNotMatch(ymparistossa(), /TIIMI_AJOT/)
+  y.tmux('split-window', '-d', '-t', `=${y.istunto}:=lisays-1`, `'${SLEEP}' 60`); y.ok('lopeta', 'lisays-1', '--kylla'); assert.deepEqual(y.ikkunat(), ['lisays-1'])
+  assert.match(await y.kaynnista('--ei-jahtia', '1'), /Käynnistetty 2 istuntoa/); assert.deepEqual(y.kokoonpano().map(r => r[0]), ['katselmus', 'lisays-1'])
+})
+
+test('toisen repon agentti ei korvaa omaa, vaikka se olisi siirretty tämän tiimin ikkunaan', async t => {
+  const y = ymparisto(t), cwd = toinenRepo(y, 'toinen', 'Muu'); y.ok('--ei-liity', '--ei-katselmusta', '--ei-jahtia', '1', { cwd }); await y.kaynnista('--ei-jahtia', '1'); const alussa = y.kokoonpano()
+  const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{@tiimi} #{session_name} #{pane_id}')), vieras = ruudut().find(r => r.startsWith('lisays-1 tiimi-Muu ')).split(' ').at(-1)
+  y.tmux('new-session', '-d', '-s', 'pito', `'${SLEEP}' 60`); y.tmux('join-pane', '-d', '-s', vieras, '-t', `=${y.istunto}:=katselmus`)
+  y.agentit(); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.deepEqual(y.kokoonpano(), alussa)
+  y.ok('lopeta', 'lisays-1', '--kylla'); assert.deepEqual(ruudut().filter(r => r.startsWith('lisays-1 ')).map(r => r.split(' ').at(-1)), [vieras])
+})
+
+test('jatka ei käynnistä toista kappaletta agentista, joka on elossa mutta jonka ruutua ei löydy', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const kutsuja = y.kutsut().length
+  // Palvelimen liitäntä katoaa, ja agentit jäävät eloon.
+  renameSync(join(y.juuri, 'tmux.sock'), join(y.juuri, 'tallessa')); const r = y.ok('jatka', '--ei-liity'); renameSync(join(y.juuri, 'tallessa'), join(y.juuri, 'tmux.sock'))
+  assert.match(r, /katselmus on elossa \(prosessi \d+\)[^]*lisays-1 on elossa/); assert.equal(y.kutsut().length, kutsuja); assert.deepEqual(Object.values(y.agentit()), ['odottaa', 'odottaa'])
+})
+
 test('avaa näyttää agentin siitä ikkunasta, johon sen ruutu on siirretty', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1')
   const id = rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}')).find(r => r.startsWith('katselmus ')).split(' ')[1]
@@ -800,6 +824,7 @@ test('lopeta <nimi> jättää käyttäjän oman ruudun, ja vanhan version ruudut
 
 test('jatka palauttaa agentin oman keskustelun, vaikka käyttäjä kävi sen ruudussa omalla Claudellaan', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); const alussa = y.kokoonpano(), ruutu = `=${y.istunto}:=lisays-1`; await y.sulje('lisays-1')
+  y.tmux('send-keys', '-t', ruutu, 'exec bash -l', 'Enter'); await nuku(300) // ei ole agentin käynnistyskomento, vaikka komentorivillä on valinta
   y.tmux('send-keys', '-t', ruutu, `'${join(y.juuri, 'bin/claude')}' --session-id oma-sid -n muu`, 'Enter'); await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma Claude')
   assert.notEqual(y.agentit()['lisays-1'], 'odottaa'); y.tmux('send-keys', '-t', ruutu, 'sulje', 'Enter'); await nuku(300); y.agentit()
   y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.equal(valinta(y.kutsut().at(-1), '--resume'), alussa[0][1]); assert.deepEqual(y.kokoonpano(), alussa)

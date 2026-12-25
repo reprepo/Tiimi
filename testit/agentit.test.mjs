@@ -193,7 +193,7 @@ test('käynnistyksessä kaatunut istunto näkyy kaatuneena heti, ja etenemätön
 
 test('saman istunnon kaatumiset erottuvat toisistaan', async t => {
   const { tapahtumat } = await import('../yhteinen/esitys.mjs')
-  const y = ymparisto(t, []); y.kokoonpano(['a'])
+  const y = ymparisto(t, ['a']); y.kokoonpano(['a'])
   const kaadu = startedAt => { y.istunto('a', { startedAt }); y.tila(); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); return [1, 2].map(() => tapahtumat(y.tila())[0].avain) }
   const [e1, e2] = kaadu(1000), [t1] = kaadu(2000)
   assert.equal(e1, e2); assert.notEqual(e1, t1)
@@ -242,7 +242,7 @@ test('peräkkäiset jumiin jääneet käynnistykset ovat eri tapahtumia', { skip
 })
 
 test('toisen kansion samannimisen repon istunto ei näy omana', t => {
-  const y = ymparisto(t, []); y.kokoonpano(['a'])
+  const y = ymparisto(t, []); y.kokoonpano(['a']); writeFileSync(join(y.juuri, 'bin/tmux'), '#!/bin/sh\nexit 1\n') // tmuxiin ei pääse: nimi ratkaisee
   for (const d of ['toinen/Repo/.git', 'oma/.git/tiimi', 'oma-tyopuu']) mkdirSync(join(y.juuri, d), { recursive: true })
   writeFileSync(join(y.juuri, 'oma-tyopuu/.git'), `gitdir: ${join(y.juuri, 'oma/.git/worktrees/oma-tyopuu')}\n`)
   writeFileSync(join(y.juuri, 'oma/.git/tiimi/kokoonpano.tsv'), 'a\tsid-a\tauto\t/a\n')

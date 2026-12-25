@@ -285,7 +285,7 @@ agentin_ruutu() {
   } | awk -F'|' -v n="$1" -v tila="$(tilan_tunnus)" '
       !lista { if ($0 == "") lista = 1; else tassa[$0]; next } # ensin oman tmux-istunnon ruudut
       { split($4, r, " "); omassa = r[1] in tassa }
-      $1 == n && !oma && (omassa || (tila != "" && $3 == tila)) { oma = $4 }
+      $1 == n && !oma && ($3 == "" ? omassa : $3 == tila) { oma = $4 } # toisen repon agentti voi olla siirretty tähän istuntoon
       $1 $2 == "" && $5 == n && omassa && !vanhin { vanhin = $4 }
       END { if (oma vanhin == "") exit 1; print (oma ? oma : vanhin) }'
 }
@@ -300,8 +300,15 @@ merkitse_vanhat() {
     [ -n "$(tmux show-options -pqv -t "$ruutu" @tiimi_tila)" ] || merkitse_ruutu "$ruutu" "$nimi"
   done
 }
+# elossa_ruudutta <nimi>: agentin viimeksi nähty prosessi, jos se on yhä elossa. Juuri suljetun ruudun prosessi ehtii päättyä odottaessa.
+elossa_ruudutta() {
+  local yritys pid
+  for yritys in 1 2 3; do pid="$(node "$OSAT/agentit.mjs" prosessi "$tilakansio" "$1" 2>/dev/null || true)"; [ -n "$pid" ] || return 1; [ "$yritys" = 3 ] || sleep 1; done
+  echo "$pid"
+}
 agentti_kaynnissa() { agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
 tiimin_ruutu() { tmux list-panes -s -t "=$istunto:" -F '#{pane_id}' 2>/dev/null | grep -Fxq -- "$1"; } # onko ruutu tiimin omassa tmux-istunnossa?
+tiimin_agentteja() { tmux list-panes -s -t "=$istunto:" -F '#{@tiimi}' 2>/dev/null | grep . >/dev/null; } # onko istunnossa yhtään agentin ruutua?
 muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
   local nimi ruutu
   { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
@@ -311,7 +318,8 @@ muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
 }
 # avaa_agentti <nimi> <komento>: omaan ruutuunsa, jos se on jäljellä; muuten ikkunaansa, johon käyttäjän ruutu on jäänyt, tai uuteen ikkunaan.
 avaa_agentti() {
-  local ruutu=""; unset TIIMI_AJOT # agentti ei ole osa ajoa, jonka sisältä se käynnistettiin
+  local ruutu=""; unset TIIMI_AJOT # agentti ei ole osa ajoa, jonka sisältä se tai tmux-palvelin käynnistettiin
+  tmux set-environment -gu TIIMI_AJOT 2>/dev/null || true
   read -r ruutu _ < <(agentin_ruutu "$1") || true
   if [ -n "$ruutu" ]; then
     tmux respawn-pane -k -t "$ruutu" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")"
@@ -644,7 +652,9 @@ kutsujat() { local p; for p in ${TIIMI_AJOT:-}; do echo "$p"; done; ps -eo pid=,
 sisalla() { grep -Fxq -- "${1:--}" <<<"$(kutsujat)"; } # sisalla <pid>
 # Paikan vievät ajot. Sisempi ajo lainaa ulomman paikkaa, kunnes kaikki ulommat ovat päättyneet: siitä lähtien se vie paikan itse.
 ulommat() { cut -f4 "$ajot/kaynnissa/$1" 2>/dev/null || true; } # ulommat <pid>: merkinnän ulommat ajot, lähin ensin
-sisempi_kaynnissa() { cut -f4 "$ajot"/kaynnissa/* 2>/dev/null | tr ' ' '\n' | grep -Fx -- "$1" >/dev/null; }
+sisempi_kaynnissa() { # sisempi_kaynnissa <ulompi>: sen sisällä käynnissä olevan ajon nimi
+  awk -F'\t' -v p="$1" '{ n = split($4, u, " "); for (i = 1; i <= n; i++) if (u[i] == p) nimi = $1 } END { if (nimi == "") exit 1; print nimi }' "$ajot"/kaynnissa/* 2>/dev/null
+}
 paikat() {
   local f u
   for f in "$ajot"/kaynnissa/*; do
@@ -707,14 +717,19 @@ ajossa() { export TIIMI_AJOT="$BASHPID ${TIIMI_AJOT:-}"; exec "$@"; } # ajossa <
 # sisempi lainaa lähimmän ulomman paikan, yksi kerrallaan. Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo on
 # muuttujassa tulos.
 sisempi_ajo() {
-  local ulompi="$1" nimi="$2" raja="$3" kerrottu=0; shift 3
+  local ulompi="$1" nimi="$2" raja="$3" kerrottu=0 edellinen; shift 3
   exec 7<"$ajot/kaynnissa/$ulompi" || return 1
-  until flock -w 3 7; do elossa "$ulompi" || return 1; done
+  until flock -w 3 7; do
+    elossa "$ulompi" || return 1
+    if [ "$kerrottu" = 0 ] && edellinen="$(sisempi_kaynnissa "$ulompi")"; then # odottaisi loputtomiin, jos edellinen on palvelin, jota tämä käyttää
+      echo "Sisempi ajo odottaa, että ajo \"$edellinen\" päättyy: saman ajon sisällä ajot kulkevat yksi kerrallaan." >&2; kerrottu=1
+    fi
+  done
   while :; do
     kirjanpito_kiinni; ajot_siivoa
     if [ ! -f "$ajot/kaynnissa/$ulompi" ]; then kirjanpito_auki; return 1; fi
     # Edellinen sisempi voi olla käynnissä, vaikka sen tiimi ajo -komento on tapettu ja lukko vapautunut.
-    if [ ! -d "$hiljaisuus" ] && ! sisempi_kaynnissa "$ulompi" && muisti "$raja" >/dev/null; then break; fi
+    if [ ! -d "$hiljaisuus" ] && ! sisempi_kaynnissa "$ulompi" >/dev/null && muisti "$raja" >/dev/null; then break; fi
     kirjanpito_auki
     if [ "$kerrottu" = 0 ]; then echo "Sisempi ajo odottaa vuoroa ja muistia ($raja Mt)." >&2; kerrottu=1; fi
     sleep 3
@@ -1059,7 +1074,9 @@ kaynnista() {
   [ "$kuiva" = 1 ] || kaynnistysvuoro
 
   # Käynnissä olevan tiimin ohjelma ei vaihdu: samaan tiimiin ei sekoiteta kahta ohjelmaa.
-  if on_kaynnissa; then
+  # Pelkkä käyttäjän oma ruutu tmux-istunnossa ei ole tiimi: silloin käynnistetään uusi tiimi samaan tmux-istuntoon.
+  local tiimi_auki=0; if on_kaynnissa && { [ -s "$kokoonpano" ] || tiimin_agentteja; }; then tiimi_auki=1; fi
+  if [ "$tiimi_auki" = 1 ]; then
     [ -z "$valittu" ] || [ "$valittu" = "$(ohjelma)" ] || virhe "tässä repossa on jo käynnissä $(ohjelma)-tiimi. Sulje se ensin: tiimi lopeta"
     valittu="$(ohjelma)"
   elif [ -z "$valittu" ]; then
@@ -1083,7 +1100,7 @@ kaynnista() {
 
   # Käynnissä olevaan tiimiin lisätään vain se, mitä erikseen pyydettiin: oletuskokoonpanoa ei täydennetä.
   local lisataan=0
-  if on_kaynnissa; then
+  if [ "$tiimi_auki" = 1 ]; then
     lisataan=1; echo "Tiimi on jo käynnissä ($istunto): lisätään vain erikseen pyydetyt istunnot."
     [ -n "$katselmus_ohje" ] || katselmus=0
     [ -n "$jahti_ohje" ] || jahti=0
@@ -1197,12 +1214,15 @@ jatka() {
   tarvitsee_tmuxin
   [ "$kuiva" = 1 ] || kaynnistysvuoro
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
-  local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit
+  local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit prosessi
   if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
   else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"; rm -f "$tilakansio/lopetettu"; merkitse_vanhat; fi
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
     if agentti_kaynnissa "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
+    if ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi")"; then
+      echo "  $nimi on elossa (prosessi $prosessi), mutta sen ruutua ei löydy tmuxista. Sitä ei käynnistetä toiseen kertaan: sulje se ensin itse."; continue
+    fi
     if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else
       tapa="aloittaa roolin alusta (keskustelua ei tallessa)"
       # Claude ei käynnisty tunnisteella, jolla on jo tiedosto.
