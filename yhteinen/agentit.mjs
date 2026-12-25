@@ -225,11 +225,12 @@ function tiiminIkkunat(istunto, oma) {
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
 function claudeLahde(tilakansio, repo, muisti, nyt) {
-  const elavat = elavatIstunnot(), oma = dirname(tilakansio)
+  const elavat = elavatIstunnot(), oma = dirname(tilakansio), omaRepo = s => omassaRepossa(s.cwd, oma)
   return (nimi, tunniste, viimeisin, prosessi) => {
-    // /clear vaihtaa istunnon tunnisteen, mutta nimi pysyy. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
-    const istunto = elavat.find(s => s.sessionId === tunniste) ?? elavat.find(s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki && omassaRepossa(s.cwd, oma)) // käyttäjä on voinut nimetä istunnon uudelleen
-      ?? elavat.find(s => s.name === `${repo}: ${nimi}` && omassaRepossa(s.cwd, oma))
+    // /clear vaihtaa istunnon tunnisteen, ja käyttäjä voi vaihtaa nimen. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
+    const istunto = elavat.find(s => s.sessionId === tunniste)
+      ?? elavat.find(s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki && omaRepo(s))
+      ?? elavat.find(s => s.name === `${repo}: ${nimi}` && omaRepo(s))
     // Kaatuneen istunnon tiedosto jää: siitä näkee tunnisteen, vaikka kukaan ei olisi lukenut tilaa vaihdon jälkeen.
     const kaatunut = !istunto && prosessi ? lueJson(join(KOTI, 'sessions', `${prosessi.pid}.json`)) : null
     const sid = istunto?.sessionId ?? (kaatunut?.procStart === prosessi?.hetki ? kaatunut?.sessionId : null) ?? viimeisin ?? tunniste
@@ -282,9 +283,9 @@ export function tila(tilakansio, repo, tmuxIstunto) {
   for (const rivi of lueTeksti(join(tilakansio, 'kokoonpano.tsv')).split('\n')) {
     const [nimi, tunniste] = rivi.split('\t')
     if (!nimi || !tunniste) continue
-    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi } = lahde(nimi, tunniste, vanha.vaihtuneet?.[nimi]?.[tunniste], vanha.prosessit?.[nimi]?.[tunniste])
-    const nahtyProsessi = prosessi ?? vanha.prosessit?.[nimi]?.[tunniste]
-    if (nahtyProsessi) uusi.prosessit[nimi] = { [tunniste]: nahtyProsessi }
+    const nahtyProsessi = vanha.prosessit?.[nimi]?.[tunniste]
+    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi = nahtyProsessi } = lahde(nimi, tunniste, vanha.vaihtuneet?.[nimi]?.[tunniste], nahtyProsessi)
+    if (prosessi) uusi.prosessit[nimi] = { [tunniste]: prosessi }
     if (!onGemini && sid !== tunniste) uusi.vaihtuneet[nimi] = { [tunniste]: sid }
     const ikkuna = ikkunat.has(nimi)
     if (kaynnissa || (vanha.nahty?.[nimi] === tunniste && ikkuna)) uusi.nahty[nimi] = tunniste
