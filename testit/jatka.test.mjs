@@ -1,10 +1,10 @@
 // tiimi jatka: keskustelut ja kokoonpano. Aja: node --test testit/jatka.test.mjs
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { mista, SLEEP, vaihda, nuku, rivit, odota, ymparisto, valinta, levyTaynna, YKSI } from './ymparisto.mjs'
+import { mista, SLEEP, vaihda, nuku, rivit, odota, ymparisto, valinta, levyTaynna, OSAT, YKSI } from './ymparisto.mjs'
 
 test('jatka palauttaa suljetun tiimin ja jatkaa keskusteluja', async t => {
   const y = ymparisto(t)
@@ -185,6 +185,32 @@ test('tiimi muistaa Clauden asetuskansionsa, vaikka toisessa terminaalissa sitä
   // Uusi tiimi ottaa terminaalin kansion, ja sen muistaa komento, jonka terminaalissa muuttuja on.
   y.ok('lopeta', '--kylla'); y.ok(...YKSI); await odota(() => tilat(env) === 'odottaa', 'uusi tiimi oletuskansiossa'); assert.equal(readdirSync(join(y.koti, '.claude/sessions')).filter(n => n.endsWith('.json')).length, 1)
   y.ok('lopeta', '--kylla'); assert.match(y.ok('jatka', '--ei-liity', { env }), /lisays-1 jatkaa keskustelua/); await odota(() => tilat({}) === 'odottaa', 'jatko oletuskansiossa')
-  // Vanhemman version tiimiltä kirjaus puuttuu: kansio on terminaalin, ja jatko kirjaa sen.
-  y.ok('lopeta', '--kylla'); rmSync(join(y.repo, '.git/tiimi/asetuskansio')); assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 jatkaa keskustelua/); await odota(() => tilat(env) === 'odottaa', 'vanhan tiimin jatko')
+})
+
+// Vanhemman version tiimiltä kirjaus puuttuu, ja kirjatun kansion on voinut siirtää.
+for (const [suunta, luotu] of [['vaihdetussa kansiossa', 'tyo'], ['oletuskansiossa', '']]) test(`tiimi, jonka asetuskansiota ei ole kirjattu, jatkuu sieltä, missä sen keskustelut ovat: luotu ${suunta}`, async t => {
+  const y = ymparisto(t), tyo = join(y.juuri, 'tyo'), oletus = join(y.koti, '.claude'), claude = join(y.juuri, 'bin/claude'), osat = join(y.juuri, 'osat'), kirjaus = join(y.tila, 'asetuskansio')
+  writeFileSync(claude, readFileSync(claude, 'utf8').replaceAll('$HOME/.claude', '${CLAUDE_CONFIG_DIR:-$HOME/.claude}')); for (const k of [tyo, oletus]) mkdirSync(join(k, 'projects'), { recursive: true })
+  // Roolit on asennettu kumpaankin kansioon, kuten päivitys tekee.
+  execFileSync('cp', ['-r', OSAT, osat]); writeFileSync(join(osat, 'asennetut.sha256'), [oletus, tyo].map(k => `${'0'.repeat(64)}  ${k}/skills/tiimi/SKILL.md\n`).join('')); for (const k of [tyo, oletus]) { mkdirSync(join(k, 'skills/tiimi'), { recursive: true }); writeFileSync(join(k, 'skills/tiimi/SKILL.md'), '') }
+  const v = kansio => ({ env: { TIIMI_OSAT: osat, ...(kansio && { CLAUDE_CONFIG_DIR: kansio }) } }), oma = v(luotu && tyo), vaara = v(luotu ? '' : tyo), odottaa = k => odota(() => JSON.parse(y.ok('agentit', '--json', k)).agentit[0].tila === 'odottaa', 'agentti on elossa')
+  y.ok(...YKSI, oma); await odottaa(oma); const sid = y.kokoonpano()[0][1]; y.ok('lopeta', '--kylla', oma); rmSync(kirjaus)
+  const kuiva = y.ok('jatka', '--kuiva', vaara); assert.match(kuiva, /^Tiimin keskustelut ovat Clauden asetuskansiossa .*\n\[lisays-1\] jatkaa keskustelua/); assert.equal(existsSync(kirjaus), false)
+  assert.match(y.ok('jatka', '--ei-liity', vaara), /lisays-1 jatkaa keskustelua/); assert.equal(readFileSync(kirjaus, 'utf8'), `${luotu && tyo}\n`); await odottaa(vaara); assert.deepEqual(y.kutsut().at(-1).slice(0, 2), ['--resume', sid])
+  // Kirjattu kansio ei muutu, vaikka jatko ajetaan toisesta terminaalista. Oikeassa kansiossa huomautusta ei tule.
+  y.ok('lopeta', '--kylla', vaara); assert.doesNotMatch(y.ok('jatka', '--kuiva', vaara), /Tiimin keskustelut ovat/)
+  // Keskustelut ovat kansiossa, jota komento ei tunne: mitään ei aloiteta eikä kirjata.
+  rmSync(kirjaus); const kansio = luotu ? tyo : oletus; renameSync(join(kansio, 'projects'), join(y.juuri, 'projects')); mkdirSync(join(kansio, 'projects')); const kutsuja = y.kutsut().length
+  for (const a of [['--kuiva'], ['--ei-liity']]) { const r = y.aja('jatka', ...a, vaara); assert.equal(r.koodi, 1); assert.match(r.virhe, /^tiimi: tiimin keskusteluja ei löydy, joten roolit alkaisivat alusta\.\n[^]*\n {2}tiimi jatka --alusta\n$/) }
+  assert.equal(existsSync(kirjaus), false); assert.equal(y.kutsut().length, kutsuja)
+  mkdirSync(join(y.juuri, 'muu')); renameSync(join(y.juuri, 'projects'), join(y.juuri, 'muu/projects')); mkdirSync(join(y.juuri, 'muu/skills/tiimi'), { recursive: true }); writeFileSync(join(y.juuri, 'muu/skills/tiimi/SKILL.md'), '')
+  assert.match(y.ok('jatka', '--kuiva', v(join(y.juuri, 'muu'))), /^\[lisays-1\] jatkaa keskustelua/) // neuvottu komento
+  assert.match(y.ok('jatka', '--ei-liity', '--alusta', vaara), /lisays-1 aloittaa roolin alusta/); await odottaa(oma); assert.equal(readFileSync(kirjaus, 'utf8'), `${luotu ? '' : tyo}\n`)
+})
+
+test('jatko, kun agentti ei ehtinyt aloittaa keskustelua tai Clauden asetukset ohjaavat muualle', async t => {
+  const y = ymparisto(t), tyo = join(y.juuri, 'tyo'), env = { CLAUDE_CONFIG_DIR: tyo }, projektit = join(y.koti, '.claude/projects'), asetukset = join(y.koti, '.claude/settings.json')
+  await y.kaynnista('--ei-jahtia', '1'); y.ok('lopeta', '--kylla'); rmSync(projektit, { recursive: true }); assert.match(y.ok('jatka', '--ei-liity', { env }), /lisays-1 aloittaa roolin alusta/); assert.equal(y.lue('asetuskansio'), '\n')
+  await y.kaikkiElossa(); y.ok('lopeta', '--kylla'); writeFileSync(asetukset, JSON.stringify({ env })); const r = y.aja('jatka', '--ei-liity'); assert.equal(r.koodi, 1); assert.ok(r.virhe.includes(`ohjaa Clauden kansioon ${tyo}\n`), r.virhe)
+  assert.match(y.ok('jatka', '--kuiva', '--alusta'), /\[lisays-1\] aloittaa roolin alusta/)
 })
