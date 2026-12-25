@@ -100,10 +100,29 @@ test('virheellinen käynnistys kerrotaan heti', t => {
   assert.deepEqual([y.lue('kokoonpano.tsv'), y.lue('paatokset.tsv'), existsSync(join(y.tila, 'vuoro'))], ['', '', false])
 })
 
-test('paljas repo: tiimi käynnistyy työpuusta, vaikka työpuilla on omia asetuksia', t => {
-  const y = ymparisto(t), paljas = join(y.juuri, 'paljas.git'), tp = join(y.juuri, 'tp'); y.git('clone', '-q', '--bare', y.repo, paljas)
-  y.git('-C', paljas, 'worktree', 'add', '-q', tp, '-b', 'x'); y.git('-C', tp, 'sparse-checkout', 'set', 'src')
-  assert.ok(y.ok('--kuiva', { cwd: tp }).includes(`(cd ${paljas} `))
+// Paljas repo: muoto 'paljas.git' työpuineen vieressä tai kansio, jossa paljas repo on nimellä .git.
+function paljas(y, polku = 'paljas.git') {
+  const git = join(y.juuri, polku), lisaa = (nimi, ...a) => { const tp = join(y.juuri, nimi); y.git('-C', git, 'worktree', 'add', '-q', tp, ...a); return tp }
+  y.git('clone', '-q', '--bare', y.repo, git); return { git, lisaa, tila: join(git, 'tiimi') }
+}
+for (const [polku, runko] of [['paljas.git', 'paljas.git'], ['projekti/.git', 'projekti']]) {
+  test(`paljas repo (${polku}): agentit käynnistyvät päähaaran työpuuhun, ajettiinpa komento missä tahansa`, t => {
+    const y = ymparisto(t), p = paljas(y, polku), x = p.lisaa('x', '-b', 'x'), paa = p.lisaa('pää haara', 'main'); y.git('-C', x, 'sparse-checkout', 'set', 'src')
+    for (const cwd of [x, paa, p.git]) assert.ok(y.ok('--kuiva', { cwd }).includes(`(cd ${paa} `), cwd)
+    y.ok(...YKSI, { cwd: x }); assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{pane_current_path}')), [`tiimi-${runko.replace('.', '-')}|${paa}`])
+    // Päähaara siirtyy toiseen työpuuhun: tiimi löytyy yhä samalla nimellä, ja uudet istunnot avautuvat uuteen paikkaan.
+    y.git('-C', paa, 'checkout', '-q', '-b', 'muu'); assert.match(y.ok('tila', { cwd: x }), /^0: lisays-1/)
+    for (const komento of [['--ei-liity', '--lisays', 'b'], ['jatka', '--ei-liity']]) { const r = y.aja(...komento, { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /paljas repo [^]*päähaaraa main\.[^]*git worktree add <kansio> main/) }
+    const uusi = p.lisaa('uusi', 'main'); y.ok('--ei-liity', '--lisays', 'b', { cwd: x }); assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{window_name}|#{pane_current_path}')), [`lisays-1|${paa}`, `lisays-2|${uusi}`])
+    y.ok('lopeta', '--kylla', { cwd: p.git }); assert.equal(y.tmux('list-panes', '-a'), '')
+  })
+}
+
+test('paljas repo ilman päähaaran työpuuta: käynnistys pysähtyy, muut komennot toimivat, eikä päähaaran työpuuta siivota', t => {
+  const y = ymparisto(t), p = paljas(y), x = p.lisaa('x', '-b', 'x')
+  for (const a of [YKSI, ['--kuiva']]) { const r = y.aja(...a, { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /eikä missään työpuussa ole päähaaraa main/) }
+  y.ok('tila', { cwd: x }); assert.equal(y.ok('polku', { cwd: x }), `${p.tila}\n`); y.ok('siivoa', { cwd: x }); assert.equal(y.tmux('list-panes', '-a'), '')
+  const paa = p.lisaa('paa', 'main'); assert.doesNotMatch(y.ok('siivoa', '--ika', '0', { cwd: p.git }), new RegExp(`Siivottava: ${paa} `)); assert.match(y.ok('siivoa', '--ika', '0', { cwd: p.git }), new RegExp(`Siivottava: ${x} `))
 })
 
 test('--kuiva numeroi lisäykset niin kuin käynnistys, ja päähaaran nimi on vapaa', t => {
