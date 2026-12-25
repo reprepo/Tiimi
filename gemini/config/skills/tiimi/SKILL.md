@@ -170,6 +170,9 @@ Joka kierroksella, hiljaa. Kerro käyttäjälle vain, kun jokin muuttuu.
 
 Sinä yhdistät ja pushaat kaikkien istuntojen työt (`SAANNOT.md`, kohta 5). Istunnot luovuttavat valmiit haarat viestillä.
 
+Jos projektilla ei ole etärepoa (`git remote` ei tulosta mitään), pushin tilalla on siirto käyttäjän kansioon: noudata sääntöjen
+kohdan 5 osiota "Kun projektilla ei ole etärepoa". Katso sen mukaan myös käyttäjän omat muutokset jo ennen käynnistystä.
+
 1. Kokoa erä luovutetuista haaroista. Kiireellinen korjaus julkaistun version vikaan lähtee heti, myös yksin.
 2. Ota merge-vuoro (se estää muiden koko testisarjat). Luo työpuu `../<repo>-julkaisu` tuoreesta päähaarasta ja yhdistä jokainen
    haara omana mergenään: `Merge branch 'feat/<nimi>': <mitä muuttui>`. Yhdistä vain luovutettu commit.
