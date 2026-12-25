@@ -23,6 +23,7 @@ testi_uusi() {
   local k u; k="$(koti uusi)"; u="$(aja "$k")"
   ok "uusi: tiedostot, suoritusoikeus ja lisäosa" '[ -x $k/.local/bin/tiimi ] && [ -x $k/.claude/skills/muistivahti/vahti.sh ] && [ -f $k/.local/share/tiimi/agentit.mjs ] && [ ! -e $k/.gemini ] && grep -q "plugin install tiimi-agentit@tiimi" $k/claude.loki' || { echo "$u"; return 1; }
   ok "uusi: komento toimii" 'HOME=$k $k/.local/bin/tiimi --apua | grep -q "tiimi paivita"' || return 1
+  ok "uusi: asennettu versio" '[ "$(HOME=$k TIIMI_PAIVITYSTARKISTUS=0 $k/.local/bin/tiimi --versio)" = "tiimi $(cat $REPO/yhteinen/VERSIO)" ] && grep -q "Valmis, versio $(cat $REPO/yhteinen/VERSIO)\." <<<"$u"' || return 1
   u="$(aja "$k")"; ok "toinen ajo ei muuta mitään" 'grep -q "ajan tasalla" <<<"$u" && [ ! -e $k/.local/share/tiimi/varmuuskopiot ]'
 }
 testi_muokattu() {
@@ -60,6 +61,7 @@ testi_gemini() {
   aja "$k" >/dev/null; ok "toinen ajo ei hukkaa alkuperäistä tilariviä" 'grep -q "echo oma" $k/.local/share/tiimi/alkuperainen-tilarivi.json' || return 1
   mv "$k/claude" "$k/.local/bin/claude"; aja "$k" >/dev/null
   ok "molemmat löytyvät: asennetaan molempiin kysymättä" '[ -f $k/.claude/skills/tiimi/SKILL.md ] && [ -f $k/.gemini/config/skills/tiimi/SKILL.md ]' || return 1
+  echo 9.9.9 > "$k/.local/share/tiimi/uusin-versio" # päivitystarkistuksen tieto lähtee mukana
   aja "$k" --poista --kylla >/dev/null
   ok "poisto palauttaa alkuperäisen tilarivin" 'grep -q "echo oma" $a && ! grep -q tilarivi.mjs $a && [ ! -e $k/.gemini/config/skills/tiimi ] && [ ! -e $k/.local/share/tiimi ]' || { cat "$a"; find "$k/.local/share"; return 1; }
 }

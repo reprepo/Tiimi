@@ -200,7 +200,7 @@ poista() {
     claude plugin marketplace remove tiimi >/dev/null 2>&1 </dev/null || true
   fi
   if [ -f "$TIIMI/tilarivi.mjs" ] && on node; then node "$TIIMI/tilarivi.mjs" --poista || true; fi
-  rm -rf "$TIIMI/johtajat"
+  rm -rf "$TIIMI/johtajat" "$TIIMI/uusin-versio"
   local rivi
   while IFS= read -r rivi; do
     [ -e "${rivi:66}" ] || continue
@@ -251,7 +251,7 @@ main() {
   polku
   sano ""
   local komennot="claude"; if [ "$GEMINI" = 1 ]; then if [ "$CLAUDE" = 1 ]; then komennot="claude tai agy"; else komennot="agy"; fi; fi
-  sano "Valmis. Avaa projektisi kansio, käynnistä $komennot ja kirjoita /tiimi."
+  sano "Valmis, versio $(cat "$TIIMI/VERSIO"). Avaa projektisi kansio, käynnistä $komennot ja kirjoita /tiimi."
   if [ "$CLAUDE" = 1 ]; then sano "Avoinna olevissa Claude-istunnoissa kirjoita ensin /reload-plugins."; fi
   if [ "$GEMINI" = 1 ]; then sano "Avoinna olevissa Gemini-istunnoissa kirjoita ensin /skills reload."; fi
 }
