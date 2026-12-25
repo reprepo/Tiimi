@@ -3,7 +3,7 @@
 // verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -26,12 +26,17 @@ async function odota(ehto, mita, ms = 15e3) {
 const CLAUDE = `#!/bin/bash
 { printf '%s\\x1f' "$@"; echo; } >> "$HOME/claude.loki"
 while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) sid="$2" ;; -n) nimi="$2" ;; esac; shift; done
-mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"; touch "$HOME/.claude/projects/p/$sid.jsonl"
+mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"
+# Uusi keskustelu viittaa istuntoon, josta Claude käynnistettiin: tiimissä se on johtaja.
+[ -e "$HOME/.claude/projects/p/$sid.jsonl" ] || printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"johtajan-sid","via":"subprocess","started":"%s"}]}\n' "$sid" "$sid" > "$HOME/.claude/projects/p/$sid.jsonl"
+[ -e "$HOME/ei-vastaa" ] || echo '{"type":"assistant"}' >> "$HOME/.claude/projects/p/$sid.jsonl"
 tila="$HOME/.claude/sessions/$$.json"; trap 'rm -f "$tila"' EXIT
 kirjaa() { printf '{"pid":%s,"sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1}' "$$" "$sid" "$nimi" > "$tila.uusi"; mv "$tila.uusi" "$tila"; }
 kirjaa
 while read -r rivi; do
-  case "$rivi" in sulje) break ;; "/clear "*) sid="\${rivi#* }"; kirjaa ;; esac # /clear vaihtaa tunnisteen, keskustelu syntyy ensimmäisestä viestistä
+  case "$rivi" in sulje) break ;; "/clear "*) # vaihtaa tunnisteen ja luo heti tiedoston, joka viittaa edelliseen keskusteluun
+    printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"%s","via":"clear"}]}\n' "\${rivi#* }" "$sid" > "$HOME/.claude/projects/p/\${rivi#* }.jsonl"
+    sid="\${rivi#* }"; kirjaa ;; esac
 done
 `
 
@@ -249,6 +254,27 @@ test('hiljaa ajon sisällä mittaa eikä pysäytä itseään, ja ajo hiljaisen h
   const q = await Promise.race([b.loppu, nuku(10e3)]); assert.ok(q, 'ajo jäi odottamaan'); assert.equal(q.koodi, 1); assert.match(q.ulos, /hiljaisen hetken sisällä/)
 })
 
+test('sisäkkäinen ajo ja sisäkkäinen hiljainen hetki eivät jää odottamaan itseään', async t => {
+  const y = ymparisto(t); y.ok('ajo', 'raja', '1')
+  for (const laji of ['ajo', 'hiljaa']) {
+    const r = await Promise.race([y.taustalle(laji, 'a', '--', KOMENTO, laji, 'b', '--', 'sh', '-c', 'echo sisempi; exit 3').loppu, nuku(8e3)])
+    assert.ok(r, `${laji} jäi jumiin`); assert.equal(r.koodi, 3); assert.match(r.ulos, /sisempi/)
+  }
+  assert.match(y.ok('ajo', 'tila'), /käynnissä 0\/1, jonossa 0\.\n$/)
+})
+
+test('sisemmät ajot kulkevat ulomman paikalla yksi kerrallaan ja odottavat muistia', async t => {
+  const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
+  const sisempi = `'${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'; '${SLEEP}' 0.3; printf - >> '${loki}'"`
+  // Taustalle jäävä ohjelma ei pidä paikkaa.
+  const r = await Promise.race([y.taustalle('ajo', 'u', '--', 'sh', '-c', `'${KOMENTO}' ajo t -- sh -c "'${SLEEP}' 20 >/dev/null 2>&1 &"; ${sisempi} & ${sisempi} & ${sisempi} & wait`).loppu, nuku(12e3)])
+  assert.ok(r, 'jäi jumiin'); assert.equal(r.koodi, 0, r.ulos); assert.equal(lue(), '+-+-+-')
+  const kolme = y.taustalle('ajo', 'a', '--', KOMENTO, 'ajo', 'b', '--', KOMENTO, 'ajo', 'c', '--', 'sh', '-c', 'exit 4'); assert.equal((await Promise.race([kolme.loppu, nuku(8e3)]))?.koodi, 4)
+  y.muisti(1000); const m = y.taustalle('ajo', 'u', '--muisti', '1', '--', 'sh', '-c', sisempi)
+  await odota(() => /käynnissä 1\//.test(y.ok('ajo', 'tila')), 'ulompi alkaa'); await nuku(800); assert.equal(lue(), '+-+-+-')
+  y.muisti(8000); assert.equal((await m.loppu).koodi, 0); assert.equal(lue(), '+-+-+-+-')
+})
+
 test('ajon lapset eivät jää tauolle, jos ajon oma prosessi kuolee tauon aikana', async t => {
   const y = ymparisto(t), pidit = join(y.juuri, 'pidit')
   const a = y.taustalle('ajo', 'a', '--', 'bash', '-c', `'${SLEEP}' 30 >/dev/null 2>&1 & echo $$ $! > '${pidit}.uusi'; mv '${pidit}.uusi' '${pidit}'; wait`)
@@ -322,6 +348,14 @@ test('siivoa poistaa vain mergetyt, puhtaat ja vanhat työpuut', t => {
   assert.match(y.ok('siivoa', '--poista'), /^Poistettu: .*Koe-valmis \(feat\/valmis\)\n$/)
   assert.equal(existsSync(polku('valmis')), false); assert.deepEqual(nykyiset(), ['feat/keski', 'feat/likainen', 'feat/mergeamaton', 'feat/tuore'])
   assert.match(y.ok('siivoa', '--poista', '--ika', '2'), /Koe-keski/); assert.match(y.ok('siivoa'), /Ei siivottavaa/)
+})
+
+test('siivoa kertoo, jos työpuu irtosi gitistä mutta kansio jäi', { skip: process.getuid() === 0 }, t => {
+  const y = ymparisto(t, { origin: true }), polku = join(y.juuri, 'Koe-a'), esto = join(polku, 'ohitettu')
+  y.git('worktree', 'add', '-q', polku, '-b', 'feat/a', 'origin/main'); writeFileSync(join(y.repo, '.git/info/exclude'), 'ohitettu\n')
+  mkdirSync(esto); writeFileSync(join(esto, 'x'), ''); chmodSync(esto, 0o555); t.after(() => { if (existsSync(esto)) chmodSync(esto, 0o755) })
+  try { assert.match(y.ok('siivoa', '--poista', '--ika', '0'), /Poistettu gitistä, mutta kansio jäi\. Poista se itse: .*Koe-a \(feat\/a\)/) } finally { chmodSync(esto, 0o755) }
+  assert.equal(y.git('for-each-ref', 'refs/heads/feat'), '')
 })
 
 test('siivoa: pelkkä tarkistus ei tee työpuusta tuoretta', t => {
@@ -404,6 +438,8 @@ test('auki oleva näkymä löytää tiimin, vaikka istunnon nimi vaihtuu käynni
   assert.equal(kaynnissa(), true); y.ok('lopeta', '--kylla'); assert.equal(kaynnissa(), true)
   const PATH = `${join(y.juuri, 'estetty')}:${y.env.PATH}`; mkdirSync(join(y.juuri, 'estetty')); writeFileSync(join(y.juuri, 'estetty/tmux'), '#!/bin/sh\nexit 1\n'); chmodSync(join(y.juuri, 'estetty/tmux'), 0o755)
   y.ok('polku', { cwd, env: { PATH } }); assert.equal(kaynnissa(), true) // komento, joka ei pääse tmuxiin, ei vaihda nimeä
+  // Suljetun tiimin nimen saa myöhemmin toinen repo: sen ikkunat eivät ole omia.
+  y.ok('lopeta', '--kylla', { cwd }); writeFileSync(join(tilakansio, 'istunto'), `${y.istunto}\n`); y.ok(...YKSI); assert.equal(kaynnissa(), false)
 })
 
 test('lukukomento toimii, vaikka tilakansioon ei voi kirjoittaa', { skip: process.getuid() === 0 }, t => {
@@ -559,13 +595,14 @@ test('jatka palauttaa keskustelun, joka alkoi /clear-komennosta', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '2')
   const alussa = y.kokoonpano(), sid = nimi => JSON.parse(y.ok('agentit', '--json')).agentit.find(a => a.nimi === nimi).sid
   const clear = async (nimi, uusi) => { y.tmux('send-keys', '-t', `=${y.istunto}:=${nimi}`, `/clear ${uusi}`, 'Enter'); await odota(() => readdirSync(join(y.koti, '.claude/sessions')).some(f => readFileSync(join(y.koti, '.claude/sessions', f), 'utf8').includes(uusi)), 'tunniste vaihtuu') }
-  const keskustelu = uusi => writeFileSync(join(y.koti, `.claude/projects/p/${uusi}.jsonl`), '')
+  const keskustelu = uusi => appendFileSync(join(y.koti, `.claude/projects/p/${uusi}.jsonl`), '{"type":"assistant"}\n')
   const jatkettu = async () => { const n = y.kutsut().length; y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); return Object.fromEntries(y.kutsut().slice(n).map(k => [valinta(k, '-n').split(': ')[1], valinta(k, '--resume')])) }
-  // Koko tiimi suljetaan, eikä kukaan ole kysynyt tilaa vaihdon jälkeen. Toisen uudessa keskustelussa ei ole vielä mitään.
-  await clear('katselmus', 'uusi-k'); keskustelu('uusi-k'); await clear('lisays-1', 'uusi-tyhja')
+  // Koko tiimi suljetaan, eikä kukaan ole kysynyt tilaa vaihdon jälkeen. Tyhjästä keskustelusta palataan viimeisimpään, jossa on viestejä.
+  await clear('katselmus', 'uusi-k'); keskustelu('uusi-k'); keskustelu(alussa[1][1]); await clear('lisays-1', 'uusi-tyhja')
+  await clear('lisays-2', 'uusi-l'); keskustelu('uusi-l'); await clear('lisays-2', 'tyhja-1'); await clear('lisays-2', 'tyhja-2')
   y.ok('lopeta', '--kylla'); assert.match(y.ok('jatka', '--kuiva'), /--resume uusi-k /); assert.deepEqual(y.kokoonpano(), alussa)
-  assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k', 'lisays-1': alussa[1][1], 'lisays-2': alussa[2][1] })
-  assert.deepEqual(y.kokoonpano(), alussa.map((r, i) => i ? r : [r[0], 'uusi-k', ...r.slice(2)]))
+  assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k', 'lisays-1': alussa[1][1], 'lisays-2': 'uusi-l' })
+  assert.deepEqual(y.kokoonpano(), alussa.map((r, i) => [r[0], ['uusi-k', r[1], 'uusi-l'][i], ...r.slice(2)]))
   // Yksi kaatuu toisen vaihdon jälkeen.
   await clear('katselmus', 'uusi-k2'); keskustelu('uusi-k2'); assert.equal(sid('katselmus'), 'uusi-k2'); await y.sulje('katselmus')
   assert.deepEqual(await jatkettu(), { katselmus: 'uusi-k2' })
@@ -576,6 +613,43 @@ test('jatka palauttaa vain päättyneet ja kadonneet istunnot', async t => {
   await y.sulje('katselmus'); y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-2`)
   assert.match(y.ok('jatka', '--ei-liity'), /katselmus jatkaa keskustelua\.\n {2}lisays-1 on käynnissä\.\n {2}lisays-2 jatkaa keskustelua\.\nKäynnistetty uudelleen 2 istuntoa/)
   await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1', 'lisays-2']); assert.equal(y.kutsut().length, 5)
+})
+
+test('jatka: istunto kaatuu heti /clear-komennon jälkeen, eikä kukaan ehdi lukea tilaa', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
+  const kansio = join(y.koti, '.claude/sessions'), [tiedosto] = readdirSync(kansio), s = JSON.parse(readFileSync(join(kansio, tiedosto), 'utf8'))
+  process.kill(s.pid, 'SIGKILL'); writeFileSync(join(kansio, tiedosto), JSON.stringify({ ...s, sessionId: 'uusi' })); writeFileSync(join(y.koti, '.claude/projects/p/uusi.jsonl'), '{"type":"assistant"}\n')
+  await odota(() => /jatkaa/.test(y.ok('jatka', '--kuiva')), 'istunto päättyy'); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa()
+  assert.equal(valinta(y.kutsut().at(-1), '--resume'), 'uusi')
+})
+
+test('jatka ei avaa johtajan keskustelua, vaikka agentti ei ole vielä vastannut mitään', async t => {
+  const y = ymparisto(t); writeFileSync(join(y.koti, 'ei-vastaa'), ''); await y.kaynnista('--ei-jahtia', '--lisays', 'Tee yksi'); const alussa = y.kokoonpano()
+  writeFileSync(join(y.koti, '.claude/projects/p/johtajan-sid.jsonl'), '{"type":"assistant"}\n'); await y.sulje('lisays-1')
+  assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä\.\n {2}lisays-1 aloittaa roolin alusta/); await y.kaikkiElossa()
+  // Rooli alkaa alusta uudella tunnisteella, ja muut rivit pysyvät ennallaan.
+  const kutsu = y.kutsut().at(-1), uusi = valinta(kutsu, '--session-id')
+  assert.match(uusi, /^[0-9a-f-]{36}$/); assert.notEqual(uusi, alussa[1][1]); assert.ok(!kutsu.includes('--resume')); assert.equal(kutsu.at(-1), '/lisays Jatko. Tee yksi')
+  assert.deepEqual(y.kokoonpano(), [alussa[0], [alussa[1][0], uusi, ...alussa[1].slice(2)]])
+})
+
+test('jaettu ikkuna: jatka ei sulje työssä olevaa agenttia eikä käyttäjän omaa ruutua', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
+  const ikkuna = `=${y.istunto}:=lisays-1`, ruudut = () => rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id} #{pane_pid}')), [agentti] = ruudut()
+  y.tmux('split-window', '-t', ikkuna, '/bin/bash --norc'); assert.equal(ruudut().length, 2)
+  assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 on käynnissä/); assert.equal(ruudut()[0], agentti)
+  // Agentti päättyy, kun käyttäjän ruudussa on ohjelma käynnissä.
+  y.tmux('send-keys', '-t', ikkuna, `'${SLEEP}' 60`, 'Enter'); y.tmux('send-keys', '-t', agentti.split(' ')[0], 'sulje', 'Enter')
+  await odota(() => y.agentit()['lisays-1'] === 'kaatunut', 'agentti päättyy')
+  const oma = ruudut()[1]; assert.match(y.ok('jatka', '--ei-liity'), /lisays-1 jatkaa keskustelua/); await y.kaikkiElossa(); assert.equal(ruudut()[1], oma)
+})
+
+test('viesti sulkeutuneelle agentille jää jonoon eikä mene komentotulkille', async t => {
+  const y = ymparisto(t); writeFileSync(join(y.koti, '.bashrc'), "PS1='> '\n"); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); await y.sulje('lisays-1')
+  writeFileSync(join(y.tila, 'ohjelma'), 'gemini\n') // viestit ovat Gemini-tiimissä
+  await odota(() => /^> *$/m.test(y.tmux('capture-pane', '-p', '-t', `=${y.istunto}:=lisays-1`)), 'komentorivi')
+  assert.match(y.ok('viesti', 'lisays-1', 'rivi\ntouch ajettu\n'), /Viesti jonossa: istunto lisays-1 ei ole käynnissä/)
+  await nuku(300); assert.equal(existsSync(join(y.repo, 'ajettu')), false)
 })
 
 test('lopeta <ikkuna> sulkee yhden agentin, eikä jatka palauta sitä', async t => {
@@ -633,7 +707,7 @@ test('lopeta <ikkuna> kertoo istunnolle jääneistä lukoista mutta ei vapauta n
 })
 
 test('lopeta <ikkuna> päättää sen katselun eikä vaihda katselijaa toiseen agenttiin', async t => {
-  const y = ymparisto(t); await y.kaynnista('1')
+  const y = ymparisto(t); await y.kaynnista('1'); y.tmux('set-option', '-g', 'detach-on-destroy', 'off') // käyttäjän oma asetus
   const katselut = () => rivit(y.tmux('list-sessions', '-F', '#{session_attached} #{window_name} #{session_name}')).filter(r => r.includes('-katselu-')).map(r => r.split(' ').slice(0, 2).join(' ')).sort()
   // script antaa katselijalle oikean päätteen
   const katso = nimi => {
@@ -641,7 +715,7 @@ test('lopeta <ikkuna> päättää sen katselun eikä vaihda katselijaa toiseen a
     let ulos = ''; l.stdout.on('data', d => { ulos += d }); l.stdin.on('error', () => {})
     l.loppu = new Promise(r => l.on('close', koodi => r({ koodi, ulos }))); t.after(() => { l.kill() }); return l
   }
-  const suljettava = katso('lisays-1'); katso('katselmus')
+  const suljettava = katso(`'Koe repo.v1: lisays-1'`); katso('katselmus')
   await odota(() => katselut().join() === '1 katselmus,1 lisays-1', 'katselut aukeavat')
   y.ok('lopeta', 'lisays-1', '--kylla')
   const r = await Promise.race([suljettava.loppu, nuku(5000)]); assert.ok(r, 'katselu ei päättynyt')
