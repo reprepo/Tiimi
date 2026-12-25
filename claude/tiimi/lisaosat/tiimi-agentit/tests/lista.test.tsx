@@ -168,6 +168,9 @@ test('avoin raportti seuraa vaihtunutta tunnistetta ja kertoo lukuvirheestä', a
   }
   expect(y.luetut.at(-1)).toBe('sid-a')
   y.aseta({ nyt: tiimi([agentti('a', { sid: 'uusi' })]) }); await y.kello.advance(10_000); expect(y.luetut.at(-1)).toBe('uusi')
+  // Avoinna oleva raportti ei ole uusi, vaikka tunniste vaihtuisi samalla haulla.
+  y.aseta({ nyt: tiimi([agentti('a', { sid: 'uusin', raportti: { id: 'r1', aika: 1, otsikko: 'Valmis', pitka: true } })]) }); await y.kello.advance(10_000)
+  expect(y.luetut.at(-1)).toBe('uusin'); expect(await y.teksti()).not.toContain('uusi raportti')
   expect(await paneeli()).not.toContain('Lokia ei voitu lukea')
   y.aseta({ lukukoodi: 1 }); await y.kello.advance(10_000); expect(await paneeli()).toContain('Lokia ei voitu lukea')
   y.aseta({ lukukoodi: 0 }); await y.kello.advance(10_000); expect(await paneeli()).not.toContain('Lokia ei voitu lukea')

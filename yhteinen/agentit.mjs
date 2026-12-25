@@ -49,8 +49,12 @@ function tulkitse(rivit, paattynyt) {
     if (rivi.startsWith('{"type":"queue-operation"')) {
       if (!rivi.includes('<task-notification>')) continue
       let j; try { j = JSON.parse(rivi) } catch { continue }
-      if (j.operation === 'enqueue' && String(j.content ?? '').startsWith('<task-notification>')) kirjaaPysaytetyt(j, j.content, pysaytetyt)
+      if (j.operation === 'enqueue') kirjaaPysaytetyt(j, j.content, pysaytetyt)
       continue
+    }
+    if (rivi.includes('"commandMode":"task-notification"')) { // kesken vuoron saapunut ilmoitus
+      let j; try { j = JSON.parse(rivi) } catch { continue }
+      if (j.type === 'attachment') { kirjaaPysaytetyt(j, j.attachment?.prompt, pysaytetyt); continue }
     }
     const kiinnostaa = rivi.includes('"assistant"') || rivi.includes('"turn_duration"') || rivi.includes('"type":"user"')
     if (!kiinnostaa) continue
@@ -81,8 +85,8 @@ function tulkitse(rivit, paattynyt) {
     } else if (j.type === 'user' && typeof sisalto === 'string') {
       const lahde = j.origin?.kind
       if (j.isCompactSummary) vaiheet.push({ aika, laji: 'tapahtuma', teksti: 'tiivisti keskustelunsa' })
-      else if (lahde === 'task-notification') { // aliagentti saa ilmoituksen omista aliagenteistaan vain näin
-        kirjaaPysaytetyt(j, sisalto.slice(Math.max(0, sisalto.indexOf('<task-notification>'))), pysaytetyt)
+      else if (lahde === 'task-notification') { // aliagentti saa ilmoitukset omista aliagenteistaan näin tai kesken vuoron
+        kirjaaPysaytetyt(j, sisalto.slice(Math.max(0, sisalto.indexOf('<task-notification>'))), pysaytetyt) // alussa on ohjelman oma selite
         vaiheet.push({ aika, laji: 'tapahtuma', teksti: 'taustatyö valmistui' })
       }
       else if (lahde === 'peer') vaiheet.push({ aika, laji: 'tapahtuma', teksti: 'sai viestin toiselta istunnolta' })
@@ -95,9 +99,11 @@ function tulkitse(rivit, paattynyt) {
 
 // Kesken pysäytetty aliagentti ei saa valmistumismerkintää. Pysäytyksestä kertoo vain ilmoitus sen käynnistäjälle.
 function kirjaaPysaytetyt(j, ilmoitus, pysaytetyt) {
-  const alku = ilmoitus.split('<summary>')[0]
-  if (!/<status>(killed|stopped|failed)</.test(alku)) return
-  for (const [, id] of alku.matchAll(/<task-id>([\w-]+)</g)) pysaytetyt[id] = Date.parse(j.timestamp) || 0
+  for (const osa of String(ilmoitus ?? '').split('</task-notification>')) { // samassa viestissä voi olla monta
+    const alku = osa.trimStart().split('<summary>')[0] // loppu on vapaata tekstiä, jossa voi olla lainattu ilmoitus
+    if (!alku.startsWith('<task-notification>') || !/<status>(killed|stopped|failed)</.test(alku)) continue
+    for (const [, id] of alku.matchAll(/<task-id>([\w-]+)</g)) pysaytetyt[id] = Date.parse(j.timestamp) || 0
+  }
 }
 
 // Kasvattaa luettavaa osuutta, kunnes riittää: yhdellä rivillä voi olla megatavujen kuvakaappaus.
@@ -310,4 +316,6 @@ function main([komento, ...arvot]) {
   else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | tunnisteet <tilakansio> <repo> <tmux-istunto> | lue <istunto> [<aliagentti>]'); process.exit(1) }
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2))
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { main(process.argv.slice(2)) } catch (v) { console.error(v.message); process.exit(1) } // agenttilista näyttää syyn yhdellä rivillä
+}

@@ -17,8 +17,9 @@ const vaihtuu = atom({ plugin: 'tiimi-agentit', key: 'vaihtuu' } as const, false
 const vanhentunut = atom({ plugin: 'tiimi-agentit', key: 'vanhentunut' } as const, false) // tilaa ei ole saatu luettua
 const nakyma = atom({ plugin: 'tiimi-agentit', key: 'nakyma' } as const, TYHJA)
 
-const virheteksti = (v: unknown) => (v instanceof Error ? v.message : String(v))
+const virheteksti = (v: unknown) => (v instanceof Error ? v.message : String(v)).replace(/\s+/g, ' ')
 const avainOf = (v: Valinta) => (v.ali ? `${v.sid}/${v.ali}` : v.sid)
+const tuoreValinta = (v: Valinta, t: Tiimi | null) => ({ ...v, sid: (!v.ali && t?.agentit.find(a => a.nimi === v.nimi)?.sid) || v.sid }) // /clear vaihtaa istunnon tunnisteen
 
 const paneeliAuki = async ($: EngineInterface) => (await $.ui.panes()).some(p => p.id === PANEELI)
 const alkuun = ($: EngineInterface) => $.ui.scroll({ in: PANEELI, to: 'start' }).catch(() => undefined) // vieritys on vain mukavuus
@@ -42,8 +43,7 @@ const tiimiKomento = async ($: EngineInterface, arvot: string[]) => {
 const haeLoki = async ($: EngineInterface) => {
   const { valinta: vanha } = await read($, nakyma)
   if (!vanha) return
-  const nyt = (await read($, tiimi))?.agentit.find(a => a.nimi === vanha.nimi)
-  const valinta = !vanha.ali && nyt?.sid ? { ...vanha, sid: nyt.sid } : vanha // /clear vaihtaa istunnon tunnisteen
+  const valinta = tuoreValinta(vanha, await read($, tiimi))
   const paivitaNakyma = (muutos: Partial<Nakyma>) => update($, nakyma, n => (n.valinta && avainOf(n.valinta) === avainOf(vanha) ? { ...n, valinta, ...muutos } : n))
   try {
     const loki = JSON.parse(await tiimiKomento($, ['lue', valinta.sid, ...(valinta.ali ? [valinta.ali] : [])])) as Loki
@@ -70,7 +70,7 @@ const ilmoita = async ($: EngineInterface, nyt: Tiimi) => {
   else for (const i of raportit) $.ui.toast(lyhenna(`Raportti: ${i.teksti}`, 200), { timeoutMs: 6000 })
   if (raportit.length) {
     const { valinta } = await read($, nakyma)
-    const avoin = valinta && (await paneeliAuki($)) ? avainOf(valinta) : null
+    const avoin = valinta && (await paneeliAuki($)) ? avainOf(tuoreValinta(valinta, nyt)) : null
     await update($, uudet, u => [...new Set([...u, ...raportit.map(i => i.agentti ?? '')])].filter(a => a && a !== avoin))
   }
 }

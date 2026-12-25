@@ -916,7 +916,8 @@ merkitse_aiemmaksi() {
 
 # kirjaa_kokoonpano <ikkuna> [<rivi>]: korvaa ikkunan rivin tai poistaa sen; ajetaan lukittuna
 kirjaa_kokoonpano() {
-  { grep -v "^$1"$'\t' "$kokoonpano" 2>/dev/null || true; if [ -n "${2:-}" ]; then printf '%s\n' "$2"; fi; } > "$kokoonpano.uusi"
+  # grep: 1 = muita rivejä ei ole, 2 = virhe (esim. levy täynnä). Virhe keskeyttää, ettei vajaa tiedosto korvaa kokoonpanoa.
+  { if [ -e "$kokoonpano" ]; then grep -v "^$1"$'\t' "$kokoonpano" || [ $? = 1 ]; fi; if [ -n "${2:-}" ]; then printf '%s\n' "$2"; fi; } > "$kokoonpano.uusi"
   mv "$kokoonpano.uusi" "$kokoonpano"
 }
 
