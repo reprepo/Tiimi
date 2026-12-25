@@ -9,7 +9,8 @@ import { ymparisto } from './ymparisto.mjs'
 const lue = p => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
 const SAANNOT = lue('claude/tiimi/SAANNOT.md')
 const OSIO = SAANNOT.split('### Kun projektilla ei ole etärepoa\n')[1].split(/^##/m)[0]
-const [LUO, HAARA, SIIRRA] = OSIO.match(/```bash\n([^]*?)```/)[1].trim().split('\n')
+const [KOMENNOT, POISTUVAT] = [...OSIO.matchAll(/```bash\n([^]*?)```/g)].map(m => m[1].trim()), [LUO, HAARA, SIIRRA] = KOMENNOT.split('\n')
+const [YHDISTA] = OSIO.match(/git merge --no-edit[^`]*/)
 
 // Käyttäjän kansio (pääkopio) ja sen vieressä julkaisutyöpuu, joka on luotu säännön komennolla.
 function projekti(t) {
@@ -30,7 +31,7 @@ function projekti(t) {
     for (const [n, s] of Object.entries(tiedostot)) kirjoita(julkaisu, n, s)
     git(julkaisu, 'add', '-Af'); git(julkaisu, 'commit', '-qm', viesti)
   }
-  return { y, kansio, julkaisu, git, kirjoita, sisalto, era, saannosta, siirra: () => saannosta(SIIRRA, julkaisu), haara: () => saannosta(HAARA, julkaisu).ulos }
+  return { y, kansio, julkaisu, git, kirjoita, sisalto, era, saannosta, poistuvat: () => { const r = saannosta(POISTUVAT, julkaisu); assert.equal(r.koodi, 0, r.virhe); return r.ulos }, siirra: () => saannosta(SIIRRA, julkaisu), haara: () => saannosta(HAARA, julkaisu).ulos }
 }
 
 test('valmis erä siirtyy käyttäjän kansioon, ja muutoksen voi perua historiaa poistamatta', t => {
@@ -59,23 +60,38 @@ test('siirto pysähtyy käyttäjän muutoksiin, vaikka hänen git-asetuksensa si
   assert.notEqual(p.siirra().koodi, 0); assert.equal(p.sisalto('a.txt'), 'käyttäjän oma\n'); assert.equal(p.git(p.kansio, 'stash', 'list'), '')
 })
 
-test('tiedosto, jonka seurannan erä lopettaa, huomataan ennen siirtoa ja säilyy, kun käyttäjä lopettaa seurannan itse', t => {
-  const p = projekti(t), [tarkistus] = OSIO.match(/git diff --no-renames[^`]*/), listaa = () => p.saannosta(tarkistus, p.julkaisu).ulos
-  p.kirjoita(p.kansio, 'oma.env', 'salaisuus\n'); p.git(p.kansio, 'add', '-f', 'oma.env'); p.git(p.kansio, 'commit', '-qm', 'vahingossa')
-  p.git(p.julkaisu, 'merge', '-q', '--ff-only', 'main'); assert.equal(listaa(), '')
-  p.git(p.julkaisu, 'rm', '-q', 'oma.env', 'b.txt'); p.git(p.julkaisu, 'commit', '-qm', 'erä'); assert.equal(listaa(), 'oma.env')
-  p.git(p.kansio, 'rm', '-q', '--cached', 'oma.env'); p.git(p.kansio, 'commit', '-qm', 'seuranta pois'); p.git(p.julkaisu, 'merge', '-q', '--no-edit', 'main')
-  assert.equal(listaa(), ''); assert.equal(p.siirra().koodi, 0); assert.equal(p.sisalto('oma.env'), 'salaisuus\n'); assert.equal(existsSync(join(p.kansio, 'b.txt')), false)
+// Tiedosto on vahingossa repossa, ja käyttäjän kansiossa on sama tiedosto. Paluuarvo: käyttäjä lopettaa seurannan, ja päähaara yhdistetään erään.
+function vahingossa(p, nimi, teksti) {
+  p.kirjoita(p.kansio, nimi, teksti); p.git(p.kansio, 'add', '-f', nimi); p.git(p.kansio, 'commit', '-qm', 'vahingossa'); p.git(p.julkaisu, 'merge', '-q', '--ff-only', 'main'); assert.equal(p.poistuvat(), '')
+  return () => { p.git(p.kansio, 'rm', '-q', '--cached', nimi); p.git(p.kansio, 'commit', '-qm', 'seuranta pois'); const r = p.saannosta(YHDISTA, p.julkaisu); assert.equal(r.koodi, 0, r.ulos + r.virhe); assert.equal(p.poistuvat(), '') }
+}
+
+test('ohitettu tiedosto, jonka erä poistaa tai nimeää uudelleen, huomataan ennen siirtoa ja säilyy käyttäjän kansiossa', t => {
+  const nimi = 'käyttäjän "oma" tieto.txt', teksti = 'A=1\nB=2\nC=3\n'
+  for (const komento of [['rm', '-q', nimi, 'b.txt'], ['mv', nimi, 'malli.txt']]) {
+    const p = projekti(t), lopeta = vahingossa(p, nimi, teksti); p.git(p.julkaisu, ...komento); p.kirjoita(p.julkaisu, '.gitignore', '*.env\n*tieto.txt\n'); p.git(p.julkaisu, 'add', '-A'); p.git(p.julkaisu, 'commit', '-qm', 'erä')
+    assert.equal(p.poistuvat(), JSON.stringify(nimi)); lopeta() // b.txt ei ole listalla
+    assert.equal(p.siirra().koodi, 0); assert.equal(p.sisalto(nimi), teksti); assert.equal(existsSync(join(p.kansio, 'b.txt')), komento[0] === 'mv')
+  }
 })
 
-test('tiedosto, jonka erä nimeää uudelleen ja ohittaa, huomataan ennen siirtoa ja säilyy käyttäjän kansiossa', t => {
-  const p = projekti(t), [tarkistus] = OSIO.match(/git diff --no-renames[^`]*/), [yhdista] = OSIO.match(/git merge --no-edit[^`]*/), listaa = () => p.saannosta(tarkistus, p.julkaisu).ulos
-  const nimi = 'käyttäjän oma.env', teksti = 'A=1\nB=2\nC=3\n'; p.kirjoita(p.kansio, nimi, teksti); p.git(p.kansio, 'add', '-f', nimi); p.git(p.kansio, 'commit', '-qm', 'vahingossa')
-  p.git(p.julkaisu, 'merge', '-q', '--ff-only', 'main'); p.git(p.julkaisu, 'mv', nimi, 'malli.txt'); p.git(p.julkaisu, 'commit', '-qm', 'erä')
-  assert.match(p.git(p.julkaisu, 'show', '--format=', '--name-status', '-M'), /^R100/); assert.match(listaa(), /oma\.env/)
-  p.git(p.kansio, 'rm', '-q', '--cached', nimi); p.git(p.kansio, 'commit', '-qm', 'seuranta pois')
-  const r = p.saannosta(yhdista, p.julkaisu); assert.equal(r.koodi, 0, r.ulos + r.virhe); assert.equal(listaa(), '')
-  assert.equal(p.siirra().koodi, 0); assert.equal(p.sisalto(nimi), teksti); assert.equal(p.sisalto('malli.txt'), teksti)
+test('salaisuustiedosto huomataan, vaikka erä ei lisää sitä .gitignoreen, eikä tavallisista poistoista kysytä', t => {
+  for (const nimi of ['.env', '.env.local', 'käyttäjä.env', 'avain.pem']) {
+    const p = projekti(t); p.kirjoita(p.kansio, '.gitignore', ''); p.git(p.kansio, 'commit', '-qam', 'ei ohituksia'); const lopeta = vahingossa(p, nimi, 'salaisuus\n')
+    p.git(p.julkaisu, 'mv', nimi, 'malli.example'); p.git(p.julkaisu, 'rm', '-q', 'b.txt'); p.git(p.julkaisu, 'commit', '-qm', 'erä'); assert.equal(p.poistuvat(), nimi)
+    lopeta(); assert.equal(p.siirra().koodi, 0); assert.equal(p.sisalto(nimi), 'salaisuus\n')
+  }
+  const p = projekti(t), nimet = ['avaimet.js', 'environment.ts', 'keyboard.key.ts', '.env.example', 'secrets.md']; p.era(Object.fromEntries(nimet.map(n => [n, 'x\n']))); assert.equal(p.siirra().koodi, 0)
+  p.git(p.julkaisu, 'rm', '-q', ...nimet); p.git(p.julkaisu, 'commit', '-qm', 'poistot'); assert.equal(p.poistuvat(), ''); assert.equal(p.siirra().koodi, 0)
+})
+
+test('peruminen ei tuo salaisuustiedostoa takaisin repoon eikä muuta käyttäjän tiedostoa', t => {
+  const p = projekti(t), lopeta = vahingossa(p, '.env', 'salaisuus\n'); p.git(p.julkaisu, 'checkout', '-qb', 'feat/x'); p.git(p.julkaisu, 'mv', '.env', '.env.example'); p.era({ 'a.txt': 'a2\n' })
+  p.git(p.julkaisu, 'checkout', '-q', 'julkaisu'); p.git(p.julkaisu, 'merge', '-q', '--no-ff', '-m', 'erä', 'feat/x'); const era = p.git(p.julkaisu, 'rev-parse', 'HEAD'); lopeta(); assert.equal(p.siirra().koodi, 0)
+  p.kirjoita(p.kansio, '.env', 'uusi salaisuus\n'); p.git(p.julkaisu, 'revert', '--no-edit', '-m', '1', era)
+  assert.equal(p.git(p.julkaisu, 'ls-files', '.env'), '.env'); assert.notEqual(p.siirra().koodi, 0); assert.equal(p.sisalto('.env'), 'uusi salaisuus\n')
+  p.git(p.julkaisu, 'rm', '-q', '.env'); p.git(p.julkaisu, 'commit', '-qm', 'salaisuus pois')
+  assert.equal(p.siirra().koodi, 0); assert.equal(p.sisalto('.env'), 'uusi salaisuus\n'); assert.equal(p.sisalto('a.txt'), 'a1\n'); assert.equal(p.git(p.kansio, 'ls-files', '.env'), '')
 })
 
 test('käyttäjän muutos muuhun tiedostoon ei estä siirtoa, ja liikkunut päähaara estää sen, kunnes se on yhdistetty', t => {

@@ -229,13 +229,26 @@ const omassaRepossa = (hakemisto, oma) => { const g = reponGit(hakemisto); retur
 // bigint: suuri inode-numero pyöristyisi. Sama tunnus kuin komennon tiimi funktiossa tilan_tunnus.
 const tilanTunnus = tilakansio => { try { const st = statSync(tilakansio, { bigint: true }); return `${st.dev}:${st.ino}` } catch { return '' } }
 
-// Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu (testi vertaa niitä), myös toisesta tmux-istunnosta.
+// Agentin oma TMUX_TMPDIR ei koske tiimin palvelimia (komennon tiimi TMUX_KANSIO).
+const TMUX_YMPARISTO = { ...process.env, TMUX_TMPDIR: (process.env.TMUX_TMPDIR ?? '').replace(/\/tmux-[^/]*\/agentit$/, '') }
+
+// Tiimin tmux-palvelin kuten komennon tiimi funktiossa valitse_palvelin: kirjattu tai oma palvelin, tai vanhalla versiolla käynnistetyn
+// tiimin oletuspalvelin. Jos ruutuja ei ole kummallakaan, ratkaisee kirjatun palvelimen vastaus: ellei se vastaa, agentti voi olla elossa.
 export function tiiminIkkunat(istunto, tilakansio) {
+  const kirjattu = /^\d+ (.+)$/m.exec(lueTeksti(join(tilakansio, 'palvelin')))?.[1]
+  const oma = palvelimenIkkunat(kirjattu ? ['-S', kirjattu] : ['-L', 'tiimi'], istunto, tilakansio); if (oma.size) return oma
+  let vanha = palvelimenIkkunat([], istunto, tilakansio)
+  if (!vanha.size && process.env.TMUX) vanha = palvelimenIkkunat(['-L', 'default'], istunto, tilakansio) // kutsuja voi olla tmuxissa, joka ei ole oletuspalvelin
+  return vanha.size || !kirjattu ? vanha : oma
+}
+
+// Tiimin ikkunat yhdellä palvelimella: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu (testi vertaa niitä), myös toisesta tmux-istunnosta.
+function palvelimenIkkunat(palvelin, istunto, tilakansio) {
   const ikkunat = new Map(), vanhimmat = new Map(), tunnus = tilanTunnus(tilakansio)
   let vastasi = false
   const lue = (...mista) => {
     let rivit = []
-    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{m/r:(( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=).*; exec bash|exec bash .*/tiimi/komennot/),#{pane_start_command}}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
+    try { rivit = execFileSync('tmux', [...palvelin, '-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{m/r:(( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=).*; exec bash|exec bash .*/tiimi/komennot/),#{pane_start_command}}|#{window_name}|#{session_path}'], { env: TMUX_YMPARISTO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
     return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', avattu, nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, avattu, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
   }
   let tassa = lue('-s', '-t', `=${istunto}:`)
