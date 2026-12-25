@@ -2,7 +2,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,4 +56,13 @@ test('ilman flockia lukkoa ei anneta, ja syy kerrotaan', async () => {
   assert.equal(t.koodi, 1)
   assert.match(t.err, /flock puuttuu/)
   assert.ok(!existsSync(join(tila, 'vuoro')))
+})
+
+test('johtaja: yhtä aikaa avautuvat istunnot kirjautuvat kaikki', async () => {
+  const tunnisteet = [1, 2, 3, 4, 5, 6].map(n => `tunniste-${n}`)
+  for (let kierros = 0; kierros < 10; kierros++) {
+    rmSync(join(tila, 'johtajat'), { force: true })
+    for (const t of await Promise.all(tunnisteet.map(t => aja('johtaja', t)))) assert.equal(t.koodi, 0, t.err)
+    assert.deepEqual(readFileSync(join(tila, 'johtajat'), 'utf8').trim().split('\n').sort(), tunnisteet)
+  }
 })
