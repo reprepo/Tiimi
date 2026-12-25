@@ -19,6 +19,12 @@ export function lyhenna(teksti, leveys) {
 }
 /** Lyhentää tai täyttää tekstin tasan leveyteen. */
 export const tayta = (teksti, leveys) => { const t = lyhenna(teksti, leveys); return t + ' '.repeat(Math.max(0, leveys - sarakkeita(t))) }
+/** Alarivin näppäinohjeet tärkein ensin: ne, jotka eivät mahdu, jäävät lopusta pois kokonaan. */
+export function nappainrivi(ohjeet, leveys) {
+  const ulos = ohjeet.filter(Boolean)
+  while (ulos.length > 1 && sarakkeita(ulos.join(' · ')) > leveys) ulos.pop()
+  return ulos.join(' · ')
+}
 /** Osat [teksti, värikoodi] yhdeksi riviksi, joka mahtuu leveyteen. */
 export function lyhennaOsat(osat, leveys) {
   let tilaa = leveys, ulos = ''
