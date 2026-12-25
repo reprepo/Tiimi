@@ -516,7 +516,8 @@ paatos_tee() {
 
 muisti() {
   local raja="${1:-}" vapaa
-  vapaa="$(free -m | awk '/^Mem:/ {print $7}')"
+  vapaa="$({ LC_ALL=C free -m 2>/dev/null || true; } | awk '/^Mem:/ {print $7}')" # LC_ALL: free kääntää otsikkonsa
+  case "$vapaa" in ''|*[!0-9]*) virhe "vapaan muistin määrää ei saatu selville (free -m)" ;; esac # tuntematon ei ole riittävä
   if [ -z "$raja" ]; then echo "Käytettävissä $vapaa Mt."; return 0; fi
   case "$raja" in *[!0-9]*) virhe "raja megatavuina" ;; esac
   if [ "$vapaa" -lt "$raja" ]; then echo "MUISTI VÄHISSÄ: käytettävissä $vapaa Mt, raja $raja Mt."; return 1; fi
@@ -754,6 +755,7 @@ selain() {
           *) virhe "tuntematon valinta: $1" ;;
         esac
       done
+      muisti >/dev/null # tuntematonta muistia ei jäädä odottamaan
       local loppu=$(( $(nyt) + 10#$odota * 60 )) # 10#: 08 ei ole oktaaliluku
       while :; do
         if lukittuna selain selain_yrita "$nimi" "$raja"; then echo "Selain on sinun ($nimi). Vapauta heti, kun suljet sen: tiimi selain vapauta \"$nimi\""; return 0; fi
@@ -1178,7 +1180,7 @@ case "${1:-}" in
     selain_tila
     ajo_tila
     if [ -s "$paatokset" ]; then echo "Päätösjonossa $(maara "$(wc -l < "$paatokset")" kysymys kysymystä): tiimi paatos lista"; else echo "Päätösjono on tyhjä."; fi
-    muisti
+    (muisti) || true # tuntematon muisti ei estä muun tilan näyttämistä
     paivitystieto ;;
   lopeta) shift; lopeta "$@" ;;
   *) paivitystieto; kaynnista "$@" ;;
