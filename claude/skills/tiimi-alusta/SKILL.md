@@ -10,7 +10,59 @@ Tavoite: projektin `CLAUDE.md`:ssä on osio **Tiimityö**, jonka perusteella roo
 toimivat tässä projektissa ilman lisäselityksiä. Yleiset säännöt ovat
 tiedostossa `~/.claude/tiimi/SAANNOT.md`; osioon kirjoitetaan vain se, mikä on tälle projektille ominaista.
 
-## 1. Tutki
+## 1. Git-repo
+
+Jokainen agentti työskentelee omassa git-työpuussaan, joten kansion pitää olla git-repo, jossa on vähintään yksi commit.
+Tarkista se ennen kaikkea muuta: `git rev-parse --verify HEAD`. Jos komento onnistuu, siirry kohtaan 2.
+
+Muuten selvitä syy muuttamatta mitään ja toimi täsmälleen näin. Puhu käyttäjälle selkokieltä: hän ei välttämättä tunne gitiä.
+
+| Tilanne | Mitä teet |
+| --- | --- |
+| `git` puuttuu | Kerro asennuskomento (esim. `sudo apt install git`) ja lopeta. Käyttäjä asentaa sen itse. |
+| git ei avaa repoa (esim. "dubious ownership") | Näytä gitin oma viesti ja sen neuvoma komento ja lopeta. Älä muuta gitin asetuksia. |
+| `git rev-parse --git-dir` onnistuu, mutta committeja ei ole | Kysy alla oleva kysymys ilman vaihtoehtoa 2. |
+| Kansio ei ole git-repo | Etsi projektit alikansioista: `find . -maxdepth 3 -name .git -prune`. Kysy sitten alla oleva kysymys. |
+
+### Kysymys
+
+Yksi AskUserQuestion, yksi valinta. Otsikko: `Git-repo`. Kysymys: "Kansio <polku> ei ole git-repo. Tiimi tarvitsee sellaisen, jotta
+agentit voivat työskennellä omissa kopioissaan ja muutokset voi perua. Mitä tehdään?" Jos repo on mutta committeja ei, alku on
+"Kansion <polku> git-repossa ei ole vielä yhtään tallennettua versiota." Vaihtoehdot tässä järjestyksessä:
+
+1. **Projekti on toisessa kansiossa**: "Avaat istunnon siinä kansiossa." Jos löysit alikansioista repoja, luettele ne selitteessä.
+2. **Projekti on GitHubissa tai muussa palvelussa**: "Se haetaan ensin omaan kansioonsa."
+3. **Otetaan git käyttöön tässä kansiossa**: "Repo syntyy vain tälle koneelle, piilokansioon .git. Nykyiset tiedostosi eivät muutu, eikä
+   mitään lähetetä verkkoon. Saat komennot ja ajat ne itse."
+4. **Ei nyt**: "Mitään ei muuteta."
+
+Jos alikansioissa on repoja, merkitse vaihtoehto 1 suositukseksi. Jos kansiossa on projektin tiedostoja eikä repoja löytynyt,
+suosittele vaihtoehtoa 3. Jätä vaihtoehto 3 pois, jos kansio on kotihakemisto, levyn juuri (`/`, `/mnt/c`) tai muu kansio, jossa on
+monta erillistä projektia, ja kerro syy: repoon päätyisi tiedostoja, jotka eivät kuulu projektiin.
+
+### Vastauksen jälkeen
+
+- **1**: kerro komento `cd <kansio>` ja pyydä avaamaan istunto siellä ja kirjoittamaan `/tiimi-alusta`. Lopeta.
+- **2**: pyydä osoite, anna komento `git clone <osoite>` ja jatka kuten kohdassa 1. Lopeta.
+- **3**: tee kohta "Repon luominen".
+- **4**: kerro, että tiimi ei toimi ilman repoa mutta tavallinen istunto toimii. Lopeta.
+
+### Repon luominen
+
+Käyttäjä ajaa komennot itse. Älä aja niitä hänen puolestaan.
+
+1. Katso, mitä repoon tulisi: `ls -A` ja `du -ah --max-depth=2 . | sort -rh | head -30`. Etsi tiedostot, jotka eivät kuulu repoon:
+   salaisuudet (`.env`, `*.pem`, `*.key`, tunnukset; näytä vain nimet, älä sisältöä), riippuvuudet ja käännöstulokset (`node_modules`,
+   `.venv`, `target`, `dist`) ja yli 50 Mt:n tiedostot.
+2. Näytä käyttäjälle, mitä tallennetaan ja mitä jää pois, ja ehdota poisjätettävät rivit tiedostoon `.gitignore`. Kirjoita tiedosto
+   vasta, kun hän hyväksyy ne. Jos tiedosto on jo olemassa, lisää rivit sen loppuun.
+3. Anna komennot yksi kerrallaan: `git init -b main` (jätä pois, jos repo on jo olemassa), `git add -A`, `git status --short`. Tarkista
+   viimeisen tuloste: listalla ei saa olla mitään, minkä piti jäädä pois. Vasta sitten: `git commit -m "Ensimmäinen versio"`.
+   Jos git pyytää nimeä ja sähköpostia, neuvo asettamaan ne vain tähän repoon: `git config user.name "<nimi>"` ja
+   `git config user.email "<sähköposti>"`.
+4. Tarkista `git rev-parse --verify HEAD` ja jatka kohdasta 2. Etärepoa ei luoda eikä ehdoteta.
+
+## 2. Tutki
 
 Selvitä itse, älä kysy käyttäjältä sitä, minkä näet reposta:
 
@@ -29,17 +81,18 @@ Selvitä itse, älä kysy käyttäjältä sitä, minkä näet reposta:
 - Onko `CLAUDE.md` jo olemassa ja onko siinä jo osio "Tiimityö". Jos on, päivitä sitä, älä tee toista.
 - Onko projektilla jo avointen asioiden lista (TODO, docs-hakemisto, issue-seuranta).
 
-## 2. Kysy
+## 3. Kysy
 
 Yksi AskUserQuestion-kierros. Kerro kysymyksessä, mitä löysit, ja ehdota sitä oletukseksi.
 
 - **Pushsääntö**: kaikki roolit saavat pushata, kun testit ovat vihreät / vain korjaukset (bugijahti ja
-  katselmus) / aina kysytään. Jos push laukaisee julkaisun, sano se kysymyksessä.
+  katselmus) / aina kysytään. Jos push laukaisee julkaisun, sano se kysymyksessä. Jos etärepoa ei ole, älä kysy
+  tätä: kirjaa osioon, että etärepoa ei ole eikä mitään pushata.
 - **Agenttien enimmäismäärä**: ehdota koneen muistin perusteella.
 - **Avointen asioiden lista**: olemassa oleva tiedosto, uusi `docs/AVOIMET.md` tai ei listaa.
 - **Vienti repoon**: commit ja push päähaaraan / commit omaan haaraan / jätä commitoimatta.
 
-## 3. Kirjoita
+## 4. Kirjoita
 
 Täytä pohja `pohja.md` (tämän skillin hakemistossa) ja lisää se projektin `CLAUDE.md`:hen. Jos tiedostoa
 ei ole, luo se: lyhyt kuvaus projektista, komennot ja sitten osio. Pidä osio lyhyenä ja täsmällisenä:
@@ -47,7 +100,7 @@ oikeat komennot ja oikeat polut, ei yleisiä neuvoja. Kirjoita projektin kielell
 
 Tee muutos työpuussa (`../<repo>-tiimipohja`, haara `feat/tiimipohja`), jos käyttäjä valitsi commitin.
 
-## 4. Kerro
+## 5. Kerro
 
 Lopuksi käyttäjälle lyhyesti:
 

@@ -1,10 +1,10 @@
-// Merge-vuoro, päätösjono, selainlukko, siivous ja ohje. Aja: node --test testit/komento.test.mjs
+// Merge-vuoro, päätösjono, selainlukko, siivous, ohje ja kansio ilman git-repoa. Aja: node --test testit/komento.test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { KOMENTO, SLEEP, nuku, rivit, odota, ymparisto, levyTaynna } from './ymparisto.mjs'
+import { KOMENTO, SLEEP, nuku, rivit, odota, ymparisto, levyTaynna, mista } from './ymparisto.mjs'
 
 // --- Merge-vuoro --------------------------------------------------------------------------------
 
@@ -212,6 +212,29 @@ test('siivoa ei poista päähaaraa eikä työpuuta, jonka sisällä on toinen', 
   for (const f of execFileSync('find', [join(y.repo, '.git/worktrees'), '-type', 'f'], { encoding: 'utf8' }).trim().split('\n')) utimesSync(f, vanha, vanha)
   assert.match(y.ok('siivoa', '--poista'), /Koe-ulko sisältää toisen työpuun/)
   assert.equal(existsSync(join(sisa, 'uusi.txt')), true); assert.equal(existsSync(paa), true); y.git('rev-parse', '--verify', 'refs/heads/main')
+})
+
+// --- Kansio, jossa ei ole git-repoa ---------------------------------------------------------------
+
+test('ilman git-repoa komento neuvoo eteenpäin eikä luo mitään, ja repoa tarvitsemattomat komennot toimivat', t => {
+  const y = ymparisto(t), cwd = join(y.juuri, 'ei repoa'); mkdirSync(cwd)
+  for (const a of [['tila'], ['--kuiva'], ['--ei-liity'], ['jatka'], ['siivoa'], ['polku']]) {
+    const r = y.aja(...a, { cwd }); assert.equal(r.koodi, 1, a[0]); assert.equal(r.ulos, '')
+    assert.match(r.virhe, /^tiimi: tämä hakemisto ei ole git-repo: .*\/ei repoa\nSiirry projektisi kansioon\..* \/tiimi-alusta: /)
+  }
+  assert.equal(y.ok('muisti', { cwd }), 'Käytettävissä 8000 Mt.\n'); assert.equal(y.aja('muisti', '9000', { cwd }).koodi, 1)
+  assert.match(y.ok('--versio', { cwd }), /^tiimi /); assert.match(y.ok('--apua', { cwd }), /tiimi muisti/)
+  const sid = 'aaaa-1'; mkdirSync(join(y.koti, '.claude/projects/p'), { recursive: true })
+  writeFileSync(join(y.koti, `.claude/projects/p/${sid}.jsonl`), `${JSON.stringify({ type: 'assistant', uuid: 'u', timestamp: '2026-01-01T10:00:00Z', message: { id: 'm', content: [{ type: 'text', text: 'Raportti' }] } })}\n`)
+  assert.match(y.ok('lue', sid, { cwd }), /Raportti/)
+  assert.deepEqual(readdirSync(cwd), [])
+})
+
+test('puuttuva git ja repo, jota git ei suostu avaamaan, kerrotaan omina virheinään', t => {
+  const y = ymparisto(t), polku = join(y.juuri, 'vain-bash'); mkdirSync(polku); symlinkSync(mista('bash'), join(polku, 'bash'))
+  const r = y.aja('tila', { env: { PATH: polku } }); assert.equal(r.koodi, 1); assert.match(r.virhe, /^tiimi: git puuttuu\. Asenna se/)
+  const v = y.aja('tila', { env: { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } }); assert.equal(v.koodi, 1)
+  assert.match(v.virhe, /^tiimi: git ei avaa tätä repoa: .*dubious ownership[^]*safe\.directory/); assert.doesNotMatch(v.virhe, /ei ole git-repo/)
 })
 
 test('ohje mahtuu 80 merkin terminaaliin', () => {
