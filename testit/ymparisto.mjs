@@ -28,6 +28,7 @@ export async function odota(ehto, mita, ms = 30e3) {
 // Claude-jäljitelmä: kirjaa valintansa, luo keskustelun ja istunnon tilan kuten Claude Code ja päättyy, kun sille kirjoittaa "sulje".
 const CLAUDE = `#!/bin/bash
 { printf '%s\\x1f' "$@"; echo; } >> "$HOME/claude.loki"
+if [ "$1" = stop ]; then [ ! -e "$HOME/pysaytys-ei-onnistu" ] || exit 1; kill "$(cat "$HOME/tausta-$2")"; exit; fi
 while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) sid="$2" ;; -n) nimi="$2" ;; esac; shift; done
 mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"
 # Uusi keskustelu viittaa istuntoon, josta Claude käynnistettiin: tiimissä se on johtaja.
@@ -38,7 +39,12 @@ kirjaa() { printf '{"pid":%s,"procStart":"%s","sessionId":"%s","name":"%s","stat
 kirjaa
 while printf '> '; read -r rivi; do
   printf '%s: %s\\n' "$nimi" "$rivi" >> "$HOME/saadut"
-  case "$rivi" in sulje) break ;; "/clear "*) # vaihtaa tunnisteen ja luo heti tiedoston, joka viittaa edelliseen keskusteluun
+  case "$rivi" in sulje) break ;; "/background "*) # keskustelu jatkuu omassa prosessissaan uudella tunnisteella, ja ruutu jää auki
+    uusi="\${rivi#* }"; loki="$HOME/.claude/projects/p"; cp "$loki/$sid.jsonl" "$loki/$uusi.jsonl"
+    printf '{"type":"continued-in","sessionId":"%s","continuedInSessionId":"%s"}\n' "$sid" "$uusi" >> "$loki/$sid.jsonl"
+    setsid '${SLEEP}' 60 </dev/null >/dev/null 2>&1 & echo $! > "$HOME/tausta-ty-$uusi"
+    printf '{"pid":%s,"procStart":"%s","kind":"bg","jobId":"ty-%s","sessionId":"%s","name":"%s","status":"busy","startedAt":1,"statusUpdatedAt":1}' "$!" "$(cut -d' ' -f22 /proc/$!/stat)" "$uusi" "$uusi" "$nimi" > "$HOME/.claude/sessions/$!.json"
+    printf '{"pid":%s,"procStart":"%s","sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1,"parkedJobId":"ty-%s"}' "$$" "$(cut -d' ' -f22 /proc/$$/stat)" "$sid" "$nimi" "$uusi" > "$tila.uusi"; mv "$tila.uusi" "$tila" ;; "/clear "*) # vaihtaa tunnisteen ja luo heti tiedoston, joka viittaa edelliseen keskusteluun
     printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"%s","via":"clear"}]}\n' "\${rivi#* }" "$sid" > "$HOME/.claude/projects/p/\${rivi#* }.jsonl"
     sid="\${rivi#* }"; kirjaa ;; esac
 done

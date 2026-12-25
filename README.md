@@ -42,7 +42,8 @@ bash installer.sh
 
 ## Käyttö
 
-Avaa projektisi kansio (sen pitää olla git-repo), käynnistä `claude` tai `agy` ja kirjoita:
+Avaa projektisi kansio, käynnistä `claude` tai `agy` ja kirjoita alla oleva komento. Kansion pitää olla git-repo: jos se ei ole,
+`/tiimi` ja `/tiimi-alusta` kertovat, mitä voit tehdä. Mitään ei luoda kysymättä.
 
 | Komento | Mitä se tekee |
 | --- | --- |

@@ -51,12 +51,16 @@ export const kello = (aika, nyt = Date.now()) => {
 }
 
 export const tilanNimi = a => a.syy ? `${NIMI[a.tila]}: ${a.syy}` : NIMI[a.tila]
-/** Mitä agentti tekee. Kaatuneesta kerrotaan ensin, miten sen saa takaisin. */
-export const toiminta = (a, palautus = 'tiimi jatka') => a.tila === 'kaatunut' ? `palauta: ${palautus}${a.toiminta ? ` · ${a.toiminta}` : ''}` : a.toiminta
+const LEVEIN_TILA = 26
+/** Tila listan sarakkeessa. Pitkä syy katkeaisi siinä, joten se on toiminnan alussa. */
+export const listanTila = a => sarakkeita(tilanNimi(a)) > LEVEIN_TILA ? NIMI[a.tila] : tilanNimi(a)
+/** Mitä agentti tekee. Ensin kerrotaan, miten kaatuneen saa takaisin, ja syy, joka ei mahtunut tilan sarakkeeseen. */
+export const toiminta = (a, palautus = 'tiimi jatka') =>
+  [a.tila === 'kaatunut' && `palauta: ${palautus}`, listanTila(a) !== tilanNimi(a) && a.syy, a.toiminta].filter(Boolean).join(' · ')
 /** Istuntorivien sarakkeet: pisimmän tekstin mukaan, jotta toiminnalle jää tilaa kapeassakin ikkunassa. */
 export const sarakkeet = agentit => ({
   nimi: Math.min(24, Math.max(8, ...agentit.map(a => sarakkeita(a.nimi)))),
-  tila: Math.min(26, Math.max(8, ...agentit.map(a => sarakkeita(tilanNimi(a))))),
+  tila: Math.max(8, ...agentit.map(a => sarakkeita(listanTila(a)))),
 })
 
 /** Tiivis rivi osina [teksti, huomio]. Jos kaikki ei mahdu leveyteen, nimien tilalla on määrä ja viimeiset osat jäävät pois. */
@@ -67,6 +71,7 @@ export function yhteenveto(t, leveys = Infinity, uusia = 0) {
   while (ulos.length > 1 && !ulos.at(-1)[1] && !mahtuu(ulos)) ulos.pop() // huomiota vaativat jäävät aina
   return ulos
 }
+export const aliagentteja = n => n === 1 ? '1 aliagentti' : `${n} aliagenttia`
 function osat(t, nimia, uusia) {
   const joukko = tila => t.agentit.filter(a => a.tila === tila), ulos = []
   const maara = (tila, yksi, monta = yksi, huomio = false) => {
@@ -78,7 +83,7 @@ function osat(t, nimia, uusia) {
   if (!t.lopetettu) ulos.push([`${joukko('toissa').length} töissä`, false])
   maara('tausta', 'taustatyö', 'taustatyötä'); maara('odottaa', 'odottaa'); maara('kaynnistyy', 'käynnistyy'); maara('suljettu', 'suljettu', 'suljettua')
   const alit = t.agentit.flatMap(a => a.alit).filter(a => a.tila === 'toissa').length
-  if (alit) ulos.push([alit === 1 ? '1 aliagentti' : `${alit} aliagenttia`, false])
+  if (alit) ulos.push([aliagentteja(alit), false])
   if (uusia) ulos.push([uusia === 1 ? '1 uusi raportti' : `${uusia} uutta raporttia`, false])
   return ulos
 }

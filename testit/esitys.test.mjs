@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { kello, lyhenna, nappainrivi, sarakkeita, tayta, yhteenveto } from '../yhteinen/esitys.mjs'
+import { kello, listanTila, lyhenna, nappainrivi, sarakkeet, sarakkeita, tayta, toiminta, yhteenveto } from '../yhteinen/esitys.mjs'
 import { kappale, markdown } from '../yhteinen/markdown.mjs'
 
 const ilmanVareja = rivit => rivit.map(r => r.replace(/\x1b\[\d+m/g, ''))
@@ -22,6 +22,13 @@ test('yhteenveto: nimet, kun ne mahtuvat, muuten määrät', () => {
   assert.equal(teksti(60), '1 odottaa sinua · 1 kaatunut · 1 päätös sinulle · 0 töissä')
   assert.equal(teksti(20), '1 odottaa sinua · 1 kaatunut · 1 päätös sinulle')
   assert.deepEqual(yhteenveto({ lopetettu: true, paatokset: [], agentit: [agentti('a', 'suljettu'), agentti('b', 'suljettu')] }), [['2 suljettua', false]])
+})
+
+test('syy, joka ei mahdu tilan sarakkeeseen, on toiminnan alussa eikä katkea', () => {
+  const lyhyt = { nimi: 'a', tila: 'tarvitsee', syy: 'lupapyyntö', toiminta: 'ajaa testiä' }, pitka = { ...lyhyt, syy: 'sulje ruudun toinen Claude' }
+  assert.deepEqual([listanTila(lyhyt), toiminta(lyhyt)], ['odottaa sinua: lupapyyntö', 'ajaa testiä'])
+  assert.deepEqual([listanTila(pitka), toiminta(pitka)], ['odottaa sinua', 'sulje ruudun toinen Claude · ajaa testiä'])
+  assert.equal(sarakkeet([pitka]).tila, 13); assert.equal(toiminta({ tila: 'kaatunut', syy: '', toiminta: '' }), 'palauta: tiimi jatka')
 })
 
 test('näppäinohje, joka ei mahdu, jää pois kokonaan', () => {

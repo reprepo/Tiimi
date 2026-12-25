@@ -215,6 +215,28 @@ test('agentin istunto on sen ruudun lapsi, vaikka tunniste tai nimi osuisi toise
   assert.deepEqual(sidit().map(x => x[0]), ['uusi-a', 'sid-b']); assert.notEqual(sidit()[1][1], 'odottaa')
 })
 
+test('taustalle siirtynyt agentti näkyy taustaistuntonsa mukaan, ja sen keskustelu löytyy sulkemisen jälkeenkin', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t, ['a']), tausta = spawn('sleep', ['30']); t.after(() => tausta.kill()); y.kokoonpano(['a'])
+  const hetki = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1).split(' ')[19], loki = (sid, ...rivit) => writeFileSync(join(y.juuri, 'projects/p', `${sid}.jsonl`), rivit.join(''))
+  const siirto = (mista, minne) => rivi({ type: 'continued-in', timestamp: new Date(T0).toISOString(), sessionId: mista, continuedInSessionId: minne })
+  const taustalla = muut => writeFileSync(join(y.juuri, 'sessions', `${tausta.pid}.json`), JSON.stringify({ pid: tausta.pid, procStart: hetki(tausta.pid), kind: 'bg', jobId: 'ty0', sessionId: 'uusi', name: 'Repo: a', startedAt: 1, status: 'busy', statusUpdatedAt: 9, ...muut }))
+  const nyt = () => { const [a] = y.tila().agentit; return [a.tila, a.sid, a.raportti?.otsikko] }
+  loki('sid-a', puhe(1, 'Vanha raportti'), loppu, 'x'.repeat(6e6), '\n', siirto('sid-a', 'uusi')); loki('uusi', puhe(2, 'Uusi raportti'), loppu)
+  y.istunto('a', { parkedJobId: 'ty0', procStart: hetki(process.pid) }); taustalla(); assert.deepEqual(nyt(), ['toissa', 'uusi', 'Uusi raportti'])
+  taustalla({ status: 'waiting', waitingFor: 'permission prompt' }); assert.equal(nyt()[0], 'tarvitsee')
+  taustalla({ jobId: 'toinen', sessionId: 'muu' }); assert.deepEqual(nyt(), ['odottaa', 'uusi', 'Uusi raportti'], 'toisen agentin taustaistunto ei ole oma')
+  rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); rmSync(join(y.juuri, 'sessions', `${tausta.pid}.json`)); assert.deepEqual(nyt(), ['kaatunut', 'uusi', 'Uusi raportti'])
+  const tunnisteet = () => execFileSync(process.execPath, [SKRIPTI, 'tunnisteet', join(y.juuri, 'tila'), 'Repo', 'tiimi-Repo'], { env: { ...process.env, CLAUDE_CONFIG_DIR: y.juuri, PATH: `${join(y.juuri, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' })
+  assert.equal(tunnisteet(), 'a\tuusi\n')
+  // Agentin ruutu ei ole viitannut siirtoon: käyttäjä on jatkanut suljetun agentin keskustelua itse ja siirtänyt sen taustalle.
+  rmSync(join(y.juuri, 'tila/agentit.json')); taustalla(); assert.deepEqual(nyt().slice(0, 2), ['kaynnistyy', 'sid-a']); assert.equal(y.tila().agentit[0].taustatyo, undefined); assert.equal(tunnisteet(), 'a\tsid-a\n')
+  y.istunto('a', { parkedJobId: 'ty0', procStart: hetki(process.pid) }); assert.equal(y.tila().agentit[0].taustatyo, 'ty0'); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`))
+  assert.deepEqual([y.tila().agentit[0].taustatyo, nyt()[0]], ['ty0', 'toissa'], 'ruudun viittaus muistetaan'); taustalla({ jobId: 'toinen' }); assert.equal(y.tila().agentit[0].taustatyo, undefined)
+  y.istunto('a', { parkedJobId: 'ty0', procStart: hetki(process.pid) })
+  loki('uusi', puhe(2, 'Uusi raportti'), siirto('uusi', 'sid-a')); assert.ok(nyt()[1], 'kehä ei jumita')
+  loki('sid-a', puhe(1, 'Vanha raportti'), siirto('sid-a', 'uusi'), puhe(3, 'Jatkettu vanhaa'), loppu); rmSync(join(y.juuri, 'tila/agentit.json')); assert.equal(tunnisteet(), 'a\tsid-a\n')
+})
+
 test('käyttäjän oma Claude sulkeutuneen agentin ruudussa ei ole agentti, mutta sen jatkama keskustelu on', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t, []); y.kokoonpano(['a'])
   const r = spawn('sh', [], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] }); t.after(() => process.kill(-r.pid)); r.stdin.write('sleep 30; sleep 30\n') // pelkkä komentorivi
@@ -243,6 +265,15 @@ test('ilman tmuxia nimestä löytynyt keskustelu ei jää agentin keskusteluksi'
   assert.equal(y.tila().agentit[0].sid, 'kayttajan')
   assert.equal(execFileSync(process.execPath, [SKRIPTI, 'tunnisteet', join(y.juuri, 'tila'), 'Repo', 'tiimi-Repo'], { env: { ...process.env, CLAUDE_CONFIG_DIR: y.juuri, PATH: `${join(y.juuri, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' }), '')
   rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); assert.equal(y.tila().agentit[0].sid, 'sid-a')
+})
+
+test('lopeta ei pysäytä käyttäjän samannimisen istunnon taustatyötä, kun tmuxiin ei pääse', { skip: !existsSync('/proc/self/stat') }, t => {
+  const y = ymparisto(t, ['a']), tausta = spawn('sleep', ['30']); t.after(() => tausta.kill()); y.kokoonpano(['a'])
+  const hetki = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1).split(' ')[19]
+  y.istunto('a', { parkedJobId: 'ty0', procStart: hetki(process.pid) }, 'oma')
+  writeFileSync(join(y.juuri, 'sessions', `${tausta.pid}.json`), JSON.stringify({ pid: tausta.pid, procStart: hetki(tausta.pid), kind: 'bg', jobId: 'ty0', sessionId: 'oma-2', name: 'Repo: a', startedAt: 1, status: 'busy' }))
+  const taustalla = () => execFileSync(process.execPath, [SKRIPTI, 'taustalla', join(y.juuri, 'tila'), 'Repo', 'tiimi-Repo'], { env: { ...process.env, CLAUDE_CONFIG_DIR: y.juuri, PATH: `${join(y.juuri, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' })
+  writeFileSync(join(y.juuri, 'bin/tmux'), '#!/bin/sh\necho "error connecting to /tmp/x (No such file or directory)" >&2; exit 1\n'); assert.equal(taustalla(), '')
 })
 
 test('siivoamatta jäänyt prosessi ei ole elossa', { skip: !existsSync('/proc/self/stat') }, async t => {

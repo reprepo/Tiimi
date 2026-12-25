@@ -154,10 +154,23 @@ versio() {
   paivitystieto
 }
 
+muisti() {
+  local raja="${1:-}" vapaa
+  vapaa="$({ LC_ALL=C free -m 2>/dev/null || true; } | awk '/^Mem:/ {print $7}')" # LC_ALL: free kääntää otsikkonsa
+  case "$vapaa" in ''|*[!0-9]*) virhe "vapaan muistin määrää ei saatu selville (free -m)" ;; esac # tuntematon ei ole riittävä
+  if [ -z "$raja" ]; then echo "Käytettävissä $vapaa Mt."; return 0; fi
+  case "$raja" in *[!0-9]*|??????????*) virhe "raja megatavuina" ;; esac # liian pitkä luku ei mahdu vertailuun
+  if [ "$vapaa" -lt "$raja" ]; then echo "MUISTI VÄHISSÄ: käytettävissä $vapaa Mt, raja $raja Mt."; return 1; fi
+  echo "Muisti riittää: käytettävissä $vapaa Mt, raja $raja Mt."
+}
+
 case "${1:-}" in
   --apua|-h|--help) kaytto; exit 0 ;;
   --versio|--version) versio; exit 0 ;;
-  paivita) shift; paivita "$@"; exit ;; # toimii myös git-repon ulkopuolella
+  # Nämä toimivat myös git-repon ulkopuolella.
+  paivita) shift; paivita "$@"; exit ;;
+  muisti) shift; muisti "$@"; exit ;;
+  lue) shift; node "$OSAT/agentit.mjs" lue "$@"; exit ;; # agenttilistan lukunäkymälle
 esac
 
 CLAUDE="${TIIMI_CLAUDE:-claude}"
@@ -167,7 +180,14 @@ VUORO_VANHENEE_MIN="${TIIMI_VUORO_VANHENEE_MIN:-180}"
 # --- Repo ja tilakansio -------------------------------------------------------------------------
 
 unset CDPATH # muuten cd tulostaisi polun
-git rev-parse --git-dir >/dev/null 2>&1 || virhe "tämä hakemisto ei ole git-repo"
+command -v git >/dev/null || virhe "git puuttuu. Asenna se, esimerkiksi: sudo apt install git"
+if ! syy="$(LC_ALL=C git rev-parse --git-dir 2>&1 >/dev/null)"; then
+  case "$syy" in
+    *"not a git repository"*) virhe "tämä hakemisto ei ole git-repo: $PWD
+Siirry projektisi kansioon. Jos olet jo siinä, käynnistä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäin." ;;
+    *) virhe "git ei avaa tätä repoa: $syy" ;; # esimerkiksi toisen käyttäjän omistama kansio: git kertoo itse, mitä tehdä
+  esac
+fi
 # Pääkopio on git worktree listin ensimmäinen rivi, vaikka komento ajettaisiin työpuussa.
 juuri="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 yhteinen="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
@@ -676,18 +696,6 @@ paatos_tee() {
     tyhjenna) : > "$paatokset"; echo "Päätösjono tyhjennetty." ;;
     *) virhe "tuntematon päätöskomento: $toiminto" ;;
   esac
-}
-
-# --- Muisti -------------------------------------------------------------------------------------
-
-muisti() {
-  local raja="${1:-}" vapaa
-  vapaa="$({ LC_ALL=C free -m 2>/dev/null || true; } | awk '/^Mem:/ {print $7}')" # LC_ALL: free kääntää otsikkonsa
-  case "$vapaa" in ''|*[!0-9]*) virhe "vapaan muistin määrää ei saatu selville (free -m)" ;; esac # tuntematon ei ole riittävä
-  if [ -z "$raja" ]; then echo "Käytettävissä $vapaa Mt."; return 0; fi
-  case "$raja" in *[!0-9]*|??????????*) virhe "raja megatavuina" ;; esac # liian pitkä luku ei mahdu vertailuun
-  if [ "$vapaa" -lt "$raja" ]; then echo "MUISTI VÄHISSÄ: käytettävissä $vapaa Mt, raja $raja Mt."; return 1; fi
-  echo "Muisti riittää: käytettävissä $vapaa Mt, raja $raja Mt."
 }
 
 # --- Raskaat ajot: selaimen lukko, ajojono ja hiljainen hetki -------------------------------------
@@ -1274,7 +1282,8 @@ kaynnista() {
     merkitse_vanhat
   fi
 
-  local rivi nimi kehote tunniste ajo avattu=0 varatut=" " prosessi takaraja=$(( $(nyt) + 10 ))
+  local rivi nimi kehote tunniste ajo avattu=0 varatut=" " prosessi takaraja=$(( $(nyt) + 10 )) taustalla=""
+  [ "$lisataan" = 0 ] || taustalla="$(taustatyot)"
   for rivi in "${roolit[@]}"; do
     nimi="${rivi%%$'\t'*}"; kehote="${rivi#*$'\t'}"
     if [ "$lisataan" = 1 ]; then
@@ -1287,6 +1296,8 @@ kaynnista() {
         echo "  $nimi on jo käynnissä, ohitetaan."; continue
       elif ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
         kerro_elossa "$nimi" "$prosessi"; continue
+      elif grep -q "^$nimi " <<<"$taustalla"; then
+        echo "  $nimi työskentelee taustalla ilman ruutua, ohitetaan. Palauta se (tiimi jatka) tai sulje se (tiimi lopeta $nimi)."; continue
       fi
     fi
     varatut+="$nimi "
@@ -1382,14 +1393,15 @@ lopeta() {
     esac; shift
   done
   if [ -n "$nimi" ]; then lopeta_yksi "${nimi#"$repo: "}" "$kylla"; return; fi
-  local siirretyt ruutu; merkitse_vanhat
+  local siirretyt ruutu taustalla; merkitse_vanhat; taustalla="$(taustatyot)"
   siirretyt="$(muualla)"
   if on_kaynnissa && tiimin_agentteja; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
-  elif [ -z "$siirretyt" ]; then
+  elif [ -z "$siirretyt$taustalla" ]; then
     if tiimi_auki; then : > "$tilakansio/lopetettu"; fi # agenttien ruudut on suljettu yksitellen: tiimi voi nyt käynnistyä alusta
     echo "Tiimi ei ole käynnissä ($istunto)."; return 0
   fi
   if [ -n "$siirretyt" ]; then sed 's/^\([^ ]*\) .*/  \1 (toisessa tmux-istunnossa)/' <<<"$siirretyt"; fi
+  if [ -n "$taustalla" ]; then sed 's/^\([^ ]*\) .*/  \1 (taustalla)/' <<<"$taustalla"; fi
   if [ "$kylla" = 0 ]; then
     read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
@@ -1403,7 +1415,18 @@ lopeta() {
   if on_kaynnissa && tiimin_agentteja; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
   # Muualle siirretyt sekä ikkunat, jotka käyttäjä on liittänyt omaan tmux-istuntoonsa.
   muualla | while read -r nimi ruutu; do tmux kill-pane -t "$ruutu" 2>/dev/null || true; done
+  pysayta_taustatyot "$taustalla" # viimeisenä: komento voi olla itse taustaistunnossa
   echo "Suljettu."
+}
+
+# Taustalle siirtynyt agentti (Claude Coden taustaistunto) ei sulkeudu ruutunsa mukana: "nimi tunnus" riveittäin.
+taustatyot() { [ "$(ohjelma)" != claude ] || node "$OSAT/agentit.mjs" taustalla "$tilakansio" "$repo" "$istunto" 2>/dev/null | tr '\t' ' ' || true; }
+pysayta_taustatyot() { # pysayta_taustatyot <rivit>; keskustelu säilyy, ja tiimi jatka avaa sen
+  local nimi tunnus
+  while read -r nimi tunnus; do
+    [ -z "$tunnus" ] || "$CLAUDE" stop "$tunnus" </dev/null >/dev/null 2>&1 \
+      || echo "Huom: $nimi jatkaa taustalla, koska sen pysäytys ei onnistunut. Pysäytä se itse: claude stop $tunnus"
+  done <<<"$1"
 }
 
 lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on suljettu: silloin vain kokoonpano muuttuu
@@ -1416,13 +1439,15 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
-  local ruutu=""; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  local ruutu="" taustalla; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  taustalla="$(taustatyot | awk -v n="$nimi" '$1 == n')"
   # Kokoonpano ennen ruutua: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
   if [ -n "$ruutu" ]; then
     sulje_katselut "" "$nimi" "$ruutu" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
     tmux kill-pane -t "$ruutu" # ei koko ikkunaa: siinä voi olla käyttäjän oma ruutu tai toinen agentti
   fi
+  pysayta_taustatyot "$taustalla"
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.
   if [ "$(haltija "$vuorolukko")" = "$repo: $nimi" ]; then echo "Huom: merge-vuoro jäi istunnolle. Tarkista, jäikö merge kesken, ja vapauta: tiimi vuoro vapauta \"$repo: $nimi\""; fi
@@ -1434,7 +1459,6 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
 case "${1:-}" in
   vuoro) shift; vuoro "$@" ;;
   paatos) shift; paatos "$@" ;;
-  muisti) shift; muisti "$@" ;;
   selain) shift; selain "$@" ;;
   ajo) shift; ajo "$@" ;;
   hiljaa) shift; hiljaa "$@" ;;
@@ -1445,7 +1469,6 @@ case "${1:-}" in
   viesti) shift; viesti "$@" ;;
   toimita) shift; toimita "$@" ;; # tilarivi kutsuu
   seuraa) shift; exec node "$OSAT/seuraa.mjs" "$tilakansio" "$repo" "$istunto" "$@" ;;
-  lue) shift; node "$OSAT/agentit.mjs" lue "$@" ;; # agenttilistan lukunäkymälle
   avaa) shift; avaa "$@" ;;
   johtaja) shift; johtaja "$@" ;;
   jatka) shift; paivitystieto; jatka "$@" ;;
