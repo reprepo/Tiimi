@@ -235,6 +235,8 @@ kello() { date -d "@$1" '+%d.%m. %H:%M' 2>/dev/null || date -r "$1" '+%d.%m. %H:
 
 tarvitsee_tmuxin() { command -v tmux >/dev/null || virhe "tmux puuttuu"; }
 on_kaynnissa() { command -v tmux >/dev/null && tmux has-session -t "=$istunto" 2>/dev/null; }
+# Samannimisen repon tiimi voi saada nimen kesken tämän komennon. Sen ikkunat eivät ole omia, vaikka niillä on samat nimet.
+oma_istunto() { on_kaynnissa && [ "$(istunnon_nimi)" = "$istunto" ]; }
 ikkuna_on() { tmux list-windows -t "=$istunto" -F '#{window_name}' 2>/dev/null | grep -Fxq "$1"; }
 
 ikkunat() { tmux list-windows -t "=$istunto" -F '#{window_name}' | paste -sd' '; }
@@ -260,7 +262,7 @@ lyhyena() {
 avaa_ikkuna() {
   local yritys ilmoitus="" ruutu komento; komento="$(lyhyena "$1" "$2")"
   for yritys in 1 2 3; do
-    if on_kaynnissa && [ "$(istunnon_nimi)" = "$istunto" ]; then
+    if oma_istunto; then
       ruutu="$(tmux new-window -d -P -F '#{pane_id}' -t "=$istunto:" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 8>&-)"; merkitse_ruutu "$ruutu" "$1"
       sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
       return 0
@@ -335,7 +337,7 @@ avaa_agentti() {
   if [ -n "$ruutu" ]; then
     tmux respawn-pane -k -t "$ruutu" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")"
     [ -z "$(tmux show-options -pqv -t "$ruutu" @tiimi)" ] || return 0 # merkitty ruutu voi olla siirretty toiseen ikkunaan
-  elif on_kaynnissa && ikkuna_on "$1" \
+  elif oma_istunto && ikkuna_on "$1" \
     && ruutu="$(tmux split-window -d -P -F '#{pane_id}' -t "=$istunto:=$1" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")" 2>/dev/null)"; then :
   else # myös silloin, kun käyttäjän ruutu on liian matala jaettavaksi
     avaa_ikkuna "$1" "$2"; return; fi

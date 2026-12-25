@@ -29,6 +29,14 @@ test('samannimiset repot voi käynnistää samalla hetkellä', async t => {
   }
 })
 
+test('agentti ei avaudu samannimisen repon ikkunaan, vaikka se saa tmux-istunnon nimen kesken käynnistyksen', t => {
+  const y = ymparisto(t), cwd = toinenRepo(y, 'b', 'Koe repo.v1'), estetty = join(y.juuri, 'estetty'); mkdirSync(estetty)
+  // Toinen tiimi käynnistyy juuri ennen kuin ensimmäinen avaa agenttinsa.
+  writeFileSync(join(estetty, 'tmux'), `#!/bin/sh\nif [ "$1" = set-environment ] && mkdir '${y.juuri}/kerran' 2>/dev/null; then (cd '${cwd}' && '${KOMENTO}' ${YKSI.join(' ')}) >/dev/null 2>&1; fi\nexec '${join(y.juuri, 'bin/tmux')}' "$@"\n`); chmodSync(join(estetty, 'tmux'), 0o755)
+  y.ok(...YKSI, { env: { PATH: `${estetty}:${y.env.PATH}` } })
+  assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{session_path}')).sort(), [y.repo, cwd].sort())
+})
+
 test('auki oleva näkymä löytää tiimin, vaikka istunnon nimi vaihtuu käynnistyksessä', t => {
   const y = ymparisto(t), cwd = toinenRepo(y, 'b', 'Koe repo.v1'), tilakansio = join(cwd, '.git/tiimi')
   y.ok('tila', { cwd }); y.ok(...YKSI); y.ok(...YKSI, { cwd }) // ensimmäinen repo ehtii saada nimen
