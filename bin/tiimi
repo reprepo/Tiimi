@@ -243,13 +243,20 @@ lyhyena() {
 }
 
 # avaa_ikkuna <nimi> <komentorivi>: ensimmäinen ikkuna luo tmux-istunnon, muut liittyvät siihen.
+# Samannimisen repon tiimi voi käynnistyä samalla hetkellä ja saada nimen ensin: silloin nimi valitaan uudestaan.
 avaa_ikkuna() {
-  if on_kaynnissa; then
-    tmux new-window -d -t "=$istunto:" -n "$1" -c "$TYOKANSIO" "$(lyhyena "$1" "$2")" 8>&-
-    sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
-  else
-    tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" "$(lyhyena "$1" "$2")" 8>&- # palvelin jäisi pitämään käynnistysvuoroa
-  fi
+  local yritys ilmoitus="" komento; komento="$(lyhyena "$1" "$2")"
+  for yritys in 1 2 3; do
+    if on_kaynnissa && [ "$(istunnon_nimi)" = "$istunto" ]; then
+      tmux new-window -d -t "=$istunto:" -n "$1" -c "$TYOKANSIO" "$komento" 8>&-
+      sleep 2 # porrastus: istunnot eivät lataudu yhtä aikaa
+      return 0
+    fi
+    istunto="$(istunnon_nimi)"
+    # 8>&-: palvelin jäisi pitämään käynnistysvuoroa
+    if ilmoitus="$(tmux new-session -d -s "$istunto" -n "$1" -c "$TYOKANSIO" "$komento" 2>&1 8>&-)"; then return 0; fi
+  done
+  virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
 
 # avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.

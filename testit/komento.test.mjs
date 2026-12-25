@@ -67,7 +67,8 @@ function ymparisto(t, { origin = false } = {}) {
     ok: (...a) => { const r = y.aja(...a); assert.equal(r.koodi, 0, `tiimi ${a.filter(x => typeof x === 'string').join(' ')}: ${r.kaikki}`); return r.ulos },
     // Taustalle jäävä ajo; loppu täyttyy, kun se päättyy.
     taustalle: (...a) => {
-      const l = spawn(KOMENTO, a, { ...valinnat(), stdio: ['ignore', 'pipe', 'pipe'] }); lapset.add(l)
+      const v = typeof a.at(-1) === 'object' ? a.pop() : {}
+      const l = spawn(KOMENTO, a, { ...valinnat(v), stdio: ['ignore', 'pipe', 'pipe'] }); lapset.add(l)
       let ulos = ''; for (const s of [l.stdout, l.stderr]) s.on('data', d => { ulos += d })
       l.loppu = new Promise(r => l.on('close', (koodi, signaali) => r({ koodi, signaali, ulos })))
       return l
@@ -329,6 +330,16 @@ test('samannimisillä repoilla on omat tiimit', t => {
   y.ok('lopeta', '--kylla'); assert.match(y.ok('tila', { cwd }), /1: x/)
   y.ok('jatka', '--ei-liity'); y.ok('lopeta', '--kylla', { cwd })
   assert.deepEqual(y.ikkunat(), ['lisays-1']); assert.match(y.ok('tila', { cwd }), /Tiimi ei ole käynnissä/)
+})
+
+test('samannimiset repot voi käynnistää samalla hetkellä', async t => {
+  const y = ymparisto(t), kansiot = [y.repo, ...['b', 'c'].map(k => toinenRepo(y, k, 'Koe repo.v1'))]
+  for (let kierros = 0; kierros < 3; kierros++) {
+    const ajot = await Promise.all(kansiot.map(cwd => y.taustalle(...YKSI, { cwd }).loppu))
+    for (const a of ajot) assert.equal(a.koodi, 0, a.ulos)
+    assert.deepEqual(rivit(y.tmux('list-sessions', '-F', '#{session_path} #{session_windows}')).sort(), kansiot.map(k => `${k} 1`).sort())
+    for (const cwd of kansiot) y.ok('lopeta', '--kylla', { cwd })
+  }
 })
 
 test('sama rooli on tiimissä vain kerran', t => {
