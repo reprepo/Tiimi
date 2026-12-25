@@ -6,6 +6,16 @@ const VARI = { toissa: 32, tarvitsee: 33, kaatunut: 31, keskeytynyt: 31 }
 export const vari = (koodi, teksti) => koodi && !process.env.NO_COLOR ? `\x1b[${koodi}m${teksti}\x1b[0m` : teksti
 export const tilanVari = tila => VARI[tila] ?? 0
 export const lyhenna = (teksti, leveys) => { const m = [...teksti]; return m.length <= leveys ? teksti : `${m.slice(0, Math.max(0, leveys - 1)).join('')}…` }
+/** Osat [teksti, värikoodi] yhdeksi riviksi, joka mahtuu leveyteen. */
+export function lyhennaOsat(osat, leveys) {
+  let tilaa = leveys, ulos = ''
+  for (const [teksti, koodi] of osat) {
+    if (tilaa <= 0) break
+    const t = lyhenna(teksti, tilaa)
+    ulos += vari(koodi, t); tilaa = t === teksti ? tilaa - [...t].length : 0
+  }
+  return ulos
+}
 export const ika = (nyt, aika) => {
   if (!aika) return ''
   const min = Math.max(0, Math.floor((nyt - aika) / 60e3))

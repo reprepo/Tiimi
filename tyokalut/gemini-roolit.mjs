@@ -88,6 +88,8 @@ komento heti uudestaan. Älä kysele sen tilaa.
 3. **Kaatuneet istunnot**`],
     [/^3\. \*\*Jumiutunut/m, '4. **Jumiutunut'],
     [/^4\. \*\*Päätösjono\*\*/m, '5. **Päätösjono**'],
+    [/(?<=^uusi lisäysistunto: [^\n]*) Tarkista muisti ensin\.$/m, ` Tarkista muisti ensin.
+Jos käyttäjä antoi tiimille luvan ajaa komentoja kysymättä, lisää komentoon myös \`--tila always-proceed\`: uusi istunto ei peri lupaa.`],
   ],
 }
 

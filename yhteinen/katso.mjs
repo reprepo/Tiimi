@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process'
 import readline from 'node:readline'
 import { lue, tila } from './agentit.mjs'
-import { ika, jarjesta, lyhenna, MERKKI, NIMI, tapahtumat, tilanVari, vari, yhteenveto } from './esitys.mjs'
+import { ika, jarjesta, lyhenna, lyhennaOsat, MERKKI, NIMI, tapahtumat, tilanVari, vari, yhteenveto } from './esitys.mjs'
 
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
 if (!process.stdin.isTTY || !process.stdout.isTTY) { console.error('tiimi katso tarvitsee terminaalin. Sama tekstinä: tiimi agentit'); process.exit(1) }
@@ -14,8 +14,9 @@ let t = tila(tilakansio, repo, istunto), sisalto = null, ajastin
 const nahty = new Set(tapahtumat(t).map(x => x.avain))
 
 const kirjoita = s => process.stdout.write(s)
-const avaaNaytto = () => { kirjoita('\x1b[?1049h\x1b[?25l'); process.stdin.setRawMode(true); process.stdin.resume() }
-const suljeNaytto = () => { process.stdin.setRawMode(false); process.stdin.pause(); kirjoita('\x1b[?25h\x1b[?1049l') }
+// Rivitys pois (?7l): leveä merkki rivin lopussa vierittäisi muuten koko näkymää.
+const avaaNaytto = () => { kirjoita('\x1b[?1049h\x1b[?25l\x1b[?7l'); process.stdin.setRawMode(true); process.stdin.resume() }
+const suljeNaytto = () => { process.stdin.setRawMode(false); process.stdin.pause(); kirjoita('\x1b[?7h\x1b[?25h\x1b[?1049l') }
 
 const rivit = () => jarjesta(t.agentit).flatMap(a => [{ avain: a.nimi, sid: a.sid, ikkuna: a.ikkuna ? a.nimi : '', otsikko: a.nimi, a, syvyys: 0 },
   ...a.alit.map(x => ({ avain: `${a.nimi}/${x.id}`, sid: a.sid, ali: x.id, ikkuna: a.ikkuna ? a.nimi : '', otsikko: x.kuvaus, a: x, syvyys: x.syvyys }))])
@@ -37,7 +38,7 @@ function piirra() {
   const kello = aika => aika ? new Date(aika).toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' }) : ''
   let ulos = [], alarivi
   if (!n.avoinna) {
-    ulos.push(`${vari(1, `Tiimi ${repo}`)}  ${yhteenveto(t).map(([x, h]) => vari(h ? 33 : 0, x)).join(' · ')}`, '')
+    ulos.push(lyhennaOsat([[`Tiimi ${repo}`, 1], ...yhteenveto(t).map(([x, h], i) => [`${i ? ' · ' : '  '}${x}`, h ? 33 : 0])], leveys), '')
     const kaikki = rivit(), tilaa = korkeus - 5 - Math.min(3, t.paatokset.length)
     const i = Math.max(0, kaikki.findIndex(r => r.avain === n.valittu)); n.valittu = kaikki[i]?.avain ?? ''
     const alku = Math.max(0, Math.min(i - Math.floor(tilaa / 2), kaikki.length - tilaa))
@@ -52,7 +53,8 @@ function piirra() {
   } else {
     const r = rivit().find(x => x.avain === n.avoinna.avain) ?? n.avoinna, raportit = sisalto.raportit
     const valittu = raportit[n.raportti]
-    ulos.push(`${vari(1, r.otsikko)}  ${vari(tilanVari(r.a.tila), NIMI[r.a.tila])}`)
+    const tilanNimi = `  ${NIMI[r.a.tila]}`
+    ulos.push(`${vari(1, lyhenna(r.otsikko, leveys - tilanNimi.length))}${vari(tilanVari(r.a.tila), tilanNimi)}`)
     ulos.push(n.valilehti === 'raportit'
       ? vari(2, valittu ? `Raportti ${n.raportti + 1}/${raportit.length} · ${kello(valittu.aika)}${valittu.kenelle ? ` · viesti: ${valittu.kenelle}` : ''}` : 'Ei vielä raportteja')
       : vari(2, 'Työvaiheet, uusin alimpana'), '')
@@ -66,7 +68,8 @@ function piirra() {
   ulos = ulos.slice(0, korkeus - 2)
   while (ulos.length < korkeus - 2) ulos.push('')
   ulos.push(vari(33, lyhenna(n.ilmoitus, leveys)), vari(2, lyhenna(alarivi, leveys)))
-  kirjoita(`\x1b[H${ulos.map(r => `${r}\x1b[K`).join('\r\n')}\x1b[J`)
+  // Tyhjennys ennen tekstiä: täyden rivin jälkeen se pyyhkisi viimeisen merkin.
+  kirjoita(`\x1b[H${ulos.map(r => `\x1b[K${r}`).join('\r\n')}`)
 }
 
 function paivita() {
