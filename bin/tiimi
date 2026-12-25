@@ -105,6 +105,10 @@ Git-repo kansioon, jossa sitä ei ole (vain tälle koneelle, ei verkkoon):
                                 siirrä koodissa oleva salaisuus tiedostoon .env
                                 tulostamatta sitä; koodi lukee sen sieltä, esim.
                                 process.env.NIMI
+  tiimi repo pura [--kaikki | <tunnus>]
+                                näytä, mitä tiimin luoman repon purkaminen
+                                poistaisi; tunnuksella pura repo ja sen työpuut.
+                                Kansion tiedostot säilyvät, historia ei
 
 Muut:
   tiimi muisti [<raja Mt>]      käytettävissä oleva muisti; paluuarvo 1, jos
@@ -183,7 +187,7 @@ case "${1:-}" in
   # Nämä toimivat myös git-repon ulkopuolella.
   paivita) shift; paivita "$@"; exit ;;
   muisti) shift; muisti "$@"; exit ;;
-  repo) shift; exec node "$OSAT/repo.mjs" "$@" ;;
+  repo) if [ "${2:-}" != pura ]; then shift; exec node "$OSAT/repo.mjs" "$@"; fi ;;
   lue) shift; node "$OSAT/agentit.mjs" lue "$@"; exit ;; # agenttilistan lukunäkymälle
 esac
 
@@ -1587,6 +1591,12 @@ pysayta_taustatyot() { # pysayta_taustatyot <rivit>; keskustelu säilyy, ja tiim
   done <<<"$1"
 }
 
+repo_pura() { # poistaa myös tilakansion, joten kenenkään ei pidä enää työskennellä repossa
+  kaynnistysvuoro
+  if tiimi_auki || [ -n "$(muualla)$(taustatyot)" ]; then virhe "tiimi on käynnissä. Sulje se ensin: tiimi lopeta"; fi
+  node "$OSAT/purku.mjs" "$@"
+}
+
 lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on suljettu: silloin vain kokoonpano muuttuu
   local nimi="$1" vastaus nimet
   nimet="$({ cut -f1 "$kokoonpano" 2>/dev/null; if on_kaynnissa; then tmux list-windows -t "=$istunto" -F '#{window_name}'; fi; } | awk 'NF && !nahty[$0]++')"
@@ -1650,5 +1660,6 @@ case "${1:-}" in
     (muisti) || true # tuntematon muisti ei estä muun tilan näyttämistä
     paivitystieto ;;
   lopeta) shift; lopeta "$@" ;;
+  repo) shift 2; repo_pura "$@" ;;
   *) paivitystieto; kaynnista "$@" ;;
 esac
