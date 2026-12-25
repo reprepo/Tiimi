@@ -19,7 +19,7 @@ function ymparisto(t, ikkunat = ['a']) {
   t.after(() => rmSync(juuri, { recursive: true, force: true }))
   for (const d of ['tila/gemini', 'bin', 'agy', 'osat', 'claude']) mkdirSync(join(juuri, d), { recursive: true })
   cpSync(join(REPO, 'yhteinen'), join(juuri, 'osat'), { recursive: true })
-  writeFileSync(join(juuri, 'bin/tmux'), `#!/bin/sh\nprintf '|||%%1 |%s|\\n' ${ikkunat.join(' ')}\n`); chmodSync(join(juuri, 'bin/tmux'), 0o755)
+  writeFileSync(join(juuri, 'bin/tmux'), `#!/bin/sh\nprintf '|||%%1 |1|%s|\\n' ${ikkunat.join(' ')}\n`); chmodSync(join(juuri, 'bin/tmux'), 0o755)
   writeFileSync(join(juuri, 'tila/ohjelma'), 'gemini\n')
   writeFileSync(join(juuri, 'tila/kokoonpano.tsv'), ikkunat.map(n => `${n}\tuuid-${n}\toletus\t/${n}\n`).join(''))
   const env = { ...process.env, HOME: juuri, CLAUDE_CONFIG_DIR: join(juuri, 'claude'), TIIMI_GEMINI_KOTI: join(juuri, 'agy'), TIIMI_SEURANTAVALI_MS: '50', NO_COLOR: '1', PATH: `${join(juuri, 'bin')}:${process.env.PATH}` }

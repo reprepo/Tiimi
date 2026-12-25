@@ -221,18 +221,21 @@ export function tiiminIkkunat(istunto, tilakansio) {
   let vastasi = false
   const lue = (...mista) => {
     let rivit = []
-    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
-    return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
+    try { rivit = execFileSync('tmux', ['-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{m:bash -c *exec bash*,#{pane_start_command}}|#{window_name}|#{session_path}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
+    return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', avattu, nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, avattu, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
   }
   let tassa = lue('-s', '-t', `=${istunto}:`)
   if (tassa[0]?.polku && !omassaRepossa(tassa[0].polku, dirname(tilakansio))) tassa = [] // toisen kansion samannimisen repon tiimi
-  const omat = new Set(tassa.map(r => r.id)), vanha = !existsSync(join(tilakansio, 'merkinnat'))
-  for (const { merkki, ikkuna, tila, id, pid, nimi } of lue('-a')) {
+  const omat = new Set(tassa.map(r => r.id))
+  for (const { merkki, ikkuna, tila, id, pid, avattu, nimi } of lue('-a')) {
     if (merkki && (tila ? tila === tunnus : omat.has(id))) { if (!ikkunat.has(merkki)) ikkunat.set(merkki, pid) }
-    else if (vanha && !merkki && !ikkuna && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
+    else if (!merkki && !ikkuna && avattu === '1' && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
   }
   return Object.assign(new Map([...vanhimmat, ...ikkunat]), { vastasi })
 }
+
+// Onko prosessi tämän tiimin ruutu? Komennossa on ruudun merkintä tai pitkän toimeksiannon tiedosto (bin/tiimi, lyhyena).
+const kaynnistiRuutu = (pid, tilakansio) => [`@tiimi_tila ${tilanTunnus(tilakansio)} `, `${tilakansio}/komennot/`].some(x => lueTeksti(`/proc/${pid}/cmdline`).includes(x))
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
 function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
@@ -267,8 +270,8 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
     if (istunto?.status === 'waiting') tila = ['tarvitsee', odotuksenSyy(String(istunto.waitingFor ?? ''))]
     else if (istunto?.status === 'busy' || alit.some(x => x.tila === 'toissa')) tila = ['toissa', '']
     else if (istunto?.status === 'shell') tila = ['tausta', '']
-    // Ilman tmuxiakin agentin tunnistaa siitä, että sen käynnisti ruudun käynnistyskomento eikä käyttäjän komentorivi.
-    const varma = istunto && (ikkunat.has(nimi) || sama(istunto) || !komentorivilla(vanhempi(istunto.pid)))
+    // Ilman tmuxiakin agentin tunnistaa siitä, että sen käynnisti tiimin ruutu.
+    const varma = istunto && (ikkunat.has(nimi) || sama(istunto) || kaynnistiRuutu(vanhempi(istunto.pid), tilakansio))
     return { sid, vieras, elossa: Boolean(istunto), arvattu: !ikkunat.vastasi && istunto && !varma && { pid: istunto.pid, hetki: istunto.procStart }, prosessi: varma && { pid: istunto.pid, hetki: istunto.procStart }, alkoi: istunto?.statusUpdatedAt ?? 0, kerta: istunto?.startedAt, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
   }
 }
