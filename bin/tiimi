@@ -312,36 +312,34 @@ lukittuna() {
   ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
 }
 
+# Merge-vuoro ja selain ovat kansioita, joissa on haltijan nimi (kuka) ja ottoaika (alku). Kesken jäänyt lukko näkyy vanhana.
+haltija() { cat "$1/kuka" 2>/dev/null || echo tuntematon; }
+otettu() { cat "$1/alku" 2>/dev/null || echo 0; }
+otettu_min() { echo $(( ($(nyt) - $(otettu "$1")) / 60 )); } # montako minuuttia sitten
+kirjaa_haltija() { mkdir "$1" && nyt > "$1/alku" && printf '%s\n' "$2" > "$1/kuka"; } # kirjaa_haltija <kansio> <nimi>
+haltijan_tila() { # haltijan_tila <otsikko> <kansio>
+  if [ -d "$2" ]; then echo "$1: $(haltija "$2"), otettu $(kello "$(otettu "$2")") ($(otettu_min "$2") min sitten)."; else echo "$1: vapaa."; fi
+}
+
 # --- Merge-vuoro --------------------------------------------------------------------------------
 
-vuoro_tila() {
-  if [ -d "$vuorolukko" ]; then
-    local kuka alku
-    kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
-    alku="$(cat "$vuorolukko/alku" 2>/dev/null || echo 0)"
-    echo "Vuoro: $kuka, otettu $(kello "$alku") ($(( ($(nyt) - alku) / 60 )) min sitten)."
-  else
-    echo "Vuoro: vapaa."
-  fi
-}
+vuoro_tila() { haltijan_tila Vuoro "$vuorolukko"; }
 
 vuoro_yrita() { # paluuarvo 0, jos vuoro saatiin; ajetaan lukittuna
   local nimi="$1"
   if [ -d "$vuorolukko" ]; then
-    local kuka alku
-    kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
-    alku="$(cat "$vuorolukko/alku" 2>/dev/null || echo 0)"
+    local kuka alku; kuka="$(haltija "$vuorolukko")"; alku="$(otettu "$vuorolukko")"
     if [ "$kuka" = "$nimi" ]; then return 0; fi # sama istunto kysyy uudestaan
-    [ $(( ($(nyt) - alku) / 60 )) -ge "$VUORO_VANHENEE_MIN" ] || return 1
+    [ "$(otettu_min "$vuorolukko")" -ge "$VUORO_VANHENEE_MIN" ] || return 1
     rm -rf "$vuorolukko" # haltija on luultavasti kaatunut
     echo "Vanhentunut vuoro vapautettu (oli: $kuka, $(kello "$alku"))." >&2
   fi
-  mkdir "$vuorolukko" && nyt > "$vuorolukko/alku" && printf '%s\n' "$nimi" > "$vuorolukko/kuka"
+  kirjaa_haltija "$vuorolukko" "$nimi"
 }
 
 vuoro_vapauta() {
   [ -d "$vuorolukko" ] || { echo "Vuoro oli jo vapaa."; return 0; }
-  local kuka; kuka="$(cat "$vuorolukko/kuka" 2>/dev/null || echo tuntematon)"
+  local kuka; kuka="$(haltija "$vuorolukko")"
   [ "$kuka" = "$1" ] || virhe "vuoro ei ole sinun vaan istunnon \"$kuka\""
   rm -rf "$vuorolukko"; echo "Vuoro vapautettu."
 }
@@ -567,30 +565,23 @@ hiljaa() {
   return "$tulos"
 }
 
-selain_tila() {
-  if [ -d "$selainlukko" ]; then
-    local alku; alku="$(cat "$selainlukko/alku" 2>/dev/null || echo 0)"
-    echo "Selain: $(cat "$selainlukko/kuka" 2>/dev/null || echo tuntematon), otettu $(kello "$alku") ($(( ($(nyt) - alku) / 60 )) min sitten)."
-  else echo "Selain: vapaa."; fi
-}
+selain_tila() { haltijan_tila Selain "$selainlukko"; }
 
 selain_yrita() { # selain_yrita <nimi> <raja>; ajetaan lukittuna
   if [ -d "$selainlukko" ]; then
-    [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$1" ] && return 0
-    local alku; alku="$(cat "$selainlukko/alku" 2>/dev/null || echo 0)"
-    [ $(( ($(nyt) - alku) / 60 )) -ge "$SELAIN_VANHENEE_MIN" ] || return 1
+    [ "$(haltija "$selainlukko")" = "$1" ] && return 0
+    [ "$(otettu_min "$selainlukko")" -ge "$SELAIN_VANHENEE_MIN" ] || return 1
     rm -rf "$selainlukko"
   fi
   # Hiljaisen hetken aikana selaimen saa vain sen pitäjä (selainmittaus).
   if [ -d "$hiljaisuus" ] && [ "$(cat "$hiljaisuus/kuka" 2>/dev/null)" != "$1" ]; then return 1; fi
   muisti "$2" >/dev/null || return 1
-  mkdir "$selainlukko" 2>/dev/null || return 1
-  nyt > "$selainlukko/alku"; printf '%s\n' "$1" > "$selainlukko/kuka"
+  kirjaa_haltija "$selainlukko" "$1"
 }
 
 selain_vapauta() {
   [ -d "$selainlukko" ] || { echo "Selain oli jo vapaa."; return 0; }
-  [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$1" ] || virhe "selain ei ole sinun. $(selain_tila)"
+  [ "$(haltija "$selainlukko")" = "$1" ] || virhe "selain ei ole sinun. $(selain_tila)"
   rm -rf "$selainlukko"; echo "Selain vapautettu."
 }
 
@@ -657,7 +648,7 @@ siivoa() {
     esac
   done < <(git worktree list --porcelain; echo)
   if [ "$loytyi" = 0 ]; then echo "Ei siivottavaa: yhtään mergettyä, puhdasta ja vähintään $ika tuntia koskematonta työpuuta ei löytynyt."
-  elif [ "$poista" = 0 ]; then echo "Poista nämä $loytyi: tiimi siivoa --poista${ika:+ --ika $ika}"
+  elif [ "$poista" = 0 ]; then echo "Poista nämä $loytyi: tiimi siivoa --poista --ika $ika"
   fi
 }
 
@@ -694,31 +685,31 @@ uusi_tunniste() {
   if command -v uuidgen >/dev/null; then uuidgen | tr 'A-Z' 'a-z'; else cat /proc/sys/kernel/random/uuid; fi
 }
 
-# Onko istunnon keskustelu tallessa (jolloin sitä voi jatkaa)?
-keskustelu_on() { compgen -G "$HOME/.claude/projects/*/$1.jsonl" >/dev/null; }
-
 # Gemini antaa tunnisteen itse. Istunnon tilarivi kirjaa sen tiedostoon gemini/<ikkuna>.json.
 gemini_tunniste() { node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).sid ?? ""' "$tilakansio/gemini/$1.json" 2>/dev/null || true; }
 gemini_keskustelu_on() { [ -n "$1" ] && [ -f "$HOME/.gemini/antigravity-cli/brain/$1/.system_generated/logs/transcript.jsonl" ]; }
 
+# keskustelu_on <ikkuna> <tunniste>: onko istunnon keskustelu tallessa (jolloin sitä voi jatkaa)?
+keskustelu_on() {
+  if [ "$(ohjelma)" = gemini ]; then gemini_keskustelu_on "$(gemini_tunniste "$1")"
+  else compgen -G "$HOME/.claude/projects/*/$2.jsonl" >/dev/null; fi
+}
+
 JATKOKEHOTE="Istunto katkesi ja käynnistettiin uudelleen. Jatka siitä, mihin jäit: tarkista ensin työpuidesi ja haarojesi tila, luo ajastukset uudelleen (ne katosivat istunnon mukana), vapauta mahdollisesti sinulle jäänyt merge-vuoro, jos et ole mergeämässä, ja jatka sitten toimeksiantoasi."
+
+# Keskustelua ei ole tallessa: rooli alkaa alusta, ja sana Jatko kertoo sille, että työ on jo aloitettu.
+jatkon_kehote() { local rooli="${1%% *}"; printf '%s Jatko.%s' "$rooli" "${1#"$rooli"}"; }
 
 # komentorivi <ikkuna> <tunniste> <kehote> <lupatila> <jatko 0/1>
 komentorivi() {
-  local nimi="$1" tunniste="$2" kehote="$3" lupatila="$4" jatko="$5" rivi
+  local nimi="$1" tunniste="$2" kehote="$3" lupatila="$4" jatko="$5"
   if [ "$(ohjelma)" = gemini ]; then gemini_komentorivi "$nimi" "$kehote" "$lupatila" "$jatko"; return; fi
-  if [ "$jatko" = 1 ] && keskustelu_on "$tunniste"; then
-    rivi="$(printf '%q ' "$CLAUDE" --resume "$tunniste" -n "$repo: $nimi" --permission-mode "$lupatila" "$JATKOKEHOTE")"
-  elif [ "$jatko" = 1 ]; then
-    # Keskustelua ei ole tallessa: aloitetaan rooli alusta ja kerrotaan, että kyse on jatkosta.
-    local rooli="${kehote%% *}" loput=""
-    [ "$kehote" != "$rooli" ] && loput="${kehote#* }"
-    rivi="$(printf '%q ' "$CLAUDE" --session-id "$tunniste" -n "$repo: $nimi" --permission-mode "$lupatila" "$rooli Jatko. $loput")"
-  else
-    rivi="$(printf '%q ' "$CLAUDE" --session-id "$tunniste" -n "$repo: $nimi" --permission-mode "$lupatila" "$kehote")"
+  local keskustelu=--session-id
+  if [ "$jatko" = 1 ]; then
+    if keskustelu_on "$nimi" "$tunniste"; then keskustelu=--resume; kehote="$JATKOKEHOTE"; else kehote="$(jatkon_kehote "$kehote")"; fi
   fi
-  # Kun Claude sulkeutuu, ikkuna jää auki komentoriville.
-  printf '%s; exec bash' "$rivi"
+  printf '%q ' "$CLAUDE" "$keskustelu" "$tunniste" -n "$repo: $nimi" --permission-mode "$lupatila" "$kehote"
+  printf '; exec bash' # kun Claude sulkeutuu, ikkuna jää auki komentoriville
 }
 
 # gemini_komentorivi <ikkuna> <kehote> <lupatila> <jatko 0/1>
@@ -733,8 +724,7 @@ gemini_komentorivi() {
   if [ "$jatko" = 1 ]; then
     sid="$(gemini_tunniste "$nimi")"
     if gemini_keskustelu_on "$sid"; then valinnat+=(--conversation "$sid"); kehote="$JATKOKEHOTE"
-    elif [ "${kehote%% *}" = "$kehote" ]; then kehote="$kehote Jatko."
-    else kehote="${kehote%% *} Jatko. ${kehote#* }"; fi
+    else kehote="$(jatkon_kehote "$kehote")"; fi
   fi
   # Johtajan istunnon omat ANTIGRAVITY-muuttujat eivät saa periytyä tmuxin kautta.
   printf '%q ' env -u ANTIGRAVITY_CONVERSATION_ID -u ANTIGRAVITY_ROOT_CONVERSATION_ID -u ANTIGRAVITY_TRAJECTORY_ID -u ANTIGRAVITY_LS_ADDRESS \
@@ -894,7 +884,7 @@ jatka() {
   while IFS=$'\t' read -r nimi tunniste lupatila kehote; do
     [ -n "$nimi" ] || continue
     if on_kaynnissa && ikkuna_on "$nimi" && ! sulkeutunut "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
-    if { [ "$(ohjelma)" = claude ] && keskustelu_on "$tunniste"; } || { [ "$(ohjelma)" = gemini ] && gemini_keskustelu_on "$(gemini_tunniste "$nimi")"; }; then tapa="jatkaa keskustelua"; else tapa="aloittaa roolin alusta (keskustelua ei tallessa)"; fi
+    if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else tapa="aloittaa roolin alusta (keskustelua ei tallessa)"; fi
     ajo="$(komentorivi "$nimi" "$tunniste" "$kehote" "$lupatila" 1)"
     if [ "$kuiva" = 1 ]; then echo "[$nimi] $tapa: (cd $juuri && $ajo)"; continue; fi
     echo "  $nimi $tapa."
@@ -944,8 +934,8 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   if on_kaynnissa && ikkuna_on "$nimi"; then tmux kill-window -t "=$istunto:=$nimi"; fi
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.
-  if [ "$(cat "$vuorolukko/kuka" 2>/dev/null)" = "$repo: $nimi" ]; then echo "Huom: merge-vuoro jäi istunnolle. Tarkista, jäikö merge kesken, ja vapauta: tiimi vuoro vapauta \"$repo: $nimi\""; fi
-  if [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$repo: $nimi" ]; then echo "Huom: selaimen lukko jäi istunnolle. Vapauta: tiimi selain vapauta \"$repo: $nimi\""; fi
+  if [ "$(haltija "$vuorolukko")" = "$repo: $nimi" ]; then echo "Huom: merge-vuoro jäi istunnolle. Tarkista, jäikö merge kesken, ja vapauta: tiimi vuoro vapauta \"$repo: $nimi\""; fi
+  if [ "$(haltija "$selainlukko")" = "$repo: $nimi" ]; then echo "Huom: selaimen lukko jäi istunnolle. Vapauta: tiimi selain vapauta \"$repo: $nimi\""; fi
 }
 
 # --- Komennot -----------------------------------------------------------------------------------
