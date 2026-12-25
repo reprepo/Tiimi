@@ -30,7 +30,7 @@ function projekti(t) {
     for (const [n, s] of Object.entries(tiedostot)) kirjoita(julkaisu, n, s)
     git(julkaisu, 'add', '-Af'); git(julkaisu, 'commit', '-qm', viesti)
   }
-  return { y, kansio, julkaisu, git, kirjoita, sisalto, era, siirra: () => saannosta(SIIRRA, julkaisu), haara: () => saannosta(HAARA, julkaisu).ulos }
+  return { y, kansio, julkaisu, git, kirjoita, sisalto, era, saannosta, siirra: () => saannosta(SIIRRA, julkaisu), haara: () => saannosta(HAARA, julkaisu).ulos }
 }
 
 test('valmis erä siirtyy käyttäjän kansioon, ja muutoksen voi perua historiaa poistamatta', t => {
@@ -52,6 +52,20 @@ test('siirto ei korvaa käyttäjän tallentamattomia, uusia eikä gitin ohittami
     assert.notEqual(r.koodi, 0, nimi); assert.match(r.virhe, new RegExp(nimi.replace('.', '\\.')))
     assert.equal(p.sisalto(nimi), 'käyttäjän oma\n'); assert.equal(p.sisalto('b.txt'), 'b1\n'); assert.equal(p.git(p.kansio, 'rev-parse', 'HEAD'), ennen)
   }
+})
+
+test('siirto pysähtyy käyttäjän muutoksiin, vaikka hänen git-asetuksensa siirtäisi ne syrjään (merge.autoStash)', t => {
+  const p = projekti(t); p.git(p.kansio, 'config', 'merge.autoStash', 'true'); p.kirjoita(p.kansio, 'a.txt', 'käyttäjän oma\n'); p.era({ 'a.txt': 'agentin\n' })
+  assert.notEqual(p.siirra().koodi, 0); assert.equal(p.sisalto('a.txt'), 'käyttäjän oma\n'); assert.equal(p.git(p.kansio, 'stash', 'list'), '')
+})
+
+test('tiedosto, jonka seurannan erä lopettaa, huomataan ennen siirtoa ja säilyy, kun käyttäjä lopettaa seurannan itse', t => {
+  const p = projekti(t), [tarkistus] = OSIO.match(/git diff --diff-filter=D[^`]*/), listaa = () => p.saannosta(tarkistus, p.julkaisu).ulos
+  p.kirjoita(p.kansio, 'oma.env', 'salaisuus\n'); p.git(p.kansio, 'add', '-f', 'oma.env'); p.git(p.kansio, 'commit', '-qm', 'vahingossa')
+  p.git(p.julkaisu, 'merge', '-q', '--ff-only', 'main'); assert.equal(listaa(), '')
+  p.git(p.julkaisu, 'rm', '-q', 'oma.env', 'b.txt'); p.git(p.julkaisu, 'commit', '-qm', 'erä'); assert.equal(listaa(), 'oma.env')
+  p.git(p.kansio, 'rm', '-q', '--cached', 'oma.env'); p.git(p.kansio, 'commit', '-qm', 'seuranta pois'); p.git(p.julkaisu, 'merge', '-q', '--no-edit', 'main')
+  assert.equal(listaa(), ''); assert.equal(p.siirra().koodi, 0); assert.equal(p.sisalto('oma.env'), 'salaisuus\n'); assert.equal(existsSync(join(p.kansio, 'b.txt')), false)
 })
 
 test('käyttäjän muutos muuhun tiedostoon ei estä siirtoa, ja liikkunut päähaara estää sen, kunnes se on yhdistetty', t => {
