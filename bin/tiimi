@@ -205,8 +205,9 @@ avaa() {
 
 # sulje_katselut [<katsojia>]: kaikki katseluistunnot, tai vain ne, joilla on näin monta katsojaa.
 sulje_katselut() {
-  local nimi katsojia
-  { tmux list-sessions -F '#{session_name} #{session_attached}' 2>/dev/null | grep "^$istunto-katselu-" || true; } | while read -r nimi katsojia; do
+  local nimi katsojia # nimessä voi olla välilyöntejä, joten se on rivin viimeisenä
+  { tmux list-sessions -F '#{session_attached} #{session_name}' 2>/dev/null || true; } | while read -r katsojia nimi; do
+    case "$nimi" in "$istunto-katselu-"*) ;; *) continue ;; esac
     if [ -z "${1:-}" ] || [ "$katsojia" = "$1" ]; then tmux kill-session -t "=$nimi" 2>/dev/null || true; fi
   done
 }
@@ -364,7 +365,10 @@ vuoro() {
 
 # --- Päätösjono ---------------------------------------------------------------------------------
 
-paatos() {
+# Lukko estää lisäyksen katoamisen, kun toinen istunto poistaa rivejä samaan aikaan.
+paatos() { lukittuna paatos paatos_tee "$@"; }
+
+paatos_tee() {
   local toiminto="${1:-lista}"; shift || true
   case "$toiminto" in
     lisaa)
@@ -384,8 +388,12 @@ paatos() {
     poista)
       [ $# -ge 1 ] || virhe "paatos poista <numero>..."
       [ -s "$paatokset" ] || { echo "Päätösjono on tyhjä."; return 0; }
-      local lauseke="" n
-      for n in "$@"; do case "$n" in ''|*[!0-9]*) virhe "ei numero: $n" ;; esac; lauseke+="${n}d;"; done
+      local lauseke="" n maara; maara="$(wc -l < "$paatokset")"
+      for n in "$@"; do
+        case "$n" in ''|*[!0-9]*) virhe "ei numero: $n" ;; esac
+        { [ "$n" -ge 1 ] && [ "$n" -le "$maara" ]; } || virhe "jonossa ei ole kysymystä $n (kysymyksiä $maara)"
+        lauseke+="${n}d;"
+      done
       sed -i "$lauseke" "$paatokset"
       echo "Poistettu. Jonossa $(wc -l < "$paatokset")." ;;
     tyhjenna) : > "$paatokset"; echo "Päätösjono tyhjennetty." ;;
@@ -420,7 +428,9 @@ SELAIN_VANHENEE_MIN="${TIIMI_SELAIN_VANHENEE_MIN:-60}"
 luku() { case "${1:-}" in ''|*[!0-9]*) virhe "$2 vaatii luvun" ;; esac; }
 elossa() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
 
-# Lyhyt lukko ajojen kirjanpidolle: sen sisällä ei odoteta mitään.
+# Lyhyt lukko ajojen kirjanpidolle: sen sisällä ei odoteta mitään. Keskeytetty komento vapauttaa omansa (kirjanpito_vapauta):
+# muuten kaikki muut odottaisivat lukon vanhenemista 30 sekuntia.
+kirjanpito_minulla=0
 kirjanpito_kiinni() {
   mkdir -p "$ajot/jono" "$ajot/kaynnissa"
   while ! mkdir "$ajot/lukko" 2>/dev/null; do
@@ -428,8 +438,10 @@ kirjanpito_kiinni() {
     if [ "$ika" -ge 30 ]; then rmdir "$ajot/lukko" 2>/dev/null || true; fi
     sleep 0.2
   done
+  kirjanpito_minulla=1
 }
-kirjanpito_auki() { rmdir "$ajot/lukko" 2>/dev/null || true; }
+kirjanpito_auki() { kirjanpito_minulla=0; rmdir "$ajot/lukko" 2>/dev/null || true; }
+kirjanpito_vapauta() { if [ "$kirjanpito_minulla" = 1 ]; then kirjanpito_auki; fi; }
 
 viesti_ajoille() { # viesti_ajoille STOP|CONT
   local f
@@ -456,7 +468,7 @@ jonon_alku() { { cat "$ajot"/jono/* 2>/dev/null || true; } | sort -t$'\t' -k1,1n
 jonon_karki() { jonon_alku 1; }
 
 ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se on vielä käynnissä
-  rm -f "$ajot/jono/$$"
+  kirjanpito_vapauta; rm -f "$ajot/jono/$$"
   if [ -n "${ajo_pid:-}" ]; then
     if elossa "$ajo_pid"; then kill -TERM -- "-$ajo_pid" 2>/dev/null || true; kill -CONT -- "-$ajo_pid" 2>/dev/null || true; fi
     rm -f "$ajot/kaynnissa/$ajo_pid"
@@ -523,6 +535,7 @@ ajo_tila() {
 }
 
 hiljaa_lopeta() {
+  kirjanpito_vapauta
   [ "$(cat "$hiljaisuus/pid" 2>/dev/null)" = "$$" ] || return 0
   kirjanpito_kiinni; rm -rf "$hiljaisuus"; viesti_ajoille CONT; kirjanpito_auki
 }
@@ -646,9 +659,9 @@ siivoa_yksi() {
   local polku="$1" haara="$2" paa="$3" ika="$4" poista="$5"
   local karki; karki="$(git -C "$polku" rev-parse HEAD 2>/dev/null)" || return 1
   git merge-base --is-ancestor "$karki" "$paa" 2>/dev/null || return 1           # ei vielä päähaarassa
-  [ -z "$(git -C "$polku" status --porcelain 2>/dev/null)" ] || return 1         # commitoimattomia muutoksia
+  [ -z "$(git --no-optional-locks -C "$polku" status --porcelain 2>/dev/null)" ] || return 1 # commitoimattomia muutoksia
   # Viimeisin toiminta: työpuun git-hakemiston tuorein tiedosto. Juuri luotu, vielä tyhjä työpuu näyttää
-  # mergetyltä, joten tuoreisiin ei kosketa.
+  # mergetyltä, joten tuoreisiin ei kosketa. (Siksi yllä --no-optional-locks: status päivittäisi indeksin ja tekisi työpuusta tuoreen.)
   local gitdir tuorein
   gitdir="$(git -C "$polku" rev-parse --absolute-git-dir)"
   tuorein="$(find "$gitdir" -maxdepth 2 -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -1 | cut -d. -f1)"

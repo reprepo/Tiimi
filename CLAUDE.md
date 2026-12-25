@@ -26,6 +26,9 @@ bugijahti, katselmus, testaaja, siistijä, dokumentoija, suorituskykyvahti ja de
 ### Testit
 
 - Yksi tiedosto: `node --test testit/agentit.test.mjs`
+- Komento `bin/tiimi`: `node --test testit/komento.test.mjs` (vuoro, päätösjono, ajojono, selain, siivoa, käynnistys, jatka, lopeta)
+  ja `node --test testit/lukot.test.mjs` (yhtaikaiset lukon pyytäjät). Komentotestit käyttävät väliaikaista kotihakemistoa, omaa
+  tmux-palvelinta ja claude-jäljitelmää, joten ne voi ajaa tiimin ollessa käynnissä.
 - Koko sarja (muutama sekunti): `node --test testit/ && bash testit/installer.test.sh && claude plugin test claude/tiimi/lisaosat/tiimi-agentit`
 - Tyyppitarkistusta ei ole. Bash-tiedostoille `bash -n <tiedosto>`.
 - Kansion `claude/` muutoksen jälkeen aina `node tyokalut/gemini-roolit.mjs`, ja molemmat kansiot samaan committiin.
