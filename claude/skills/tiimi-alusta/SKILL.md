@@ -24,7 +24,7 @@ komennolla. Pelkkä nimi riittää. Kaikki, mitä luet, päätyy keskusteluun.
 | --- | --- |
 | `git` puuttuu | Kerro asennuskomento (esim. `sudo apt install git`) ja lopeta. Käyttäjä asentaa sen itse. |
 | git ei avaa repoa (esim. "dubious ownership") | Näytä gitin oma viesti ja sen neuvoma komento ja lopeta. Älä muuta gitin asetuksia. |
-| "not a git repository: <polku>" | Kansio on työpuu, jonka pääkopio on siirretty tai poistettu. Kerro se ja lopeta. Siirretyn korjaa `git worktree repair`, joka ajetaan pääkopion uudessa kansiossa. |
+| "not a git repository: <polku>" tai "gitfile does not point to a valid repository" | Kansio on työpuu, jonka pääkopio on siirretty tai poistettu. Kerro se ja lopeta. Siirretyn korjaa `git worktree repair`, joka ajetaan pääkopion uudessa kansiossa. |
 | `git rev-parse --git-dir` onnistuu, mutta committeja ei ole | Kysy alla oleva kysymys. Vaihtoehtoa "Projekti on GitHubissa tai muussa palvelussa" ei näytetä. |
 | Kansio ei ole git-repo | Etsi projektit alikansioista: `find . -maxdepth 3 -name .git -prune`. Kysy sitten alla oleva kysymys. |
 
