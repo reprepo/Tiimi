@@ -30,6 +30,13 @@ test('lopeta pysäyttää myös taustalle siirtyneen agentin, ja jatka avaa sen 
   assert.deepEqual(y.kutsut().slice(ennen).map(k => k.slice(0, 2)).sort(), [['--resume', 'uusi-1'], ['--resume', 'uusi-k']])
 })
 
+test('uusi tiimi ei käynnisty, kun edellisen agentti työskentelee taustalla: sitä ei enää löytäisi mikään', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t), uusi = () => y.aja('--ei-liity', '--ei-katselmusta', '--ei-jahtia', '1'); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1'); const alussa = y.kokoonpano()
+  y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto'); y.tmux('kill-session', '-t', `=${y.istunto}`)
+  const r = uusi(); assert.equal(r.koodi, 1); assert.match(r.virhe, /taustalla: lisays-1\. .*tiimi jatka.*tiimi lopeta/); assert.deepEqual(y.kokoonpano(), alussa); assert.equal(y.kutsut().length, 1)
+  assert.match(y.ok('lopeta', '--kylla'), /lisays-1 \(taustalla\)/); assert.equal(uusi().koodi, 0)
+})
+
 test('käyttäjän itse jatkama ja taustalle siirtämä keskustelu ei ole agentti', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const sid = y.kokoonpano()[0][1]; assert.equal(y.kokoonpano()[0][0], 'katselmus')
   y.tmux('kill-pane', '-t', `=${y.istunto}:=katselmus`); await odota(() => y.agentit().katselmus === 'kaatunut', 'ruutu sulkeutuu')

@@ -1210,6 +1210,10 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
   fi
 
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
+    # Taustalla työskentelevän agentin tuntee vain vanha kokoonpano: sen jälkeen mikään ei enää sulkisi agenttia.
+    local taustalla; taustalla="$(taustatyot | cut -d' ' -f1 | paste -sd' ')"
+    [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
+
     local siirretyt; siirretyt="$(muualla | cut -d' ' -f1 | paste -sd' ')"
     [ -z "$siirretyt" ] || virhe "edellisen tiimin agentteja on yhä toisessa tmux-istunnossa: $siirretyt. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
     # Edellinen kokoonpano korvataan vasta, kun uusi varmasti mahtuu levylle.
