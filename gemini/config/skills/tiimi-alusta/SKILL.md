@@ -66,7 +66,8 @@ Käyttäjä ajaa komennot itse. Älä aja niitä hänen puolestaan.
 
 Selvitä itse, älä kysy käyttäjältä sitä, minkä näet reposta:
 
-- Päähaara (`git symbolic-ref refs/remotes/origin/HEAD`) ja onko etärepoa ylipäätään.
+- Onko etärepoa (`git remote`; tyhjä tuloste tarkoittaa, että ei ole) ja mikä on päähaara
+  (`git symbolic-ref refs/remotes/origin/HEAD`, ilman etärepoa pääkopiossa auki oleva haara).
 - Olemassa olevat työpuut ja niiden nimeämistapa (`git worktree list`).
 - Testikomennot: koko sarja, yksi testitiedosto vähällä rinnakkaisuudella ja tyyppitarkistus tai
   linttaus. Kokeile yhden tiedoston komentoa, että se toimii.
@@ -91,7 +92,8 @@ Yksi ask_question-kierros. Kerro kysymyksessä, mitä löysit, ja ehdota sitä o
   tätä: kirjaa osioon, että etärepoa ei ole eikä mitään pushata.
 - **Agenttien enimmäismäärä**: ehdota koneen muistin perusteella.
 - **Avointen asioiden lista**: olemassa oleva tiedosto, uusi `docs/AVOIMET.md` tai ei listaa.
-- **Vienti repoon**: commit ja push päähaaraan / commit omaan haaraan / jätä commitoimatta.
+- **Vienti repoon**: commit ja push päähaaraan / commit omaan haaraan / jätä commitoimatta. Jos etärepoa ei ole, ensimmäinen
+  vaihtoehto on "tallenna versioksi kansioosi" ja suositus: agentit näkevät osion vasta, kun se on päähaarassa.
 
 ## 4. Kirjoita
 
@@ -99,7 +101,12 @@ Täytä pohja `pohja.md` (tämän skillin hakemistossa) ja lisää se projektin 
 ei ole, luo se: lyhyt kuvaus projektista, komennot ja sitten osio. Pidä osio lyhyenä ja täsmällisenä:
 oikeat komennot ja oikeat polut, ei yleisiä neuvoja. Kirjoita projektin kielellä.
 
+Jos etärepoa ei ole, muuta pohjaa kahdesta kohdasta: työpuun komennon loppuun tulee `<päähaara>` eikä `origin/<päähaara>`, ja
+osion "Push" sisältö on "Ei etärepoa, mitään ei pushata. Valmis erä siirretään pääkopion päähaaraan (yleisten sääntöjen kohta 5)."
+Jos testejä ei ole, kirjaa se: silloin käyttäjä hyväksyy jokaisen erän ennen siirtoa.
+
 Tee muutos työpuussa (`../<repo>-tiimipohja`, haara `feat/tiimipohja`), jos käyttäjä valitsi commitin.
+Ilman etärepoa siirrä se päähaaraan samalla komennolla kuin sääntöjen kohdan 5 erä.
 
 ## 5. Kerro
 
