@@ -280,7 +280,7 @@ avaa_ikkuna() {
 }
 
 # Tmux vastaa 1, jos ruutu avattiin tiimin omalla komennolla: Claude, Gemini tai pitkän toimeksiannon tiedosto.
-AVATTU_AGENTILLE='#{m/r:( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=|/tiimi/komennot/),#{pane_start_command}}'
+AVATTU_AGENTILLE='#{m/r:(( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=).*; exec bash|exec bash .*/tiimi/komennot/),#{pane_start_command}}'
 # Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan tai siirtää ruudun, jopa toiseen tmux-istuntoon, joten
 # ruutu on merkitty. Vanha versio jätti ruutuja merkitsemättä: silloin agentti on ikkunansa vanhin ruutu, joka avattiin agentin
 # käynnistyskomennolla. Muu samanniminen ikkuna on käyttäjän oma.
