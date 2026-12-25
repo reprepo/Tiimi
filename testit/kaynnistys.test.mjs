@@ -1,7 +1,7 @@
 // Tiimin käynnistys ja --kuiva. Aja: node --test testit/kaynnistys.test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { KOMENTO, OSAT, vaihda, rivit, odota, ymparisto, valinta, toinenRepo, YKSI } from './ymparisto.mjs'
@@ -29,13 +29,19 @@ test('samannimiset repot voi käynnistää samalla hetkellä', async t => {
   }
 })
 
-test('agentti ei avaudu samannimisen repon ikkunaan, vaikka se saa tmux-istunnon nimen kesken käynnistyksen', t => {
-  const y = ymparisto(t), cwd = toinenRepo(y, 'b', 'Koe repo.v1'), estetty = join(y.juuri, 'estetty'); mkdirSync(estetty)
-  // Toinen tiimi käynnistyy juuri ennen kuin ensimmäinen avaa agenttinsa.
-  writeFileSync(join(estetty, 'tmux'), `#!/bin/sh\nif [ "$1" = set-environment ] && mkdir '${y.juuri}/kerran' 2>/dev/null; then (cd '${cwd}' && '${KOMENTO}' ${YKSI.join(' ')}) >/dev/null 2>&1; fi\nexec '${join(y.juuri, 'bin/tmux')}' "$@"\n`); chmodSync(join(estetty, 'tmux'), 0o755)
-  y.ok(...YKSI, { env: { PATH: `${estetty}:${y.env.PATH}` } })
-  assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{session_path}')).sort(), [y.repo, cwd].sort())
-})
+for (const [mika, riisu] of [['jonka ruutu on merkitty', ''], ['jonka ruutua ei ole vielä merkitty', "set-option -pu -t lisays-1 @tiimi ; set-option -pu -t lisays-1 @tiimi_tila ; set-option -wu -t lisays-1 @tiimi_ikkuna"]]) {
+  test(`samannimisen repon tiimi, ${mika}, saa tmux-istunnon nimen kesken käynnistyksen: kumpikin agentti saa oman ikkunan`, t => {
+    const y = ymparisto(t), cwd = toinenRepo(y, 'b', 'Koe repo.v1'), estetty = join(y.juuri, 'estetty'), tmux = join(y.juuri, 'bin/tmux'), alussa = join(y.juuri, 'alussa'); mkdirSync(estetty)
+    // Toinen tiimi käynnistyy juuri ennen kuin ensimmäinen etsii agenttinsa ruutua.
+    writeFileSync(join(estetty, 'tmux'), `#!/bin/bash\nif [ "$1" = set-environment ] && mkdir '${y.juuri}/kerran' 2>/dev/null; then
+  (cd '${cwd}' && PATH='${y.env.PATH}' '${KOMENTO}' ${YKSI.join(' ')}) >/dev/null 2>&1
+  ${riisu && `'${tmux}' ${riisu.replaceAll('lisays-1', `'=${y.istunto}:=lisays-1'`).replaceAll(' ; ', " ';' ")}`}
+  '${tmux}' list-panes -a -F '#{session_path} #{pane_pid}' > '${alussa}'\nfi\nexec '${tmux}' "$@"\n`); chmodSync(join(estetty, 'tmux'), 0o755)
+    y.ok(...YKSI, { env: { PATH: `${estetty}:${y.env.PATH}` } })
+    const ruudut = rivit(y.tmux('list-panes', '-a', '-F', '#{session_path} #{pane_pid}')), toisen = rivit(readFileSync(alussa, 'utf8'))
+    assert.equal(toisen.length, 1); assert.ok(ruudut.includes(toisen[0]), 'toisen repon agentti sulkeutui'); assert.deepEqual(ruudut.map(r => r.replace(/ \d+$/, '')).sort(), [y.repo, cwd].sort())
+  })
+}
 
 test('auki oleva näkymä löytää tiimin, vaikka istunnon nimi vaihtuu käynnistyksessä', t => {
   const y = ymparisto(t), cwd = toinenRepo(y, 'b', 'Koe repo.v1'), tilakansio = join(cwd, '.git/tiimi')
