@@ -859,8 +859,8 @@ projektin_muistiraja() {
 # sisempi lainaa lähimmän ulomman paikan. Jos se on jo lainassa, sisempi ottaa vapaan paikan ennen jonoa: rinnalla voi olla palvelin, joka
 # suljetaan vasta tämän jälkeen. Jono menee edelle, kun samalla uloimmalla ajolla on jo kaksi paikkaa. Jos kaikki käynnissä olevat ajot
 # voivat odottaa toisiaan eikä mikään etene, sisempi saa ylittää rajan. Pitkä työ näyttää samalta kuin jumi, joten jokainen käynnissä oleva
-# ylitys, kenen tahansa, kymmenkertaistaa seuraavan odotuksen: ajoja ei kerry, mutta kaksi palvelinta ja testitkään eivät jää jumiin. Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo
-# on muuttujassa tulos.
+# ylitys, kenen tahansa, kymmenkertaistaa seuraavan odotuksen: ajoja ei kerry, mutta kaksi palvelinta ja testitkään eivät jää jumiin.
+# Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo on muuttujassa tulos.
 sisempi_ajo() {
   local ulompi="$1" nimi="$2" raja="$3" syy="" kerrottu="" yli="" lainassa=0 seisonut=0 tilanne="" viime hetki kaynnissa paikkoja puussa lainattava jumi ylityksia odotus ylitys odotti p; shift 3
   odotti="$(nyt)"; viime="$odotti"
@@ -877,10 +877,13 @@ sisempi_ajo() {
     elif [ "$lainattava" = 1 ]; then lainassa=1; break
     elif [ $(( hetki - $(viime_alku) )) -lt "$AJOVALI_S" ]; then syy=vali
     elif [ "$paikkoja" -lt "$(ajoja_enintaan)" ] && { [ "$puussa" -le 1 ] || [ "$(jonon_pituus)" = 0 ]; }; then break
-    elif [ "$jumi" = 1 ] && [ "$seisonut" -ge "$odotus" ] && muisti "$(projektin_muistiraja)" >/dev/null; then
-      if [ "$paikkoja" -ge "$(ajoja_enintaan)" ]; then yli=yli; fi
-      break
-    elif [ "$puussa" -le 1 ]; then syy=paikka
+    elif [ "$jumi" = 1 ] && [ "$seisonut" -ge "$odotus" ]; then
+      if ! muisti "$(projektin_muistiraja)" >/dev/null; then syy=ylitys
+      else
+        if [ "$paikkoja" -ge "$(ajoja_enintaan)" ]; then yli=yli; fi
+        break
+      fi
+    elif [ "$puussa" -le 1 ] || [ "$(jonon_pituus)" = 0 ]; then syy=paikka
     else syy=jono; fi
     printf '%s\t%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$odotti" "$syy" "$ulompi $(ulommat "$ulompi")" > "$ajot/odottaa/$$"
     kirjanpito_auki
@@ -905,6 +908,7 @@ odotuksen_syy() { # odotuksen_syy <syy> [<muistiraja>]
   case "$1" in
     hiljaa) echo "hiljainen hetki on kesken" ;;
     muisti) echo "muisti ei riitä${2:+ (raja $2 Mt)}" ;;
+    ylitys) echo "muisti ei riitä projektin rajaan ($(projektin_muistiraja) Mt)" ;;
     jono) echo "jono menee edelle" ;;
     vali) echo "edellinen ajo alkoi juuri" ;;
     *) echo "paikat ovat täynnä" ;;
@@ -969,19 +973,20 @@ missa_ajossa() { # missa_ajossa <ulommat>: uloimman käynnissä olevan ajon nimi
   [ -z "$uloin" ] || printf ' (ajon %s sisällä)' "$uloin"
 }
 
+ajorivi() { printf '%s\n' "${1:0:80}"; } # komento on rivin lopussa, joten pitkä rivi lyhenee siitä
 ajo_tila() {
   [ ! -w "$tilakansio" ] || tarkista_ajot # pelkkä luku onnistuu myös kirjoitussuojatussa repossa
   local p nimi alku komento ulommat yli
   echo "Ajoja käynnissä $(ajoja_kaynnissa)/$(ajoja_enintaan), jonossa $(jonon_pituus)."
   for p in $(paikat); do
     IFS=$'\t' read -r nimi alku komento ulommat yli < "$ajot/kaynnissa/$p" || continue
-    printf '  käynnissä: %s%s, %d min%s, %.70s\n' "$nimi" "$(missa_ajossa "$ulommat")" $(( ($(nyt) - alku) / 60 )) "${yli:+, rajan yli}" "$komento"
+    ajorivi "  käynnissä: $nimi$(missa_ajossa "$ulommat"), $(( ($(nyt) - alku) / 60 )) min${yli:+, rajan yli}, $komento"
   done
   ajorivit | awk -F'\t' '$1 == "odottaa"' | while IFS=$'\t' read -r _ _ nimi alku komento ulommat; do
     printf '  odottaa: %s%s, %s\n' "$nimi" "$(missa_ajossa "$ulommat")" "$(odotuksen_syy "$komento")"
   done
   jono | while IFS=$'\t' read -r tarkeys _ _ nimi raja komento; do
-    printf '  jonossa: %s, tärkeys %s%s, %.70s\n' "$nimi" "$tarkeys" "$(muisti "$raja" >/dev/null 2>&1 || echo ", odottaa muistia ($raja Mt)")" "$komento"
+    ajorivi "  jonossa: $nimi, tärkeys $tarkeys$(muisti "$raja" >/dev/null 2>&1 || echo ", odottaa muistia ($raja Mt)"), $komento"
   done
   if [ -d "$hiljaisuus" ]; then echo "  Hiljainen hetki: $(haltija "$hiljaisuus"), ajot ovat tauolla."; fi
 }

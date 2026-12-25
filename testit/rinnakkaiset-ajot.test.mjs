@@ -3,14 +3,17 @@ import assert from 'node:assert/strict'
 import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { KOMENTO, SLEEP, enintaan, nuku, odota, ymparisto } from './ymparisto.mjs'
+import { KOMENTO, SLEEP, enintaan, nuku, odota as odotaEhto, ymparisto } from './ymparisto.mjs'
 
+let tilanne = () => '' // jonon tila virheilmoitukseen: ajoituksesta johtuva vika ei välttämättä toistu
+const odota = async (ehto, mita) => { try { await odotaEhto(ehto, mita) } catch (e) { e.message += `\n${tilanne()}`; throw e } }
 const NOPEA = { TIIMI_AJOJUMI_S: '1' } // rajan voi ylittää sekunnissa eikä minuutissa
 function apurit(t, raja, muisti) {
   const y = ymparisto(t); y.ok('ajo', 'raja', String(raja)); if (muisti) y.muisti(muisti)
   const loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : '', avaa = n => writeFileSync(join(y.juuri, n), '')
   const skripti = (nimi, sisalto) => { const p = join(y.juuri, nimi); writeFileSync(p, `#!/bin/bash\n${sisalto}\n`); chmodSync(p, 0o755); return p }
   const portti = n => `while [ -d '${y.juuri}' ] && [ ! -e '${y.juuri}/${n}' ]; do '${SLEEP}' 0.05; done`, tila = () => y.ok('ajo', 'tila')
+  tilanne = () => `loki: ${lue()}\n${tila()}`
   // Palvelin suljetaan vasta testien jälkeen, kuten testiajurit tekevät.
   const palvelin = (n = '') => skripti(`palvelin-ja-testit${n}`, `'${KOMENTO}' ajo palvelin${n} -- bash -c "touch '${y.juuri}/auki${n}'; ${portti(`kiinni${n}`)}" & ${portti(`auki${n}`)}
 '${KOMENTO}' ajo testit${n} -- sh -c "printf 'testit${n} ' >> '${loki}'"; echo "testien arvo $?"; touch '${y.juuri}/kiinni${n}'; wait`)
@@ -81,7 +84,9 @@ test('toisistaan riippumattomat pitkät ajot eivät kerry rajan yli', async t =>
   const { y, skripti, loki, lue, portti, avaa, tila, tyhjana } = apurit(t, 2)
   const kuusi = skripti('kuusi', `for i in 1 2 3 4 5 6; do '${KOMENTO}' ajo s$i -- bash -c "printf s >> '${loki}'; ${portti('auki')}" & done; wait`)
   const u = y.taustalle('ajo', 'u', '--', kuusi, { env: NOPEA }); await odota(() => lue() === 'sss', 'yksi ylitys'); assert.match(tila(), /käynnissä 3\/2[^]*rajan yli/)
-  await nuku(3000); assert.equal(lue(), 'sss'); avaa('auki'); await valmis(u, 'kuusi ajoa'); assert.equal(lue(), 'ssssss'); await tyhjana()
+  assert.doesNotMatch(tila(), /jono menee edelle/)
+  for (const r of tila().split('\n')) assert.ok(r.length <= 80, r)
+  await nuku(3000); assert.equal(lue(), 'sss'); avaa('auki'); assert.match((await valmis(u, 'kuusi ajoa')).ulos, /paikat ovat täynnä/); assert.equal(lue(), 'ssssss'); await tyhjana()
 })
 
 test('kaksi palvelinta ja testit rajalla 1 eivät jää jumiin', async t => {
@@ -96,4 +101,13 @@ test('ylitykset lasketaan koko jonosta: kaksi agenttia eivät saa kumpikin omaan
   const ajot = [1, 2].map(n => y.taustalle('ajo', `u${n}`, '--', monta(n), { env: NOPEA })); await odota(() => lue().length === 3, 'yksi ylitys')
   await nuku(3000); assert.equal(lue().length, 3); assert.equal(tila().match(/rajan yli/g).length, 1); assert.match(tila(), /käynnissä 3\/2/)
   avaa('auki'); for (const a of ajot) await valmis(a, 'kaksi agenttia'); assert.equal(lue().length, 6); await tyhjana()
+})
+
+test('kun vain projektin muistiraja estää ylityksen, odottava ajo kertoo sen eikä mennyttä aikaa', async t => {
+  const { y, palvelin, lue, tila, tyhjana } = apurit(t, 1); writeFileSync(join(y.repo, 'CLAUDE.md'), 'Vapaata muistia vähintään 9000 Mt .\n'); y.muisti(6000)
+  const u = y.taustalle('ajo', 'u', '--', palvelin(), { env: NOPEA }), syy = /odottaa: testit [^\n]*muisti ei riitä projektin rajaan \(9000 Mt\)/
+  await odota(() => syy.test(tila()), 'projektin raja syynä')
+  // Muisti käy alle ajon oman rajan ja palaa: odotusaika on jo täynnä.
+  y.muisti(1000); await odota(() => /odottaa: testit [^\n]*muisti ei riitä\n/.test(tila()), 'ajon oma raja syynä'); y.muisti(6000); await odota(() => syy.test(tila()), 'projektin raja uudestaan'); assert.equal(lue(), '')
+  y.muisti(9500); const r = await valmis(u, 'muisti riittää'); assert.match(r.ulos, /muisti ei riitä projektin rajaan/); assert.doesNotMatch(r.ulos, /ylittyä -/); assert.equal(lue(), 'testit '); await tyhjana()
 })
