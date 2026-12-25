@@ -137,6 +137,21 @@ test('siivoa kertoo, jos työpuu irtosi gitistä mutta kansio jäi', { skip: pro
   assert.equal(y.git('for-each-ref', 'refs/heads/feat'), '')
 })
 
+test('siivoa listaa ennen poistoa gitin ohittamat tiedostot, isot kansiot yhtenä rivinä', t => {
+  const y = ymparisto(t, { origin: true }), polku = n => join(y.juuri, `Koe-${n}`)
+  writeFileSync(join(y.repo, '.git/info/exclude'), 'node_modules/\n*.env\n*.o\n')
+  for (const n of ['a', 'puhdas']) y.git('worktree', 'add', '-q', polku(n), '-b', `feat/${n}`, 'origin/main')
+  mkdirSync(join(polku('a'), 'node_modules/paketti'), { recursive: true })
+  for (const f of ['node_modules/paketti/x.js', 'node_modules/y.js', 'oma ä.env']) writeFileSync(join(polku('a'), f), 'x')
+  const lista = y.ok('siivoa', '--ika', '0')
+  assert.match(lista, /Koe-a {2}feat\/a .*\n {2}Poistuu samalla, ei ole gitissä:\n {4}"?node_modules\/\n {4}"?oma ä\.env"?\nSiivottava: .*Koe-puhdas .*\nPoista nämä 2:/)
+  assert.ok(existsSync(join(polku('a'), 'oma ä.env')))
+  for (let i = 0; i < 30; i++) writeFileSync(join(polku('a'), `${i}.o`), '')
+  const pitka = y.ok('siivoa', '--ika', '0'); assert.equal(rivit(pitka).filter(r => r.startsWith('    ')).length, 21); assert.match(pitka, /\n {4}ja 12 muuta/)
+  assert.match(y.ok('siivoa', '--poista', '--ika', '0'), /^Poistettu: .*Koe-a \(feat\/a\)\nPoistettu: .*Koe-puhdas \(feat\/puhdas\)\n$/)
+  assert.ok(!existsSync(polku('a')))
+})
+
 test('siivoa: pelkkä tarkistus ei tee työpuusta tuoretta', t => {
   const y = ymparisto(t, { origin: true }), polku = join(y.juuri, 'Koe-a')
   y.git('worktree', 'add', '-q', polku, '-b', 'feat/a', 'origin/main')

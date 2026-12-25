@@ -8,7 +8,7 @@ import { MERKKI, NIMI, VARI, ika, jarjesta, kello, listassa, lyhenna, sarakkeet,
 
 const PANEELI = 'tiimi-agentti'
 const VALI_MS = 5000
-const TYHJA: Nakyma = { valinta: null, valilehti: 'raportit', raportti: null, loki: null, virhe: null }
+const TYHJA: Nakyma = { valinta: null, valilehti: 'raportit', raportti: null, loki: null, virhe: null, ilmoitus: null }
 
 const tiimi = atom({ plugin: 'tiimi-agentit', key: 'tiimi' } as const, null)
 const auki = atom({ plugin: 'tiimi-agentit', key: 'auki' } as const, false)
@@ -128,14 +128,18 @@ const avaaNakyma = async ($: EngineInterface, valinta: Valinta) => {
 }
 
 const avaaIstunto = async ($: EngineInterface, nimi: string) => {
+  // Tulos kerrotaan näkymässä itsessään: se peittää koko ruudun, joten toast jäisi sen alle eikä napista näyttäisi tapahtuvan mitään.
+  const kerro = (ilmoitus: string | null) => update($, nakyma, n => ({ ...n, ilmoitus }))
+  await kerro(null)
   try {
     const r = await $.process.run(['tiimi', 'avaa', nimi], { cwd: juuri ?? hakemisto, terminal: true })
-    if (r.exitCode !== 0) return $.ui.toast(`Istuntoa ${nimi} ei voitu avata. Syy: tiimi avaa ${nimi} · palauta: /tiimi jatka`)
+    if (r.exitCode !== 0) return kerro(`Istuntoa ${nimi} ei voitu avata. Syy: tiimi avaa ${nimi} · palauta: /tiimi jatka`)
     // tiimi lopeta <ikkuna> päättää myös katselun: ilman ilmoitusta agentti vain katoaisi listasta.
     const nyt = JSON.parse(await tiimiKomento($, ['agentit', '--json']).catch(() => 'null')) as Tiimi | null
-    if (nyt && !nyt.agentit.some(a => a.nimi === nimi)) $.ui.toast(`${nimi} suljettiin`)
+    if (nyt && !nyt.agentit.some(a => a.nimi === nimi)) await kerro(`${nimi} suljettiin`)
   } catch (v) {
-    $.ui.toast(`Istuntoa ei voitu avata: ${virheteksti(v)}`)
+    // Claude Code ei anna terminaalia esimerkiksi silloin, kun käynnissä oleva vuoro alkoi toisen istunnon viestistä.
+    await kerro(`Claude Code ei anna avata istuntoa juuri nyt. Yritä uudestaan, kun tämä vuoro on päättynyt, tai aja toisessa terminaalissa projektin kansiossa: tiimi avaa ${nimi} (${virheteksti(v).replace(/^.* refused: /, '')})`)
   }
 }
 
@@ -253,6 +257,7 @@ export const register: Register = on => {
           <Button key="sulje" hotkey="q" role="dismiss" label="q Sulje" onPress={() => $.ui.close({ id: PANEELI })} />
         </Box>
         <Text dimColor>{e.props.isFocused ? 'nuolet vierittävät · Esc sulkee' : 'ctrl+x tab: siirry tähän näkymään'}</Text>
+        {n.ilmoitus && <Text color="warning">{n.ilmoitus}</Text>}
         {n.virhe && <Text color="warning">{lyhenna(`Lokia ei voitu lukea: ${n.virhe}`, Math.max(30, e.props.bodyColumns) - 1)}</Text>}
         {!n.loki && !n.virhe && <Text dimColor>Luetaan lokia…</Text>}
         {n.loki && n.valilehti === 'raportit' && !r && <Text dimColor>Ei vielä raportteja. Työvaiheet näkyvät painikkeesta t.</Text>}

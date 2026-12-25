@@ -1,6 +1,8 @@
 // Näkymien tekstit: leveys sarakkeina, yhteenveto ja Markdown. Aja: node --test testit/
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { kello, lyhenna, nappainrivi, sarakkeita, tayta, yhteenveto } from '../yhteinen/esitys.mjs'
 import { kappale, markdown } from '../yhteinen/markdown.mjs'
 
@@ -52,4 +54,9 @@ test('rivitys ei hukkaa leveitä merkkejä', () => {
 test('mikään rivi ei ylitä leveyttä', () => {
   const pitka = '✅ testit läpi ja kaikki kunnossa '.repeat(5) + 'x'.repeat(100)
   for (const leveys of [80, 40, 16]) for (const r of ilmanVareja([...markdown(`${pitka}\n| ✅ Tila | Kuvaus |\n|---|---|\n| ei | ${pitka} |\n- **${pitka}**`, leveys), ...kappale(pitka, leveys, 7)])) assert.ok(sarakkeita(r) <= leveys, `${leveys}: ${r}`)
+})
+
+test('agenttilistan lisäosan esitys.mjs on ajantasainen kopio', () => {
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../tyokalut/lisaosan-esitys.mjs', import.meta.url)), '--tarkista'], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
 })

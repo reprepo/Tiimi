@@ -1,4 +1,5 @@
-// Tiimin tila tekstinä: samat sanat tilarivillä, näkymässä "tiimi katso" ja johtajan seurannassa.
+// Tiimin tila tekstinä: samat sanat tilarivillä, näkymässä "tiimi katso", johtajan seurannassa ja agenttilistan lisäosassa.
+// Lisäosalla on tästä kopio. Muutoksen jälkeen: node tyokalut/lisaosan-esitys.mjs
 export const MERKKI = { toissa: '●', tausta: '◐', odottaa: '○', tarvitsee: '!', kaatunut: '✗', kaynnistyy: '…', suljettu: '-', valmis: '✓', keskeytynyt: '✗' }
 export const NIMI = { toissa: 'töissä', tausta: 'taustatyö', odottaa: 'odottaa', tarvitsee: 'odottaa sinua', kaatunut: 'kaatunut', kaynnistyy: 'käynnistyy', suljettu: 'suljettu', valmis: 'valmis', keskeytynyt: 'keskeytynyt' }
 const VARI = { toissa: 32, tarvitsee: 33, kaatunut: 31, keskeytynyt: 31 }
@@ -51,7 +52,7 @@ export const kello = (aika, nyt = Date.now()) => {
 
 export const tilanNimi = a => a.syy ? `${NIMI[a.tila]}: ${a.syy}` : NIMI[a.tila]
 /** Mitä agentti tekee. Kaatuneesta kerrotaan ensin, miten sen saa takaisin. */
-export const toiminta = a => a.tila === 'kaatunut' ? `palauta: tiimi jatka${a.toiminta ? ` · ${a.toiminta}` : ''}` : a.toiminta
+export const toiminta = (a, palautus = 'tiimi jatka') => a.tila === 'kaatunut' ? `palauta: ${palautus}${a.toiminta ? ` · ${a.toiminta}` : ''}` : a.toiminta
 /** Istuntorivien sarakkeet: pisimmän tekstin mukaan, jotta toiminnalle jää tilaa kapeassakin ikkunassa. */
 export const sarakkeet = agentit => ({
   nimi: Math.min(24, Math.max(8, ...agentit.map(a => sarakkeita(a.nimi)))),
@@ -59,14 +60,14 @@ export const sarakkeet = agentit => ({
 })
 
 /** Tiivis rivi osina [teksti, huomio]. Jos kaikki ei mahdu leveyteen, nimien tilalla on määrä ja viimeiset osat jäävät pois. */
-export function yhteenveto(t, leveys = Infinity) {
+export function yhteenveto(t, leveys = Infinity, uusia = 0) {
   const mahtuu = o => sarakkeita(o.map(([x]) => x).join(' · ')) <= leveys
-  let ulos = osat(t, 2)
-  if (!mahtuu(ulos)) ulos = osat(t, 0)
+  let ulos = osat(t, 2, uusia)
+  if (!mahtuu(ulos)) ulos = osat(t, 0, uusia)
   while (ulos.length > 1 && !ulos.at(-1)[1] && !mahtuu(ulos)) ulos.pop() // huomiota vaativat jäävät aina
   return ulos
 }
-function osat(t, nimia) {
+function osat(t, nimia, uusia) {
   const joukko = tila => t.agentit.filter(a => a.tila === tila), ulos = []
   const maara = (tila, yksi, monta = yksi, huomio = false) => {
     const ketka = joukko(tila), n = ketka.length
@@ -78,15 +79,18 @@ function osat(t, nimia) {
   maara('tausta', 'taustatyö', 'taustatyötä'); maara('odottaa', 'odottaa'); maara('kaynnistyy', 'käynnistyy'); maara('suljettu', 'suljettu', 'suljettua')
   const alit = t.agentit.flatMap(a => a.alit).filter(a => a.tila === 'toissa').length
   if (alit) ulos.push([alit === 1 ? '1 aliagentti' : `${alit} aliagenttia`, false])
+  if (uusia) ulos.push([uusia === 1 ? '1 uusi raportti' : `${uusia} uutta raporttia`, false])
   return ulos
 }
 
+/** Tapahtuman avain pysyy samana, kunnes agentti kaatuu tai pysähtyy uudestaan. */
+export const AVAIN = { tarvitsee: a => `t:${a.nimi}:${a.alkoi}:${a.yritys ?? ''}`, kaatunut: a => `k:${a.nimi}:${a.sid}:${a.alkoi}:${a.yritys ?? ''}` }
 /** Tapahtumat, joista käyttäjälle kerrotaan: suoraan (sinua) tai johtajan kautta (käyttäjää). Avain pysyy samana, joten samasta ei kerrota kahdesti. */
 export function tapahtumat(t, ketka = 'käyttäjää') {
   const ulos = []
   for (const a of t.agentit) {
-    if (a.tila === 'tarvitsee') ulos.push({ laji: 'tarvitsee', avain: `t:${a.nimi}:${a.alkoi}:${a.yritys ?? ''}`, teksti: `${a.nimi} odottaa ${ketka}: ${a.syy}` })
-    if (a.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: `k:${a.nimi}:${a.sid}:${a.alkoi}:${a.yritys ?? ''}`, teksti: `${a.nimi} on kaatunut` })
+    if (a.tila === 'tarvitsee') ulos.push({ laji: 'tarvitsee', avain: AVAIN.tarvitsee(a), teksti: `${a.nimi} odottaa ${ketka}: ${a.syy}` })
+    if (a.tila === 'kaatunut') ulos.push({ laji: 'kaatunut', avain: AVAIN.kaatunut(a), teksti: `${a.nimi} on kaatunut` })
     if (a.raportti?.pitka) ulos.push({ laji: 'raportti', avain: `r:${a.raportti.id}`, teksti: `${a.nimi}: ${a.raportti.otsikko}` })
   }
   for (const p of t.paatokset) ulos.push({ laji: 'paatos', avain: `p:${p.id}`, teksti: `uusi kysymys päätösjonossa (${p.kuka}): ${p.kysymys}` })
