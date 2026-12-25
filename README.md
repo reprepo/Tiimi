@@ -29,7 +29,7 @@ bash installer.sh
 - vähintään toinen näistä, ja siihen kirjautuminen:
   - [Claude Code](https://code.claude.com/docs) (agenttilista vaatii version 2.1.287 tai uudemman)
   - [Antigravity CLI](https://antigravity.google) eli komento `agy` (testattu versiolla 1.6.4)
-- git, tmux, curl ja Node.js 18 tai uudempi
+- git, tmux, curl ja Node.js 18 tai uudempi sekä `flock` ja `setsid` (paketti util-linux, yleensä valmiina)
 - muistia noin 700 Mt jokaista yhtä aikaa käynnissä olevaa istuntoa kohti
 
 ### Mitä asennin tekee

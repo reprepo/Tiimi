@@ -215,6 +215,11 @@ sulje_katselut() {
 
 agentit() { node "$OSAT/agentit.mjs" tila "$tilakansio" "$repo" "$istunto" "$@"; }
 
+kirjaa_johtaja() { # ajetaan lukittuna: istunnot avautuvat yhtä aikaa, eikä kukaan saa kirjoittaa toisen yli
+  { grep -Fxv -- "$1" "$2" 2>/dev/null | tail -n 9 || true; echo "$1"; } > "$2.uusi"
+  mv "$2.uusi" "$2"
+}
+
 # johtaja [--gemini] [<tunniste>] | --onko <tunniste>: johtajat ovat tiedostossa johtajat, uusin viimeisenä.
 johtaja() {
   local johtajat="$tilakansio/johtajat" gemini=0
@@ -223,8 +228,7 @@ johtaja() {
   local tunniste="${1:-}"
   if [ -z "$tunniste" ]; then if [ "$gemini" = 1 ]; then tunniste="${ANTIGRAVITY_CONVERSATION_ID:-}"; else tunniste="${CLAUDE_CODE_SESSION_ID:-}"; fi; fi
   case "$tunniste" in ''|*[!A-Za-z0-9-]*) virhe "johtaja: istunnon tunniste puuttuu (aja agentin istunnossa)" ;; esac
-  { grep -Fxv -- "$tunniste" "$johtajat" 2>/dev/null | tail -n 9 || true; echo "$tunniste"; } > "$johtajat.uusi"
-  mv "$johtajat.uusi" "$johtajat"
+  lukittuna johtajat kirjaa_johtaja "$tunniste" "$johtajat"
   if [ "$gemini" = 1 ]; then
     # Tilarivi ajetaan joka istunnossa: johtajan se tunnistaa tästä tiedostosta.
     mkdir -p "$OSAT/johtajat"; find "$OSAT/johtajat" -name '*.json' -mtime +30 -delete
@@ -295,7 +299,10 @@ toimita() ( # oma alikuori: lukko vapautuu aina
 )
 
 # lukittuna <lukko> <funktio> [<argumentti>...]: tarkistus ja muutos yhtenä askeleena. Lukko vapautuu, vaikka prosessi kuolisi.
-lukittuna() { ( flock 9; "${@:2}" ) 9>"$tilakansio/$1.flock"; }
+lukittuna() {
+  command -v flock >/dev/null || virhe "flock puuttuu (paketti util-linux)"
+  ( flock 9 || virhe "lukkoa ei saatu: $1"; "${@:2}" ) 9>"$tilakansio/$1.flock"
+}
 
 # --- Merge-vuoro --------------------------------------------------------------------------------
 
