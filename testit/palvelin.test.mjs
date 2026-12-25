@@ -66,11 +66,14 @@ test('koneen uudelleenkäynnistyksen jälkeen jatka avaa uuden palvelimen, vaikk
 })
 
 test('käyttäjän asetukset luetaan, mutta tiimille vaaralliset korvataan', async t => {
-  const y = ymparisto(t), kaare = join(y.juuri, 'bin/tmux'); writeFileSync(join(y.koti, 'oma.conf'), 'set -g prefix C-a\nset -g destroy-unattached on\nset -g @continuum-save-interval 15\n')
+  const y = ymparisto(t), kaare = join(y.juuri, 'bin/tmux'); writeFileSync(join(y.koti, 'oma.conf'), 'set -g prefix C-a\nset -g destroy-unattached on\nset -s exit-unattached on\nset -g @continuum-save-interval 15\n')
   writeFileSync(kaare, readFileSync(kaare, 'utf8').replaceAll('-f /dev/null', `-f '${y.koti}/oma.conf'`)); await y.kaynnista(...YKSI.slice(1))
   const arvo = (...a) => y.tmux('show-options', ...a)
   assert.deepEqual([arvo('-gv', 'prefix'), arvo('-gv', 'destroy-unattached'), arvo('-gv', '@continuum-save-interval'), arvo('-gsv', 'set-clipboard')], ['C-a', 'off', '0', 'on'])
   const l = paatteessa(t, y, 'avaa lisays-1'); await odota(() => l.ulos.includes('Ctrl-a d: takaisin'), 'ohjeessa on oma etuliite')
+  // Käyttäjän ulommalla tmuxilla on eri etuliite: tiimin etuliite menee sen läpi sellaisenaan.
+  y.tmux('set-option', '-g', 'prefix', 'C-x'); const TMUX = `${y.kayttajanTmux('new-session', '-dP', '-s', 'ulompi', '-F', '#{socket_path},#{pid}', 'cat')},0`
+  const l2 = paatteessa(t, y, 'avaa lisays-1', { TMUX }); await odota(() => l2.ulos.includes(' Ctrl-x d: takaisin'), 'ohjeessa on vain tiimin etuliite')
 })
 
 test('testien tmux ei pääse testin kansion ulkopuolelle', t => {
@@ -82,6 +85,7 @@ test('uutta tiimiä ei käynnistetä, kun edellisen tiimin agentti työskentelee
   const y = ymparisto(t); await y.kaynnista(...YKSI.slice(1)); y.kayttajanTmux('new-session', '-d', '-s', 'oma', 'cat'); const env = { TMUX: `${y.kayttajanTmux('display-message', '-p', '#{socket_path},#{pid}')},0` }
   y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, '/background uusi', 'Enter'); await odota(() => y.agentit()['lisays-1'] === 'toissa', 'siirto')
   const pid = Number(readFileSync(join(y.koti, 'tausta-ty-uusi'), 'utf8')), alussa = y.kokoonpano(); t.after(() => { try { process.kill(pid) } catch { /* jo päättynyt */ } }); y.tmux('kill-server')
-  const r = y.aja(...YKSI, { env }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työskentelee yhä taustalla: lisays-1\. Sulje ne/); assert.deepEqual(y.kokoonpano(), alussa); process.kill(pid, 0)
+  const r = y.aja(...YKSI, { env }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työskentelee yhä taustalla: lisays-1\./); assert.deepEqual(y.kokoonpano(), alussa); process.kill(pid, 0)
+  y.kaare('agy', '#!/bin/sh\nexec cat\n'); assert.match(y.aja(...YKSI, '--gemini', { env: { TIIMI_AGY: join(y.juuri, 'bin/agy') } }).virhe, /taustalla: lisays-1\./); assert.deepEqual(y.kokoonpano(), alussa) // myös, kun ohjelma vaihtuu
   assert.doesNotMatch(y.ok('lopeta', '--kylla', { env }), /Huom/); await odota(() => { try { process.kill(pid, 0); return false } catch { return true } }, 'taustaistunto pysähtyy')
 })

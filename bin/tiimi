@@ -279,7 +279,7 @@ tiimi_palvelimella() {
 palauta_pistoke() { # palauta_pistoke <polku> <palvelimen prosessi>
   [ ! -S "$1" ] && [ "$(cat "/proc/${2:-0}/comm" 2>/dev/null)" = "tmux: server" ] || return 0
   mkdir -p -m 700 "$(dirname "$1")" 2>/dev/null || true; kill -USR1 "$2" 2>/dev/null || return 0
-  local _; for _ in 1 2 3 4 5 6 7 8 9 10; do [ ! -S "$1" ] || return 0; sleep 0.1; done
+  local _; for _ in 1 2 3 4 5; do [ ! -S "$1" ] || return 0; sleep 0.1; done
 }
 # Juuri avattu palvelin: missä se on, ja asetukset, jotka tiimi tarvitsee. Muuten siellä on käyttäjän omat asetukset (~/.tmux.conf).
 kirjaa_palvelin() {
@@ -295,8 +295,14 @@ kirjaa_palvelin() {
 agentin_ymparisto() {
   if [ "${#PALVELIN[@]}" -gt 0 ]; then printf '%s' 'mkdir -p -m 700 "${TMUX%/*}/agentit"; env -u TMUX -u TMUX_PANE TMUX_TMPDIR="${TMUX%/*}/agentit" '; fi
 }
-# Näppäimet, joilla tmuxista irrotaan. Sisemmälle tmuxille etuliite annetaan kahdesti.
-irrotus() { local e; e="$(tmux show-options -gv prefix 2>/dev/null || true)"; e="${e:-C-b}"; e="${e/#C-/Ctrl-}"; printf '%s' "${TMUX:+$e }$e d"; }
+# Näppäimet, joilla tmuxista irrotaan. Ulompi tmux päästää sisemmän etuliitteen läpi sellaisenaan, paitsi jos sillä on sama: silloin
+# etuliite painetaan kahdesti.
+irrotus() {
+  local oma ulompi=""; oma="$(tmux show-options -gv prefix 2>/dev/null || true)"; oma="${oma:-C-b}"
+  if [ -n "${TMUX:-}" ]; then ulompi="$(command tmux -S "${TMUX%%,*}" show-options -gv prefix 2>/dev/null || true)"; ulompi="${ulompi:-C-b}"; fi
+  [ "$ulompi" != "$oma" ] || oma="$oma $oma"
+  printf '%s d' "${oma//C-/Ctrl-}"
+}
 
 tarvitsee_tmuxin() { tmux_on || virhe "tmux puuttuu"; }
 # Samannimisen repon tiimi voi saada nimen kesken tämän komennon. Sen ikkunat ja ruudut eivät ole omia, vaikka niillä on samat nimet.
@@ -340,8 +346,9 @@ avaa_ikkuna() {
     tmux list-sessions >/dev/null 2>&1 || PALVELIN=(-L tiimi) # palvelin sulkeutui: valinta -S ei loisi uudelle kansiota
     istunto="$(istunnon_nimi)"
     # cd: palvelimen työkansioksi jäisi muuten työpuu, jossa komento ajettiin, eikä sitä voisi siivota. 8>&-: palvelin jäisi pitämään käynnistysvuoroa
-    # destroy-unattached käyttäjän asetuksissa sulkisi istunnon heti, joten se poistetaan ennen istunnon luontia. (Se myös kaataa tmux 3.6:n.)
-    local -a alku=(); if [ "${#PALVELIN[@]}" -gt 0 ]; then alku=(start-server \; set-option -g destroy-unattached off \;); fi
+    # Käyttäjän asetuksissa destroy-unattached sulkisi istunnon heti ja exit-unattached koko palvelimen, joten ne poistetaan ennen istunnon
+    # luontia. (destroy-unattached myös kaataa tmux 3.6:n.)
+    local -a alku=(); if [ "${#PALVELIN[@]}" -gt 0 ]; then alku=(start-server \; set-option -s exit-unattached off \; set-option -g destroy-unattached off \;); fi
     if ilmoitus="$(cd "$juuri" && tmux ${alku[@]+"${alku[@]}"} new-session -d -P -F '#{pane_id}' -s "$istunto" -n "$1" -c "$TYOKANSIO" bash -c "$komento" 2>&1 8>&-)" && [[ "${ilmoitus##*$'\n'}" == %* ]]; then # tmux palauttaa 0, vaikka palvelin ei käynnistyisi
       # tiimi katso, tiimi seuraa ja johtajan tilarivi ovat auki, vaikka nimi vaihtuisi. Kirjataan vain täällä: muu komento voi
       # päätellä nimen väärin, jos se ei pääse tmuxiin (hiekkalaatikko).
@@ -1264,7 +1271,7 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
 
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
     # Taustalla työskentelevän agentin tuntee vain vanha kokoonpano: sen jälkeen mikään ei enää sulkisi agenttia.
-    local taustalla; taustalla="$(taustatyot | cut -d' ' -f1 | paste -sd' ')"
+    local taustalla; taustalla="$(ohjelma() { echo claude; }; taustatyot | cut -d' ' -f1 | paste -sd' ')" # uuden tiimin ohjelma voi olla toinen
     [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
 
     local siirretyt; siirretyt="$(muualla | cut -d' ' -f1 | paste -sd' ')"
@@ -1274,8 +1281,6 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
       if ! agentin_ruutu "$vanha" >/dev/null && prosessi="$(elossa_ruudutta "$vanha" "$takaraja")"; then elossa+="${elossa:+, }$vanha (prosessi $prosessi)"; fi
     done < <(cut -f1 "$kokoonpano" 2>/dev/null || true)
     [ -z "$elossa" ] || virhe "edellisen tiimin agentteja on elossa, mutta niiden ruutuja ei löydy tmuxista: $elossa. Uutta tiimiä ei käynnistetä niiden rinnalle. Jos ne ovat juuri sulkeutumassa, aja sama komento hetken päästä uudestaan."
-    local taustalla; taustalla="$(ohjelma() { echo claude; }; taustatyot | cut -d' ' -f1 | paste -sd' ')" # uuden tiimin ohjelma voi olla toinen
-    [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Sulje ne: tiimi lopeta. Keskustelut säilyvät, ja tiimi jatka avaa ne"
     # Edellinen kokoonpano korvataan vasta, kun uusi varmasti mahtuu levylle.
     if ! head -c 65536 /dev/zero 2>/dev/null > "$tilakansio/koe.$$"; then rm -f "$tilakansio/koe.$$"; virhe "levy on täynnä: $tilakansio"; fi
     rm -f "$tilakansio/koe.$$"

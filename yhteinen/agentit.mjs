@@ -234,7 +234,9 @@ const tilanTunnus = tilakansio => { try { const st = statSync(tilakansio, { bigi
 export function tiiminIkkunat(istunto, tilakansio) {
   const kirjattu = /^\d+ (.+)$/m.exec(lueTeksti(join(tilakansio, 'palvelin')))?.[1]
   const oma = palvelimenIkkunat(kirjattu ? ['-S', kirjattu] : ['-L', 'tiimi'], istunto, tilakansio); if (oma.size) return oma
-  const vanha = palvelimenIkkunat([], istunto, tilakansio); return vanha.size || !kirjattu ? vanha : oma
+  let vanha = palvelimenIkkunat([], istunto, tilakansio)
+  if (!vanha.size && process.env.TMUX) vanha = palvelimenIkkunat(['-L', 'default'], istunto, tilakansio) // kutsuja voi olla tmuxissa, joka ei ole oletuspalvelin
+  return vanha.size || !kirjattu ? vanha : oma
 }
 
 // Tiimin ikkunat yhdellä palvelimella: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu (testi vertaa niitä), myös toisesta tmux-istunnosta.

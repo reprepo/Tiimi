@@ -35,6 +35,7 @@ for (const [v, kuvaus] of julkaisut()) test(`päivitys julkaisusta ${v} (${kuvau
   await y.kaikkiElossa(); assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä[^]*lisays-1 on käynnissä/); assert.deepEqual(ruudut(), alussa); assert.equal(y.kutsut().length, 2)
   // Ennen omaa palvelinta julkaistun version tiimi pysyy käyttäjän tmux-palvelimella, kunnes se suljetaan: sinne lisätään ja palautetaan, eikä oma palvelin käynnisty.
   y.ok('--ei-liity', '--lisays', 'uusi'); await y.kaikkiElossa(); assert.equal(ruudut().length, 3); assert.match(y.ok('tila'), /katselmus[^]*lisays-1[^]*lisays-2/)
+  const muualta = JSON.parse(y.ok('agentit', '--json', { env: { TMUX: `${y.juuri}/muu.sock,1,0` } })); assert.ok(muualta.agentit.every(a => a.tila === 'odottaa'), 'myös komento muulla tmux-palvelimella löytää tiimin')
   tmux('kill-window', '-t', `=${y.istunto}:=lisays-2`); await odota(() => y.agentit()['lisays-2'] === 'kaatunut', 'agentti sulkeutuu')
   y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.equal(ruudut().length, 3); assert.equal(y.kutsut().length, 4); if (!omalla) assert.deepEqual(y.ikkunat(), [])
   y.ok('lopeta', 'lisays-1', '--kylla'); assert.equal(ruudut().length, 2); y.ok('lopeta', '--kylla'); assert.deepEqual(ruudut(), [])
