@@ -212,7 +212,8 @@ function reponGit(hakemisto) {
 
 const omassaRepossa = (hakemisto, oma) => { const g = reponGit(hakemisto); return hakemisto === oma || !g || !existsSync(oma) || g === realpathSync(oma) }
 
-// Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu.
+// Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu, mutta
+// vain tiimin omasta tmux-istunnosta: muualle siirretty agentti näkyy, koska sen prosessi on elossa.
 function tiiminIkkunat(istunto, oma) {
   const ikkunat = new Map(), vanhimmat = new Map()
   let rivit = []

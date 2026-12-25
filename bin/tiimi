@@ -276,18 +276,31 @@ avaa_ikkuna() {
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
 
-# Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan tai siirtää ruudun, joten ruutu on merkitty. Ennen
-# merkintää (ja vanhalla versiolla käynnistetyssä tiimissä) agentti on ikkunansa vanhin ruutu.
+# Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan tai siirtää ruudun, jopa toiseen tmux-istuntoon, joten
+# ruutu on merkitty. Ennen merkintää (ja vanhalla versiolla käynnistetyssä tiimissä) agentti on ikkunansa vanhin ruutu.
 agentin_ruutu() {
-  tmux list-panes -s -t "=$istunto" -F '#{@tiimi}|#{@tiimi_ikkuna}|#{pane_id} #{pane_pid} #{pane_current_command}|#{window_name}' 2>/dev/null | sort -t% -k2n \
-    | awk -F'|' -v n="$1" '$1 == n && !oma { oma = $3 } $1 $2 == "" && $4 == n && !vanhin { vanhin = $3 } END { if (oma vanhin == "") exit 1; print (oma ? oma : vanhin) }'
+  tmux list-panes -a -F '#{@tiimi}|#{@tiimi_ikkuna}|#{pane_id} #{pane_pid} #{pane_current_command}|#{window_name}|#{session_name}|#{@tiimi_tila}' 2>/dev/null | sort -t% -k2n \
+    | ISTUNTO="$istunto" TILA="$tilakansio" awk -F'|' -v n="$1" '
+      { tassa = $5 == ENVIRON["ISTUNTO"]; tila = $0; for (i = 0; i < 5; i++) sub(/^[^|]*\|/, "", tila) }
+      $1 == n && !oma && (tassa || tila == ENVIRON["TILA"]) { oma = $3 }
+      $1 $2 == "" && $4 == n && tassa && !vanhin { vanhin = $3 }
+      END { if (oma vanhin == "") exit 1; print (oma ? oma : vanhin) }'
 }
-merkitse_ruutu() { tmux set-option -p -t "$1" @tiimi "$2" \; set-option -w -t "$1" @tiimi_ikkuna "$2" 2>/dev/null || true; } # merkitse_ruutu <ruutu> <nimi>
-agentti_kaynnissa() { on_kaynnissa && agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
+# merkitse_ruutu <ruutu> <nimi>
+merkitse_ruutu() { tmux set-option -p -t "$1" @tiimi "$2" \; set-option -p -t "$1" @tiimi_tila "$tilakansio" \; set-option -w -t "$1" @tiimi_ikkuna "$2" 2>/dev/null || true; }
+agentti_kaynnissa() { agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
+tiimin_ruutu() { tmux list-panes -s -t "=$istunto" -F '#{pane_id}' 2>/dev/null | grep -Fxq -- "$1"; } # onko ruutu tiimin omassa tmux-istunnossa?
+muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
+  local nimi ruutu
+  { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
+    read -r ruutu _ < <(agentin_ruutu "$nimi") || continue
+    tiimin_ruutu "$ruutu" || printf '%s %s\n' "$nimi" "$ruutu"
+  done
+}
 # avaa_agentti <nimi> <komento>: omaan ruutuunsa, jos se on jäljellä; muuten ikkunaansa, johon käyttäjän ruutu on jäänyt, tai uuteen ikkunaan.
 avaa_agentti() {
   local ruutu=""
-  if on_kaynnissa; then read -r ruutu _ < <(agentin_ruutu "$1") || true; fi
+  read -r ruutu _ < <(agentin_ruutu "$1") || true
   if [ -n "$ruutu" ]; then
     tmux respawn-pane -k -t "$ruutu" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")"
     [ -z "$(tmux show-options -pqv -t "$ruutu" @tiimi)" ] || return 0 # merkitty ruutu voi olla siirretty toiseen ikkunaan
@@ -304,7 +317,12 @@ avaa() {
   katselu="$istunto-katselu-$$"
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
-  ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
+  local ruutu="" ikkuna="=$nimi"; local -a valitse=()
+  if read -r ruutu _ < <(agentin_ruutu "$nimi"); then
+    tiimin_ruutu "$ruutu" || virhe "$nimi on siirretty toiseen tmux-istuntoon: $(tmux display-message -p -t "$ruutu" '#{session_name}')"
+    # Samassa ikkunassa voi olla toinenkin agentti: teksti menee valitulle ruudulle.
+    ikkuna="$(tmux display-message -p -t "$ruutu" '#{window_id}')"; valitse=(\; select-pane -t "$ruutu")
+  else ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"; fi
   terminaalissa
   local kokoonpanossa=0; if kokoonpanossa_on "$nimi"; then kokoonpanossa=1; fi
   sulje_katselut 0 # suljetun terminaalin jälkeen jääneet
@@ -314,17 +332,19 @@ avaa() {
   local -a palvelin=(); [ -n "${TMUX:-}" ] && palvelin=(-S "${TMUX%%,*}")
   env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option detach-on-destroy on \; set-option status-right-length 60 \; \
-    set-option status-right " Ctrl-b d: takaisin johtajan luo " \; select-window -t "=$katselu:=$nimi" || tulos=$?
+    set-option status-right " Ctrl-b d: takaisin johtajan luo " \; select-window -t "=$katselu:$ikkuna" ${valitse[@]+"${valitse[@]}"} || tulos=$?
   if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>
   return "$tulos"
 }
 
-# sulje_katselut [<katsojia>] [<ikkuna>]: kaikki katseluistunnot, tai vain ne, joilla on näin monta katsojaa tai jotka näyttävät ikkunaa.
+# sulje_katselut [<katsojia>] [<ikkuna>] [<ruutu>]: kaikki katseluistunnot, tai vain ne, joilla on näin monta katsojaa tai jotka
+# näyttävät ikkunaa tai ruutua.
 sulje_katselut() {
-  local nimi katsojia # nimessä voi olla välilyöntejä, joten se on rivin viimeisenä
+  local nimi katsojia nakyy # nimessä voi olla välilyöntejä, joten se on rivin viimeisenä
   { tmux -u list-sessions -F '#{session_attached} #{session_name}' 2>/dev/null || true; } | while read -r katsojia nimi; do
     case "$nimi" in "$istunto-katselu-"*) ;; *) continue ;; esac
-    if [ -n "${2:-}" ] && [ "$(tmux display-message -p -t "=$nimi:" '#{window_name}' 2>/dev/null)" != "$2" ]; then continue; fi
+    nakyy="$(tmux display-message -p -t "=$nimi:" '#{pane_id} #{window_name}' 2>/dev/null || true)"
+    if [ -n "${2:-}" ] && [ "${nakyy#* }" != "$2" ] && [ "${nakyy%% *}" != "${3:--}" ]; then continue; fi
     if [ -z "${1:-}" ] || [ "$katsojia" = "$1" ]; then tmux kill-session -t "=$nimi" 2>/dev/null || true; fi
   done
 }
@@ -1079,9 +1099,14 @@ kaynnista() {
   fi
 
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
+    local siirretyt; siirretyt="$(muualla | cut -d' ' -f1 | paste -sd' ')"
+    [ -z "$siirretyt" ] || virhe "edellisen tiimin agentteja on yhä toisessa tmux-istunnossa: $siirretyt. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
+    # Edellinen kokoonpano korvataan vasta, kun uusi varmasti mahtuu levylle.
+    if ! head -c 65536 /dev/zero 2>/dev/null > "$tilakansio/koe.$$"; then rm -f "$tilakansio/koe.$$"; virhe "levy on täynnä: $tilakansio"; fi
+    rm -f "$tilakansio/koe.$$"
     echo "$valittu" > "$tilakansio/ohjelma"
     { git rev-parse -q --verify "$(paahaara 2>/dev/null)" || echo "-"; nyt; } > "$tilakansio/alku"
-    : > "$kokoonpano" # viimeisenä: jos kirjoitus ei onnistu (levy täynnä), edellinen tiimi säilyy
+    : > "$kokoonpano" # viimeisenä: jos kirjoitus ei onnistu, edellinen tiimi säilyy
   fi
 
   [ "$kuiva" = 1 ] || rm -f "$tilakansio/lopetettu"
@@ -1183,8 +1208,10 @@ lopeta() {
     esac; shift
   done
   if [ -n "$nimi" ]; then lopeta_yksi "${nimi#"$repo: "}" "$kylla"; return; fi
-  on_kaynnissa || { echo "Tiimi ei ole käynnissä ($istunto)."; return 0; }
-  tmux list-windows -t "=$istunto" -F '  #{window_name}'
+  local siirretyt ruutu; siirretyt="$(muualla)"
+  if on_kaynnissa; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
+  elif [ -z "$siirretyt" ]; then echo "Tiimi ei ole käynnissä ($istunto)."; return 0; fi
+  if [ -n "$siirretyt" ]; then sed 's/^\([^ ]*\) .*/  \1 (toisessa tmux-istunnossa)/' <<<"$siirretyt"; fi
   if [ "$kylla" = 0 ]; then
     read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
@@ -1194,6 +1221,7 @@ lopeta() {
   : > "$tilakansio/lopetettu" # agenttilista ei ilmoita näitä kaatuneiksi
   # Katseluistunnot pitäisivät ikkunat hengissä, joten ne suljetaan ensin.
   sulje_katselut
+  muualla | while read -r nimi ruutu; do tmux kill-pane -t "$ruutu" 2>/dev/null || true; done
   if on_kaynnissa; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
   echo "Suljettu."
 }
@@ -1209,9 +1237,9 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   kaynnistysvuoro
   # Kokoonpano ensin: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
-  local ruutu=""; if on_kaynnissa; then read -r ruutu _ < <(agentin_ruutu "$nimi") || true; fi
+  local ruutu=""; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
   if [ -n "$ruutu" ] || { on_kaynnissa && ikkuna_on "$nimi"; }; then
-    sulje_katselut "" "$nimi" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
+    sulje_katselut "" "$nimi" "$ruutu" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
     # Ruutu voi olla siirretty toiseen ikkunaan, tai omassa ikkunassa voi olla toinen agentti: silloin suljetaan vain oma ruutu.
     if tmux list-panes -t "${ruutu:-=$istunto:=$nimi}" -F '#{@tiimi}|#{@tiimi_ikkuna}' \
       | awk -F'|' -v n="$nimi" '$1 != "" && ($1 != n || $2 != n) { vain_ruutu = 1 } END { exit !vain_ruutu }'; then
