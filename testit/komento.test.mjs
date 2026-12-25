@@ -224,6 +224,24 @@ test('tauko ja keskeytys tavoittavat irrottautuneen lapsen', async t => {
   const r = y.aja('ajo', '', '--', 'true'); assert.equal(r.koodi, 1); assert.match(r.virhe, /istunnon nimen/)
 })
 
+test('hiljaa ajon sisällä mittaa eikä pysäytä itseään, ja ajo hiljaisen hetken sisällä kieltäytyy', async t => {
+  const y = ymparisto(t)
+  const a = y.taustalle('ajo', 'a', '--', KOMENTO, 'hiljaa', 'm', '--', 'echo', 'mitattu')
+  const r = await Promise.race([a.loppu, nuku(10e3)]); assert.ok(r, 'mittaus jäi jumiin'); assert.equal(r.koodi, 0); assert.match(r.ulos, /mitattu/)
+  const b = y.taustalle('hiljaa', 'm', '--', KOMENTO, 'ajo', 'a', '--', 'true')
+  const q = await Promise.race([b.loppu, nuku(10e3)]); assert.ok(q, 'ajo jäi odottamaan'); assert.equal(q.koodi, 1); assert.match(q.ulos, /hiljaisen hetken sisällä/)
+})
+
+test('ajon lapset eivät jää tauolle, jos ajon oma prosessi kuolee tauon aikana', async t => {
+  const y = ymparisto(t), pidit = join(y.juuri, 'pidit')
+  const a = y.taustalle('ajo', 'a', '--', 'bash', '-c', `'${SLEEP}' 30 >/dev/null 2>&1 & echo $$ $! > '${pidit}.uusi'; mv '${pidit}.uusi' '${pidit}'; wait`)
+  await odota(() => existsSync(pidit), 'ajo käynnistyy'); const [paa, lapsi] = readFileSync(pidit, 'utf8').trim().split(' ').map(Number)
+  t.after(() => { try { process.kill(lapsi, 'SIGKILL') } catch {} })
+  const tila = () => readFileSync(`/proc/${lapsi}/stat`, 'utf8').split(') ')[1][0]
+  y.ok('hiljaa', 'm', '--', 'bash', '-c', `cut -d' ' -f3 /proc/${lapsi}/stat; kill -9 ${paa}`); await a.loppu
+  await odota(() => tila() === 'S', 'lapsi jatkuu')
+})
+
 test('ajojono: mahdoton muistivaatimus hylätään, ja odotuksen syy näkyy', async t => {
   const y = ymparisto(t); y.muisti(1000)
   const r = y.aja('ajo', 'iso', '--muisti', '999999999', '--', 'true'); assert.equal(r.koodi, 1); assert.match(r.virhe, /koneessa on yhteensä/)
@@ -380,6 +398,7 @@ test('erillinen git-hakemisto: tiimi käynnistyy työkansioon myös työpuusta',
   const y = ymparisto(t), kansio = join(y.juuri, 'Erillinen'); mkdirSync(kansio)
   const git = (...a) => execFileSync('git', a, { cwd: kansio, env: y.env, stdio: 'ignore' })
   git('init', '-q', '-b', 'main', '--separate-git-dir', join(y.juuri, 'erillinen.git')); git('commit', '-q', '--allow-empty', '-m', 'a'); git('worktree', 'add', join(y.juuri, 'tp'), '-b', 'x')
+  const r = y.aja('--kuiva', { cwd: join(y.juuri, 'tp') }); assert.equal(r.koodi, 1); assert.match(r.virhe, /Aja tiimi ensin pääkopiossa/)
   for (const cwd of [kansio, join(y.juuri, 'tp')]) assert.ok(y.ok('--kuiva', { cwd }).includes(`(cd ${kansio} `), cwd)
 })
 
@@ -421,6 +440,20 @@ test('--kuiva numeroi lisäykset niin kuin käynnistys, ja päähaaran nimi on v
   assert.deepEqual(y.ok('--kuiva', '--lisays', 'a', '--lisays', 'b').match(/^\[.*?\]/gm), ['[lisays-2]', '[lisays-3]'])
   assert.equal(rivit(y.lue('alku'))[0], y.git('rev-parse', 'runko')); y.ok('siivoa')
   assert.equal(y.ok('polku', { env: { CDPATH: y.repo } }), `${y.tila}\n`)
+})
+
+test('kirjoitussuojatussa repossa tilan voi lukea, ja muutoksesta tulee selvä virhe', t => {
+  const y = ymparisto(t); y.ok('paatos', 'lisaa', 'a', 'Kumpi?'); y.ok('vuoro', 'ota', 'a'); chmodSync(y.tila, 0o555); t.after(() => { if (existsSync(y.tila)) chmodSync(y.tila, 0o755) })
+  try {
+    assert.match(y.ok('paatos', 'lista'), /Kumpi/); assert.match(y.ok('vuoro', 'tila'), /Vuoro: a/); assert.match(y.ok('selain', 'tila'), /vapaa/)
+    const r = y.aja('paatos', 'lisaa', 'a', 'b'); assert.equal(r.koodi, 1); assert.match(r.virhe, /^tiimi: tiimin tietoihin ei voi kirjoittaa/)
+  } finally { chmodSync(y.tila, 0o755) }
+})
+
+test('työpuusta käynnistetty tiimi ei jää pitämään työpuuta varattuna', t => {
+  const y = ymparisto(t), polku = join(y.juuri, 'Koe-a'); y.git('worktree', 'add', '-q', polku, '-b', 'feat/a')
+  y.ok(...YKSI, { cwd: polku }); assert.equal(y.tmux('display-message', '-p', '#{pid}') !== '', true)
+  assert.equal(realpathSync(`/proc/${y.tmux('display-message', '-p', '#{pid}')}/cwd`), y.repo)
 })
 
 test('repon nimessä ja polussa voi olla #', t => {
