@@ -148,11 +148,11 @@ test('riippuvuuskansiot: jo ohitettua ei lisätä uudestaan, ja yhden voi ottaa 
 test('salaisuuksien nimet ja sisällöt: löydetään muunnelmat, mutta ei tavallisia tiedostoja', t => {
   const y = koe(t)
   const nimet = ['.env-prod', '.env_backup', '.env~', '.env kopio', 'env.local', 'prod.env.bak', '.aws/credentials', '.pypirc', '.htpasswd', 'id_rsa', 'id_ed25519.bak', 'terraform.tfstate', 'service-account-1.json']
-  const sisallot = [`-----BEGIN ${'PGP'} PRIVATE KEY BLOCK-----`, `sk_${'live'}_${'a1'.repeat(12)}`, `sk-${'svcacct'}-${'a'.repeat(24)}`, `sk-${'aB3'.repeat(16)}`, `glpat-${'a'.repeat(20)}`, 'postgres://nimi:Oikea1@tietokanta.example.com/x']
-  const tavalliset = ['id_rsa.pub', 'src/env.d.ts', 'src/config.env.js', '.env.example', 'credentials.md', 'environment.js']
+  const sisallot = [`-----BEGIN ${'PGP'} PRIVATE KEY BLOCK-----`, `sk_${'live'}_${'a1'.repeat(12)}`, `sk-${'svcacct'}-${'a'.repeat(24)}`, `sk-${'aB3'.repeat(16)}`, `glpat-${'a'.repeat(20)}`, 'postgres://nimi:Oikea1@tietokanta.example.com/x', 'postgresql://postgres:Oikea1@db.abcdefghijkl.supabase.co:5432/postgres']
+  const tavalliset = ['id_rsa.pub', 'src/env.d.ts', 'src/env.test.ts', 'src/env.production.ts', 'src/config.env.js', '.env.example', 'credentials.md', 'environment.js']
   for (const n of [...nimet, ...tavalliset]) y.kirjoita(n)
   sisallot.forEach((r, i) => y.kirjoita(`s${i}.txt`, `eka\n${r}\n`)); y.kirjoita('utf16.ps1', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`x\r\n$t = '${GITHUB}'`, 'utf16le')]))
-  y.kirjoita('compose.yml', 'postgres://postgres:postgres@localhost/x\npostgres://u:password@tietokanta/x\npostgres://u:${SALA}@tietokanta/x\n')
+  y.kirjoita('compose.yml', 'postgres://postgres:postgres@localhost/x\npostgres://u:password@tietokanta/x\npostgres://u:Oikea1@db:5432/x\npostgres://u:Oikea1@db/x\npostgres://u:${SALA}@tietokanta/x\n')
   y.luo(); assert.deepEqual(y.tallessa(), ['.gitignore', 'compose.yml', ...tavalliset].sort())
   const ulos = koe(t); ulos.kirjoita('utf16.ps1', readFileSync(join(y.k, 'utf16.ps1'))); assert.match(ulos.ok('tarkista'), /utf16\.ps1 {2}\(sisältää: GitHub-tunnus, rivi 2\)/)
 })
@@ -233,17 +233,38 @@ test('siirra-env luo .env-tiedoston, jota muut eivät voi lukea', t => {
 
 test('siirra-env kieltäytyy epävarmasta siirrosta muuttamatta mitään ja paljastamatta arvoa', t => {
   const y = koe(t), avain = `${AVAIN}\\nabc`
-  const tiedostot = { 'ok.js': `x = '${GITHUB}'\n`, 'paljas.sh': `T=${GITHUB}\n`, 'malli.js': 'x = `' + GITHUB + '${y}`\n', 'avain.js': `x = '${avain}'\n`, 'f.py': `x = f"${GITHUB}"\n`, 'a.json': `{"x": "${GITHUB}"}\n`, 'kommentti.js': `// don't "${GITHUB}" it's\n`, 'puhdas.js': 'x\n', '.env': 'JO_ON=1\nexport TOINEN=2\n' }
+  const tiedostot = { 'ok.js': `x = '${GITHUB}'\n`, 'paljas.sh': `T=${GITHUB}\n`, 'malli.js': 'x = `' + GITHUB + '${y}`\n', 'avain.js': `x = '${avain}'\n`, 'f.py': `x = f"${GITHUB}"\n`, 'a.json': `{"x": "${GITHUB}"}\n`, 'kommentti.js': `// don't "${GITHUB}" it's\n`, 'puhdas.js': 'x\n', 'a.sh': 'U="postgres://admin:S3cretX@$HOST/kanta"\n', 'a.rb': 'u = "postgres://admin:S3cretX@#{host}/kanta"\n', 'fmt.py': 'u = "postgres://admin:S3cretX@%s/kanta" % h\n',
+    'kolme.py': `k = """${GITHUB}"""\n`, 'jatko.py': `k = ("${GITHUB}"\n  "loppu")\n`, 'jatko2.py': `k = ("alku"  "${GITHUB}")\n`, 'avain2.js': `x = {"${GITHUB}": 1}\n`, 'n.jsx': `x = <A b="${GITHUB}"/>\n`, '.env': 'JO_ON=1\nexport TOINEN=2\n' }
   for (const [n, s] of Object.entries(tiedostot)) y.kirjoita(n, s)
   writeFileSync(join(y.juuri, 'ulkona.js'), tiedostot['ok.js']); symlinkSync(join(y.juuri, 'ulkona.js'), join(y.k, 'linkki.js'))
   for (const [n, nimi, koodi, ehto] of [['ok.js', 'JO_ON', , /on jo JO_ON/], ['ok.js', 'TOINEN', , /on jo TOINEN/], ['ok.js', 'A-B', , /muuttujan nimessä/], ['ok.js', 'X', 'process.env.Y', /lukea muuttuja X/], ['paljas.sh', 'X', , /rivin 1 .*siirtää se itse/],
-    ['malli.js', 'X', , /siirtää se itse/], ['avain.js', 'X', , /siirtää se itse/], ['f.py', 'X', , /siirtää se itse/], ['kommentti.js', 'X', , /siirtää se itse/], ['a.json', 'X', , /ei ole koodia/], ['.env', 'X', , /ei ole koodia/], ['puhdas.js', 'X', , /ei löytynyt/],
+    ['malli.js', 'X', , /siirtää se itse/], ['avain.js', 'X', , /siirtää se itse/], ['f.py', 'X', , /siirtää se itse/], ...['kommentti.js', 'a.sh', 'a.rb', 'fmt.py', 'kolme.py', 'jatko.py', 'jatko2.py', 'avain2.js', 'n.jsx'].map(n => [n, 'X', , /siirtää se itse/]), ['a.json', 'X', , /ei ole koodia/], ['.env', 'X', , /ei ole koodia/], ['puhdas.js', 'X', , /ei löytynyt/],
     ['linkki.js', 'X', , /ei ole tavallinen tiedosto tässä/], ['../ulkona.js', 'X', , /ei ole tavallinen tiedosto tässä/], ['puuttuu.js', 'X', , /ei löydy/]]) {
-    const r = siirra(y, n, nimi, koodi); assert.equal(r.koodi, 1, n); assert.match(r.virhe, ehto); assert.equal(r.ulos, ''); assert.ok(!r.virhe.includes('ghp_') && !r.virhe.includes('abc'))
+    const r = siirra(y, n, nimi, koodi); assert.equal(r.koodi, 1, n); assert.match(r.virhe, ehto); assert.equal(r.ulos, ''); assert.ok(!r.virhe.includes('ghp_') && !r.virhe.includes('abc') && !r.virhe.includes('S3cret'))
   }
   if (process.getuid() !== 0) { chmodSync(join(y.k, 'ok.js'), 0o444); assert.match(siirra(y, 'ok.js', 'X').virhe, /siirto ei onnistunut \(EACCES\)/) }
   for (const [n, s] of Object.entries(tiedostot)) assert.equal(lue(y, n), s, n)
   assert.equal(readFileSync(join(y.juuri, 'ulkona.js'), 'utf8'), tiedostot['ok.js'])
+})
+
+test('siirra-env: täysi levy ei katkaise kooditiedostoa, .env-tiedostoa eikä hävitä arvoa', t => {
+  // ulimit -f 8: yhteenkään tiedostoon ei voi kirjoittaa yli 8192 tavua.
+  const siirraAhtaasti = (y, koodi) => spawnSync('bash', ['-c', 'ulimit -f 8; exec "$@"', 'x', process.execPath, REPO, 'siirra-env', 'a.js', 'X', '--tilalle', koodi], { cwd: y.k, env: y.env, encoding: 'utf8' })
+  const koodi = n => `x = '${GITHUB}'\n`.padEnd(n, '/')
+  const y = koe(t); y.kirjoita('a.js', koodi(8180)); y.kirjoita('.env', 'A=1')
+  const r = siirraAhtaasti(y, `process.env.X /* ${'x'.repeat(60)} */`); assert.equal(r.status, 1); assert.match(r.stderr, /siirto ei onnistunut \(EFBIG\), ja a\.js on ennallaan\. .*levytila\.\n$/)
+  assert.equal(lue(y, 'a.js'), koodi(8180)); assert.equal(lue(y, '.env'), 'A=1'); assert.deepEqual(readdirSync(y.k).sort(), ['.env', 'a.js'])
+  const z = koe(t), env = 'A=1\n'.padEnd(8180, '#'); z.kirjoita('a.js', koodi(100)); z.kirjoita('.env', env)
+  const s = siirraAhtaasti(z, 'process.env.X'); assert.equal(s.status, 1); assert.match(s.stderr, /a\.js on ennallaan/); assert.equal(lue(z, '.env'), env); assert.equal(lue(z, 'a.js'), koodi(100)); assert.deepEqual(readdirSync(z.k).sort(), ['.env', 'a.js'])
+})
+
+test('epäonnistunut luominen palauttaa repon oman nimen ja osoitteen', t => {
+  const y = koe(t, { nimi: '' }); y.kirjoita('a.txt'); y.git('init', '-q', '-b', 'main'); y.git('config', 'user.name', 'Vanha Ä')
+  const bin = join(y.juuri, 'bin'), oikea = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(); mkdirSync(bin)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor a; do [ "$a" = commit ] && exit 128; done\nexec '${oikea}' "$@"\n`); chmodSync(join(bin, 'git'), 0o755)
+  y.este(['luo', y.tunnus(), '--nimi', 'Uusi'], /git commit ei onnistunut/, { env: { PATH: `${bin}:${y.env.PATH}` } })
+  assert.equal(y.git('config', '--local', 'user.name'), 'Vanha Ä'); assert.throws(() => y.git('config', '--local', 'user.email'))
+  assert.match(y.ok('luo', y.tunnus(), '--nimi', 'Uusi Ö'), /Tallentaja: Uusi Ö </); assert.equal(y.git('log', '--format=%an'), 'Uusi Ö')
 })
 
 test('puuttuva git kerrotaan', t => {

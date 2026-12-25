@@ -6,7 +6,7 @@
 // Tunnus tulee tarkistuksesta. Jos tiedostot tai valinnat ovat muuttuneet sen jälkeen, luo kieltäytyy: käyttäjä on hyväksynyt toisen listan.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, appendFileSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, appendFileSync, chmodSync, closeSync, constants, copyFileSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 
@@ -98,7 +98,7 @@ const KAANNOS = { target: ['Cargo.toml', 'pom.xml'], dist: ['package.json', 'set
 const ROSKA = /^(\.DS_Store|Thumbs\.db|desktop\.ini|~\$.*)$/is // s: nimessä voi olla rivinvaihto
 const MALLI = /\.(example|sample|template|dist|malli|esimerkki)$/is
 const SALAISUUS = new RegExp(`^(${[
-  String.raw`\.env([-_.~ ].*)?`, String.raw`.*\.env([-_~ ].*|\.(bak|old|orig|local|kopio))?`, String.raw`env\.(local|prod|dev|test|staging).*`, String.raw`\.envrc`,
+  String.raw`\.env([-_.~ ].*)?`, String.raw`.*\.env([-_~ ].*|\.(bak|old|orig|local|kopio))?`, String.raw`env\.(local|prod|dev|test|staging)(?!.*\.([cm]?[jt]sx?|py|rb|php|go)$).*`, String.raw`\.envrc`,
   String.raw`[._]netrc`, String.raw`\.(pgpass|pypirc|htpasswd|git-credentials)`, String.raw`id_(rsa|dsa|ecdsa|ed25519)(?!.*\.pub$)([-_.~ ].*)?`, String.raw`.*\.(p12|pfx|jks|keystore|kdbx?|ppk)`,
   String.raw`.*\.tfstate(\.backup)?`, 'credentials', String.raw`(credentials|client_secret.*|service[-_]?account.*|secrets?)\.(json|ya?ml|toml|ini|txt)`,
 ].join('|')})$`, 'is')
@@ -106,7 +106,7 @@ const SISALTO = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----/, 'yksityinen avain'], [/\b(AKIA|ASIA)[0-9A-Z]{16}\b/, 'AWS-tunnus'], [/\bgh[pousr]_[A-Za-z0-9]{36}/, 'GitHub-tunnus'], [/\bgithub_pat_[A-Za-z0-9_]{50}/, 'GitHub-tunnus'],
   [/\bsk-((ant|proj|svcacct)-[A-Za-z0-9_-]{20}|[A-Za-z0-9]{48})/, 'tekoälypalvelun avain'], [/\b[sr]k_live_[A-Za-z0-9]{16}/, 'Stripe-avain'], [/\bglpat-[A-Za-z0-9_-]{20}/, 'GitLab-tunnus'],
   // Oman koneen tietokannan osoite ja mallisalasana eivät ole salaisuuksia.
-  [/\b(postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|rediss?|amqps?):\/\/[^\s:@/'"]*:(?!(password|pass|passwd|salasana|secret|example|changeme|x+)@)[^\s@/'"<>${}]+@(?!localhost|127\.|\[::1\]|db\b)/i, 'tietokannan salasana'],
+  [/\b(postgres(ql)?|mysql|mariadb|mongodb(\+srv)?|rediss?|amqps?):\/\/[^\s:@/'"]*:(?!(password|pass|passwd|salasana|secret|example|changeme|x+)@)[^\s@/'"<>${}]+@(?!localhost|127\.|\[::1\]|db(?=[:/'"\s]|$))/i, 'tietokannan salasana'],
   [/\bxox[abprs]-[A-Za-z0-9-]{10}/, 'Slack-tunnus'], [/\bAIza[A-Za-z0-9_-]{35}/, 'Google-avain'], [/_authToken\s*=\s*[^\s$]/, 'npm-tunnus'],
 ]
 
@@ -256,18 +256,20 @@ export function luo(kansio, tunnus, valinnat = {}) {
   const g = uusi ? [`--git-dir=${hakemisto}`, `--work-tree=${kansio}`] : ['-C', kansio]
   const hakemistossa = uusi ? hakemisto : git([...g, 'rev-parse', '--absolute-git-dir']).ulos.trim()
   const indeksi = join(hakemistossa, 'index'), varalla = join(hakemistossa, 'index.tiimi')
-  let gitignoreKirjoitettu = false; const asetetut = []
+  let gitignoreKirjoitettu = false; const asetetut = new Map()
   try {
     if (uusi) {
       git(['init', '-q', '--bare', hakemisto])
       git([...g, 'symbolic-ref', 'HEAD', 'refs/heads/main'])
       for (const [k, v] of [['core.bare', 'false'], ['core.logAllRefUpdates', 'true'], ['tiimi.luotu', new Date().toISOString()]]) git([`--git-dir=${hakemisto}`, 'config', k, v])
     } else if (existsSync(indeksi)) copyFileSync(indeksi, varalla)
-    for (const [k, v] of [['user.name', annettu], ['user.email', osoite]]) if (v) { git([...g, 'config', k, v]); asetetut.push(k) }
+    for (const [k, v] of [['user.name', annettu], ['user.email', osoite]]) if (v) {
+      const oli = git([...g, 'config', '--local', '--get', k], { ok: false }); asetetut.set(k, oli.koodi === 0 ? polku(oli.ulos.replace(/\n$/, '')).toString() : null)
+      git([...g, 'config', '--local', k, v])
+    }
     if (t.saannot.length) {
-      const alkuosa = vanha?.length ? Buffer.concat([vanha, Buffer.from(vanha.at(-1) === 10 ? '\n' : '\n\n')]) : Buffer.alloc(0)
       gitignoreKirjoitettu = true
-      writeFileSync(ohita, Buffer.concat([alkuosa, Buffer.from('# Näitä ei tallenneta versioihin\n'), polku(t.saannot.map(s => `${s}\n`).join(''))]))
+      appendFileSync(ohita, Buffer.concat([Buffer.from(!vanha?.length ? '' : vanha.at(-1) === 10 ? '\n' : '\n\n'), Buffer.from('# Näitä ei tallenneta versioihin\n'), polku(t.saannot.map(s => `${s}\n`).join(''))]))
     }
     git([...g, '-c', 'core.safecrlf=false', 'add', '-A', '--', '.', `:(exclude,top)${KESKEN}*`])
     const odotettu = new Set(t.ota.map(x => x.nimi)); if (t.saannot.length) odotettu.add('.gitignore')
@@ -282,9 +284,9 @@ export function luo(kansio, tunnus, valinnat = {}) {
     if (uusi) palauta(hakemisto, () => rmSync(hakemisto, { recursive: true, force: true }))
     else {
       palauta(indeksi, () => { if (existsSync(varalla)) renameSync(varalla, indeksi); else rmSync(indeksi, { force: true }) })
-      for (const k of asetetut) palauta(k, () => git([...g, 'config', '--unset', k]))
+      for (const [k, oli] of asetetut) palauta(k, () => { if (oli !== null) git([...g, 'config', '--local', k, oli]); else git([...g, 'config', '--local', '--unset', k], { ok: false }) })
     }
-    if (gitignoreKirjoitettu) palauta(ohita, () => { if (!vanha) rmSync(ohita, { force: true }); else if (!readFileSync(ohita).equals(vanha)) writeFileSync(ohita, vanha) })
+    if (gitignoreKirjoitettu) palauta(ohita, () => { if (vanha) truncateSync(ohita, vanha.length); else rmSync(ohita, { force: true }) })
     este(`${e instanceof Este ? e.message : `luominen ei onnistunut, mitään ei tehty: ${e.message}`}${jai.length ? `\nNäitä ei saatu palautettua, tarkista ne: ${jai.join(', ')}` : ''}`)
   }
   rmSync(uusi ? join(kansio, '.git', 'index.tiimi') : varalla, { force: true })
@@ -309,21 +311,32 @@ export function siirraEnv(kansio, tiedosto, muuttuja, koodi) {
   const teksti = readFileSync(kohde, 'latin1'), l = teksti.includes('\0') ? null : loydaSalaisuus(teksti)
   if (!l) este(`tiedostosta ${tiedosto} ei löytynyt tunnettua salaisuutta`)
   // Koko merkkijono lainausmerkkeineen: sen voi vaihtaa koodiin.
+  const epavarma = `rivin ${l.rivi} salaisuutta ei voi siirtää varmasti oikein. ${itse}`
   const alku = teksti.lastIndexOf('\n', l.alku) + 1, rivi = teksti.slice(alku).split(/\r?\n/, 1)[0]
   const jono = [...rivi.matchAll(/(["'`])((?:\\.|(?!\1)[^\\])*)\1/g)].find(m => alku + m.index < l.alku && alku + m.index + m[0].length > l.loppu)
-  if (!jono || /[\\'"`]|\$\{/.test(jono[2]) || /[A-Za-z0-9_]$/.test(rivi.slice(0, jono.index))) este(`rivin ${l.rivi} salaisuutta ei voi siirtää varmasti oikein. ${itse}`)
+  if (!jono) este(epavarma)
+  const paikka = alku + jono.index, ennen = teksti.slice(0, paikka), jalkeen = teksti.slice(paikka + jono[0].length)
+  if (/[\\'"`${}]|%[sd(]/.test(jono[2]) // muuttuja tai muotoilu siirtyisi kirjaimellisesti
+    || /["'`]\s*$/.test(ennen) || /^\s*["'`:]/.test(jalkeen) // kolmoislainaus, peräkkäiset merkkijonot tai avain
+    || /[A-Za-z0-9_@$]$/.test(ennen) || /<[A-Za-z][^<>]*\s[\w:-]+=$/.test(ennen)) este(epavarma) // etuliite, kuten f"", tai JSX-attribuutti
 
   const vanha = tieto(env) ? (tieto(env).isFile() ? readFileSync(env) : este('.env ei ole tavallinen tiedosto')) : null
   if (vanha && new RegExp(`^\\s*(export\\s+)?${muuttuja}\\s*=`, 'm').test(vanha.toString('latin1'))) este(`.env-tiedostossa on jo ${muuttuja}. Valitse toinen nimi.`)
-  const arvo = /^[A-Za-z0-9_.\/:@+=,-]+$/.test(jono[2]) ? jono[2] : `'${jono[2]}'`, paikka = alku + jono.index
-  const uusi = teksti.slice(0, paikka) + tavuina(koodi) + teksti.slice(paikka + jono[0].length)
+  const arvo = /^[A-Za-z0-9_.\/:@+=,-]+$/.test(jono[2]) ? jono[2] : `'${jono[2]}'`
+  const uusi = ennen + tavuina(koodi) + jalkeen
+  // Uusi koodi kirjoitetaan sivuun ja nimetään lopuksi paikalleen: virhe tai keskeytys ei voi katkaista kooditiedostoa eikä hävittää arvoa.
+  const sivussa = join(dirname(kohde), `.tiimi-siirto-${process.pid}-${Date.now()}`); let lisatty = false
   try {
     accessSync(kohde, constants.W_OK)
+    writeFileSync(sivussa, polku(uusi), { flag: 'wx', mode: 0o600 }); chmodSync(sivussa, tieto(kohde).mode & 0o7777)
+    lisatty = true
     appendFileSync(env, polku(`${vanha?.length && vanha.at(-1) !== 10 ? '\n' : ''}${muuttuja}=${arvo}\n`), { mode: 0o600 })
-    writeFileSync(kohde, polku(uusi))
+    renameSync(sivussa, kohde)
   } catch (e) {
-    try { if (vanha) writeFileSync(env, vanha); else rmSync(env, { force: true }) } catch { /* kerrotaan alla */ }
-    este(`siirto ei onnistunut (${e.code ?? 'tuntematon syy'}). Tarkista tiedostojen kirjoitusoikeudet.`)
+    let jai = ''
+    try { rmSync(sivussa, { force: true }) } catch { jai += `\nPoista itse tiedosto ${sivussa}.` }
+    if (lisatty) try { if (vanha) truncateSync(env, vanha.length); else rmSync(env, { force: true }) } catch { jai += `\nTiedoston .env loppuun jäi ylimääräinen rivi ${muuttuja}.` }
+    este(`siirto ei onnistunut (${e.code ?? 'tuntematon syy'}), ja ${tiedosto} on ennallaan. Tarkista kirjoitusoikeudet ja levytila.${jai}`)
   }
   return { rivi: l.rivi, mika: l.mika, seuraava: loydaSalaisuus(uusi) }
 }

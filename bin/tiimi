@@ -734,13 +734,15 @@ paatos_tee() {
 #
 # Selaimia on koko tiimissä auki yksi kerrallaan. Otteluajot ja muut pitkät mittaukset kulkevat yhteisen jonon
 # kautta. Nopeustesti ajetaan komennolla hiljaa, joka pysäyttää jonon ajot (SIGSTOP) ja jatkaa ne lopuksi.
-# Tila: ajot/jono/<pid> odottavat, ajot/kaynnissa/<pid> käynnissä olevat (pid = prosessi-istunto).
+# Tila: ajot/jono/<pid> odottavat, ajot/kaynnissa/<pid> käynnissä olevat (pid = prosessi-istunto), ajot/odottaa/<pid> toisen ajon sisällä
+# vuoroaan odottavat.
 
 ajot="$tilakansio/ajot"
 selainlukko="$tilakansio/selain"
 hiljaisuus="$tilakansio/hiljaa"
 ajoja_enintaan() { echo "${TIIMI_AJOJA_ENINTAAN:-$(cat "$tilakansio/ajoja" 2>/dev/null || echo 2)}"; } # tiimi ajo raja <N>, luetaan joka kierroksella
 AJOVALI_S="${TIIMI_AJOVALI_S:-8}"                # uusi ajo alkaa vasta, kun edellisen muistinkäyttö näkyy
+AJOJUMI_S="${TIIMI_AJOJUMI_S:-60}"              # näin kauan mikään ei saa edetä, ennen kuin sisempi ajo saa ylittää rajan (sisempi_ajo)
 SELAIN_VANHENEE_MIN="${TIIMI_SELAIN_VANHENEE_MIN:-60}"
 
 luku() { case "${1:-}" in ''|*[!0-9]*|??????????*) virhe "$2 vaatii luvun" ;; esac; }
@@ -751,7 +753,7 @@ elossa() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
 kirjanpito_minulla=0
 kirjanpito_kiinni() {
   tarvitsee_kirjoitusoikeuden # muuten lukkoa odotettaisiin loputtomasti
-  mkdir -p "$ajot/jono" "$ajot/kaynnissa"
+  mkdir -p "$ajot/jono" "$ajot/kaynnissa" "$ajot/odottaa"
   while ! mkdir "$ajot/lukko" 2>/dev/null; do
     local ika; ika="$(ika_s "$ajot/lukko")"
     if [ "$ika" -ge 30 ]; then rmdir "$ajot/lukko" 2>/dev/null || true; fi
@@ -782,18 +784,31 @@ viesti_ajolle() {
 # Irrotetun lapsen kutsujaketju on poikki, joten ajo ja hiljainen hetki kulkevat myös ympäristössä (TIIMI_AJOT, lähin ensin).
 kutsujat() { local p; for p in ${TIIMI_AJOT:-}; do echo "$p"; done; ps -eo pid=,ppid=,sid= | awk -v p="$$" '{ vanhempi[$1] = $2; istunto[$1] = $3 } END { while (p > 1 && (p in vanhempi)) { print p; s = s istunto[p] "\n"; p = vanhempi[p] } printf "%s", s }'; }
 sisalla() { grep -Fxq -- "${1:--}" <<<"$(kutsujat)"; } # sisalla <pid>
-# Paikan vievät ajot. Sisempi ajo lainaa ulomman paikkaa, kunnes kaikki ulommat ovat päättyneet: siitä lähtien se vie paikan itse.
 ulommat() { cut -f4 "$ajot/kaynnissa/$1" 2>/dev/null || true; } # ulommat <pid>: merkinnän ulommat ajot, lähin ensin
-sisempi_kaynnissa() { # sisempi_kaynnissa <ulompi>: sen sisällä käynnissä olevan ajon nimi
-  awk -F'\t' -v p="$1" '{ n = split($4, u, " "); for (i = 1; i <= n; i++) if (u[i] == p) nimi = $1 } END { if (nimi == "") exit 1; print nimi }' "$ajot"/kaynnissa/* 2>/dev/null
-}
-paikat() {
-  local f u
-  for f in "$ajot"/kaynnissa/*; do
-    [ -f "$f" ] || continue
-    for u in $(ulommat "$(basename "$f")"); do if [ -f "$ajot/kaynnissa/$u" ]; then continue 2; fi; done
-    basename "$f"
+ajorivit() { # kansio, prosessi ja merkintä: nimi, alku, komento (odottavalla syy), ulommat, "yli" jos ajo ylitti rajan
+  local f rivi kansio
+  for f in "$ajot"/kaynnissa/* "$ajot"/odottaa/*; do
+    [ -f "$f" ] && rivi="$(cat "$f" 2>/dev/null)" || continue
+    kansio="${f%/*}"; printf '%s\t%s\t%s\n' "${kansio##*/}" "${f##*/}" "$rivi"
   done
+}
+# Paikan vie ajo, jonka sisällä ei ole käynnissä toista ajoa. Ulompi ja sen ainoa sisempi vievät siis yhdessä yhden paikan, ja kaksi
+# rinnakkaista sisempää kaksi. Taustalle jäänyt sisempi vie paikan, vaikka kaikki ulommat ovat päättyneet.
+PAIKAT_AWK='
+  function uloin(p, u, n) { n = split(ulommat[p], u, " "); return n ? u[n] : p }
+  { ulommat[$2] = $6; if ($1 == "kaynnissa") { ajossa[$2]; if ($7 == "yli") ylityksia++ } else { odottaa[uloin($2)]; if ($5 == "paikka" || $5 == "vali") edella = 1 } }
+  END { for (p in ajossa) { n = split(ulommat[p], u, " "); for (i = 1; i <= n; i++) if (u[i] in ajossa) jaettu[u[i]] }
+        for (p in ajossa) if (!(p in jaettu)) paikka[p]'
+paikat() { ajorivit | awk -F'\t' "$PAIKAT_AWK"'; for (p in paikka) print p }' | sort -n; }
+sisempi_edella() { ajorivit | awk -F'\t' "$PAIKAT_AWK"'; exit !edella }'; } # sisempi ajo odottaa paikkaa ennen jonoa
+# ajojen_tilanne <ulompi>: montako paikkaa on viety, montako niistä saman uloimman ajon sisällä, onko ulomman paikka lainattavissa,
+# voivatko ajot odottaa toisiaan (1 = jokaisen paikan vie ajo, jonka uloimman ajon sisällä joku odottaa vuoroa), ja montako rajan yli
+# alkanutta ajoa on käynnissä.
+ajojen_tilanne() {
+  ajorivit | awk -F'\t' -v ulompi="$1" "$PAIKAT_AWK"'
+    jumi = 1; oma = uloin(ulompi); odottaa[oma] # kysyjä itse odottaa
+    for (p in paikka) { yht++; if (uloin(p) == oma) puussa++; if (!(uloin(p) in odottaa)) jumi = 0 }
+    print yht + 0, puussa + 0, (ulompi in paikka) + 0, jumi, ylityksia + 0 }'
 }
 ulompi_ajo() { local p; for p in $(kutsujat); do if [ -f "$ajot/kaynnissa/$p" ]; then echo "$p"; return 0; fi; done; return 1; } # lähin
 hiljaisen_sisalla() { [ -d "$hiljaisuus" ] && sisalla "$(cat "$hiljaisuus/pid" 2>/dev/null)"; }
@@ -811,10 +826,10 @@ ajot_siivoa() {
   local f kone; kone="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
   if [ "$kone" != "$(cat "$ajot/kone" 2>/dev/null)" ]; then
     # Kone on käynnistetty uudestaan: samat numerot voivat olla jo muilla prosesseilla.
-    if [ -f "$ajot/kone" ]; then rm -f "$ajot"/jono/* "$ajot"/kaynnissa/*; rm -rf "$hiljaisuus"; fi
+    if [ -f "$ajot/kone" ]; then rm -f "$ajot"/jono/* "$ajot"/kaynnissa/* "$ajot"/odottaa/*; rm -rf "$hiljaisuus"; fi
     printf '%s\n' "$kone" > "$ajot/kone"
   fi
-  for f in "$ajot"/jono/* "$ajot"/kaynnissa/*; do
+  for f in "$ajot"/jono/* "$ajot"/kaynnissa/* "$ajot"/odottaa/*; do
     [ -f "$f" ] || continue
     if elossa "$(basename "$f")"; then continue; fi
     case "$f" in "$ajot"/kaynnissa/*) viesti_ajolle "$(basename "$f")" CONT ;; esac # lapset eivät saa jäädä tauolle
@@ -835,7 +850,7 @@ jonon_alku() { jono | sed -n "1,${1}p" | cut -f3; } # ensimmäisten prosessit
 jonon_pituus() { find "$ajot/jono" -type f 2>/dev/null | wc -l; }
 
 ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se on vielä käynnissä
-  kirjanpito_vapauta; rm -f "$ajot/jono/$$"
+  kirjanpito_vapauta; rm -f "$ajot/jono/$$" "$ajot/odottaa/$$"
   if [ -n "${ajo_pid:-}" ]; then
     if elossa "$ajo_pid"; then viesti_ajolle "$ajo_pid" TERM CONT; else viesti_ajolle "$ajo_pid" CONT; fi
     rm -f "$ajot/kaynnissa/$ajo_pid"
@@ -845,31 +860,66 @@ ajo_lopeta() { # ajon oma siivous: poistaa merkinnän ja lopettaa ajon, jos se o
 
 ajossa() { export TIIMI_AJOT="$BASHPID ${TIIMI_AJOT:-}"; exec "$@"; } # ajossa <komento>...: taustalla, jolloin ajon tunniste on $!
 
-# sisempi_ajo <ulompi> <nimi> <muisti> <komento>...: ulompi ajo vie jo paikan, ja jonossa sisempi odottaisi sitä loputtomiin. Siksi
-# sisempi lainaa lähimmän ulomman paikan, yksi kerrallaan. Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo on
-# muuttujassa tulos.
+# Muistiraja, jonka projektin ohje antaa tiimille: "Vapaata muistia pidetään vähintään 2000 Mt" tai "tiimi muisti 2000". 0 = ei rajaa.
+projektin_muistiraja() {
+  { grep -ohsE '(tiimi muisti|Vapaata muistia[^0-9]{0,60}) ?`?[0-9]{1,9}' "$juuri/CLAUDE.md" "$juuri/AGENTS.md" "$juuri/GEMINI.md" || true; } \
+    | awk '{ sub(/.*[^0-9]/, ""); if ($0 + 0 > r) r = $0 + 0 } END { print r + 0 }'
+}
+
+# sisempi_ajo <ulompi> <nimi> <muisti> <komento>...: ulompi ajo vie jo paikan, ja jonossa sisempi voisi odottaa sitä loputtomiin. Siksi
+# sisempi lainaa lähimmän ulomman paikan. Jos se on jo lainassa, sisempi ottaa vapaan paikan ennen jonoa: rinnalla voi olla palvelin, joka
+# suljetaan vasta tämän jälkeen. Jono menee edelle, kun samalla uloimmalla ajolla on jo kaksi paikkaa. Jos kaikki käynnissä olevat ajot
+# voivat odottaa toisiaan eikä mikään etene, sisempi saa ylittää rajan. Pitkä työ näyttää samalta kuin jumi, joten jokainen käynnissä oleva
+# ylitys, kenen tahansa, kymmenkertaistaa seuraavan odotuksen: ajoja ei kerry, mutta kaksi palvelinta ja testitkään eivät jää jumiin. Paluuarvo 1, jos ulompi päättyi ennen vuoroa; muuten komennon arvo
+# on muuttujassa tulos.
 sisempi_ajo() {
-  local ulompi="$1" nimi="$2" raja="$3" kerrottu=0 edellinen; shift 3
-  exec 7<"$ajot/kaynnissa/$ulompi" || return 1
-  until flock -w 3 7; do
-    elossa "$ulompi" || return 1
-    if [ "$kerrottu" = 0 ] && edellinen="$(sisempi_kaynnissa "$ulompi")"; then # odottaisi loputtomiin, jos edellinen on palvelin, jota tämä käyttää
-      echo "Sisempi ajo odottaa, että ajo \"$edellinen\" päättyy: saman ajon sisällä ajot kulkevat yksi kerrallaan." >&2; kerrottu=1
-    fi
-  done
+  local ulompi="$1" nimi="$2" raja="$3" syy="" kerrottu="" yli="" lainassa=0 seisonut=0 tilanne="" viime hetki kaynnissa paikkoja puussa lainattava jumi ylityksia odotus ylitys odotti p; shift 3
+  odotti="$(nyt)"; viime="$odotti"
   while :; do
     kirjanpito_kiinni; ajot_siivoa
-    if [ ! -f "$ajot/kaynnissa/$ulompi" ]; then kirjanpito_auki; return 1; fi
-    # Edellinen sisempi voi olla käynnissä, vaikka sen tiimi ajo -komento on tapettu ja lukko vapautunut.
-    if [ ! -d "$hiljaisuus" ] && ! sisempi_kaynnissa "$ulompi" >/dev/null && muisti "$raja" >/dev/null; then break; fi
+    if [ ! -f "$ajot/kaynnissa/$ulompi" ]; then rm -f "$ajot/odottaa/$$"; kirjanpito_auki; return 1; fi
+    # Hiljainen hetki pysäyttää myös tämän komennon: pitkä väli kierrosten välissä ei ole odottamista.
+    hetki="$(nyt)"; seisonut=$(( seisonut + (hetki - viime > 5 ? 5 : hetki - viime) )); viime="$hetki"
+    kaynnissa="$(ls "$ajot/kaynnissa")"; if [ -d "$hiljaisuus" ] || [ "$kaynnissa" != "$tilanne" ]; then seisonut=0; tilanne="$kaynnissa"; fi
+    read -r paikkoja puussa lainattava jumi ylityksia < <(ajojen_tilanne "$ulompi")
+    odotus=$(( AJOJUMI_S * 10 ** (ylityksia > 5 ? 5 : ylityksia) ))
+    if [ -d "$hiljaisuus" ]; then syy=hiljaa
+    elif ! muisti "$raja" >/dev/null; then syy=muisti
+    elif [ "$lainattava" = 1 ]; then lainassa=1; break
+    elif [ $(( hetki - $(viime_alku) )) -lt "$AJOVALI_S" ]; then syy=vali
+    elif [ "$paikkoja" -lt "$(ajoja_enintaan)" ] && { [ "$puussa" -le 1 ] || [ "$(jonon_pituus)" = 0 ]; }; then break
+    elif [ "$jumi" = 1 ] && [ "$seisonut" -ge "$odotus" ] && muisti "$(projektin_muistiraja)" >/dev/null; then
+      if [ "$paikkoja" -ge "$(ajoja_enintaan)" ]; then yli=yli; fi
+      break
+    elif [ "$puussa" -le 1 ]; then syy=paikka
+    else syy=jono; fi
+    printf '%s\t%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$odotti" "$syy" "$ulompi $(ulommat "$ulompi")" > "$ajot/odottaa/$$"
     kirjanpito_auki
-    if [ "$kerrottu" = 0 ]; then echo "Sisempi ajo odottaa vuoroa ja muistia ($raja Mt)." >&2; kerrottu=1; fi
+    ylitys=""; case "$jumi$syy" in 1paikka|1jono) ylitys=" Jos mikään ajo ei ala eikä pääty, raja voi ylittyä $(kesto $(( odotus - seisonut ))) kuluttua." ;; esac
+    if [ "$syy$odotus${ylitys:+y}" != "$kerrottu" ]; then echo "Sisempi ajo \"$nimi\" odottaa: $(odotuksen_syy "$syy" "$raja").$ylitys" >&2; kerrottu="$syy$odotus${ylitys:+y}"; fi
     sleep 3
   done
-  ajossa "$@" 7<&- & ajo_pid=$! # 7<&-: taustalle jäävä ohjelma ei saa pitää paikkaa
-  printf '%s\t%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$(nyt)" "$(yksi_rivi "$*")" "$ulompi $(ulommat "$ulompi")" > "$ajot/kaynnissa/$ajo_pid"
-  kirjanpito_auki
+  if [ -n "$yli" ]; then
+    local edelliset; edelliset="$(for p in $(paikat); do cut -f1 "$ajot/kaynnissa/$p"; done | paste -sd, | sed 's/,/, /g')"
+    echo "Ajoraja ylittyy: \"$nimi\" alkaa, vaikka käynnissä on jo $paikkoja/$(ajoja_enintaan). Mikään ajo ei ole alkanut eikä päättynyt $odotus sekuntiin, ja käynnissä olevat ($edelliset) voivat odottaa tätä. Seuraava ylitys on mahdollinen aikaisintaan $(kesto $(( odotus * 10 ))) kuluttua, jos mikään ajo ei sitä ennen ala eikä pääty." >&2
+  fi
+  ajossa "$@" & ajo_pid=$!
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$(nyt)" "$(yksi_rivi "$*")" "$ulompi $(ulommat "$ulompi")" "$yli" > "$ajot/kaynnissa/$ajo_pid"
+  [ "$lainassa" = 1 ] || nyt > "$ajot/edellinen"
+  rm -f "$ajot/odottaa/$$"; kirjanpito_auki
   tulos=0; wait "$ajo_pid" || tulos=$?
+}
+# Milloin viimeisin ajo alkoi. Lainatulle paikalle alkanut sisempi ei hidasta jonoa, joten se ei ole tiedostossa edellinen.
+viime_alku() { { cat "$ajot/edellinen" 2>/dev/null; ajorivit | awk -F'\t' '$1 == "kaynnissa" { print $4 }'; } | sort -n | tail -n1 | grep . || echo 0; }
+kesto() { if [ "$1" -lt 120 ]; then echo "$1 s"; else echo "$(( ($1 + 59) / 60 )) min"; fi; } # kesto <sekunnit>
+odotuksen_syy() { # odotuksen_syy <syy> [<muistiraja>]
+  case "$1" in
+    hiljaa) echo "hiljainen hetki on kesken" ;;
+    muisti) echo "muisti ei riitä${2:+ (raja $2 Mt)}" ;;
+    jono) echo "jono menee edelle" ;;
+    vali) echo "edellinen ajo alkoi juuri" ;;
+    *) echo "paikat ovat täynnä" ;;
+  esac
 }
 
 ajo() {
@@ -899,13 +949,13 @@ ajo() {
   local ulompi tulos=0
   while ulompi="$(ulompi_ajo)"; do
     if sisempi_ajo "$ulompi" "$nimi" "$raja" "$@"; then return "$tulos"; fi
-    exec 7<&-; tarkista_ajot # lähin ulompi päättyi: seuraava ulompi tai jono
+    tarkista_ajot # lähin ulompi päättyi: seuraava ulompi tai jono
   done
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tarkeys" "$(nyt)" "$$" "$(yksi_rivi "$nimi")" "$raja" "$(yksi_rivi "$*")" > "$ajot/jono/$$"
   while [ -z "$ajo_pid" ]; do
     kirjanpito_kiinni; ajot_siivoa
     local edellinen; edellinen="$(cat "$ajot/edellinen" 2>/dev/null || echo 0)"
-    if [ ! -d "$hiljaisuus" ] && [ "$(jonon_alku 1)" = "$$" ] && [ "$(ajoja_kaynnissa)" -lt "$(ajoja_enintaan)" ] \
+    if [ ! -d "$hiljaisuus" ] && [ "$(jonon_alku 1)" = "$$" ] && [ "$(ajoja_kaynnissa)" -lt "$(ajoja_enintaan)" ] && ! sisempi_edella \
       && [ $(( $(nyt) - edellinen )) -ge "$AJOVALI_S" ] && muisti "$raja" >/dev/null; then
       ajossa setsid nice -n 19 "$@" & ajo_pid=$! # nice: käyttäjän omat ohjelmat menevät edelle
       printf '%s\t%s\t%s\n' "$(yksi_rivi "$nimi")" "$(nyt)" "$(yksi_rivi "$*")" > "$ajot/kaynnissa/$ajo_pid"
@@ -925,13 +975,21 @@ ajo() {
   return "$tulos"
 }
 
+missa_ajossa() { # missa_ajossa <ulommat>: uloimman käynnissä olevan ajon nimi
+  local p uloin=""; for p in $1; do if [ -f "$ajot/kaynnissa/$p" ]; then uloin="$(cut -f1 "$ajot/kaynnissa/$p")"; fi; done
+  [ -z "$uloin" ] || printf ' (ajon %s sisällä)' "$uloin"
+}
+
 ajo_tila() {
   [ ! -w "$tilakansio" ] || tarkista_ajot # pelkkä luku onnistuu myös kirjoitussuojatussa repossa
-  local p nimi alku komento
+  local p nimi alku komento ulommat yli
   echo "Ajoja käynnissä $(ajoja_kaynnissa)/$(ajoja_enintaan), jonossa $(jonon_pituus)."
   for p in $(paikat); do
-    IFS=$'\t' read -r nimi alku komento _ < "$ajot/kaynnissa/$p" || continue
-    printf '  käynnissä: %s, %d min, %.70s\n' "$nimi" $(( ($(nyt) - alku) / 60 )) "$komento"
+    IFS=$'\t' read -r nimi alku komento ulommat yli < "$ajot/kaynnissa/$p" || continue
+    printf '  käynnissä: %s%s, %d min%s, %.70s\n' "$nimi" "$(missa_ajossa "$ulommat")" $(( ($(nyt) - alku) / 60 )) "${yli:+, rajan yli}" "$komento"
+  done
+  ajorivit | awk -F'\t' '$1 == "odottaa"' | while IFS=$'\t' read -r _ _ nimi alku komento ulommat; do
+    printf '  odottaa: %s%s, %s\n' "$nimi" "$(missa_ajossa "$ulommat")" "$(odotuksen_syy "$komento")"
   done
   jono | while IFS=$'\t' read -r tarkeys _ _ nimi raja komento; do
     printf '  jonossa: %s, tärkeys %s%s, %.70s\n' "$nimi" "$tarkeys" "$(muisti "$raja" >/dev/null 2>&1 || echo ", odottaa muistia ($raja Mt)")" "$komento"
@@ -1441,7 +1499,7 @@ lopeta() {
   nimet_selitteella "toisessa tmux-istunnossa" "  " <<<"$siirretyt"
   nimet_selitteella "taustalla" "  " <<<"$taustalla"
   if [ "$kylla" = 0 ]; then
-    read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
+    read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus || [ -n "$vastaus" ] || virhe "ei suljettu, koska vahvistusta ei saatu"
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
@@ -1479,7 +1537,7 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   grep -Fxq -- "$nimi" <<<"$nimet" || virhe "istuntoa ei ole: $nimi. Istunnot: $(tr '\n' ' ' <<<"$nimet")"
   kokoonpanossa_on "$nimi" || agentin_ruutu "$nimi" >/dev/null || virhe "$nimi on oma ikkunasi, ei tiimin istunto: sulje se itse"
   if [ "$2" = 0 ]; then
-    read -r -p "Suljetaanko $nimi? Keskeneräinen työ jää työpuihin, mutta tiimi jatka ei palauta istuntoa. [k/E] " vastaus || true
+    read -r -p "Suljetaanko $nimi? Keskeneräinen työ jää työpuihin, mutta tiimi jatka ei palauta istuntoa. [k/E] " vastaus || [ -n "$vastaus" ] || virhe "ei suljettu, koska vahvistusta ei saatu"
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
