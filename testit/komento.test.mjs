@@ -317,6 +317,43 @@ test('jatka palauttaa vain päättyneet ja kadonneet istunnot', async t => {
   await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-1', 'lisays-2']); assert.equal(y.kutsut().length, 5)
 })
 
+test('lopeta <ikkuna> sulkee yhden agentin, eikä jatka palauta sitä', async t => {
+  const y = ymparisto(t); await y.kaynnista('2')
+  y.tmux('new-session', '-d', '-s', `${y.istunto}-katselu-1`, '-t', `=${y.istunto}`) // katselu ei saa pitää ikkunaa hengissä
+  const ennen = y.kokoonpano()
+  assert.match(y.ok('lopeta', 'lisays-1', { syote: 'e\n' }), /Ei suljettu/); assert.match(y.ok('lopeta', 'lisays-1'), /Ei suljettu/) // ei vastausta
+  for (const vika of [['lisays'], ['lisays-.'], ['--outo'], ['bugijahti', 'katselmus']]) assert.equal(y.aja('lopeta', ...vika, '--kylla').koodi, 1, vika.join(' '))
+  assert.match(y.aja('lopeta', 'lisays', '--kylla').virhe, /istuntoa ei ole: lisays\. Istunnot: katselmus bugijahti lisays-1 lisays-2/)
+  assert.equal(y.ikkunat().length, 4); assert.deepEqual(y.kokoonpano(), ennen)
+
+  assert.match(y.ok('lopeta', 'lisays-1', { syote: 'k\n' }), /Suljettu ja poistettu kokoonpanosta: lisays-1/)
+  assert.match(y.ok('lopeta', '--kylla', 'Koe repo.v1: bugijahti'), /kokoonpanosta: bugijahti/) // myös istunnon koko nimi kelpaa
+  assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-2']); assert.deepEqual(y.kokoonpano(), [ennen[0], ennen[3]])
+  assert.deepEqual(y.agentit(), { katselmus: 'odottaa', 'lisays-2': 'odottaa' })
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 0 istuntoa/); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-2'])
+
+  await y.kaynnista('--jahti', 'Uusi') // saman roolin saa takaisin uutena istuntona
+  assert.deepEqual(y.ikkunat().sort(), ['bugijahti', 'katselmus', 'lisays-2']); assert.notEqual(y.kokoonpano()[2][1], ennen[1][1])
+})
+
+test('lopeta <ikkuna>: kaatunut agentti, suljettu tiimi ja viimeinen ikkuna', async t => {
+  const y = ymparisto(t); assert.match(y.aja('lopeta', 'katselmus', '--kylla').virhe, /istuntoa ei ole: katselmus/) // tiimiä ei ole ollut
+  await y.kaynnista('1')
+  await y.sulje('bugijahti'); y.ok('lopeta', 'bugijahti', '--kylla'); assert.deepEqual(y.agentit(), { katselmus: 'odottaa', 'lisays-1': 'odottaa' })
+  y.ok('lopeta', '--kylla'); y.ok('lopeta', 'lisays-1', '--kylla') // suljetusta tiimistä poistuu vain kokoonpanon rivi
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 1 istunto /); await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus'])
+  y.ok('lopeta', 'katselmus', '--kylla'); assert.equal(y.tmux('list-sessions'), ''); assert.deepEqual(y.agentit(), {})
+  assert.equal(y.aja('jatka', '--ei-liity').koodi, 1); assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/)
+})
+
+test('lopeta <ikkuna> kertoo istunnolle jääneistä lukoista mutta ei vapauta niitä', async t => {
+  const y = ymparisto(t), nimi = 'Koe repo.v1: lisays-1'; await y.kaynnista('1')
+  y.ok('vuoro', 'ota', nimi); y.ok('selain', 'ota', nimi)
+  assert.doesNotMatch(y.ok('lopeta', 'bugijahti', '--kylla'), /Huom/)
+  assert.match(y.ok('lopeta', 'lisays-1', '--kylla'), /merge-vuoro jäi[^\n]*tiimi vuoro vapauta "Koe repo\.v1: lisays-1"\nHuom: selaimen lukko jäi/)
+  assert.match(y.ok('vuoro', 'tila'), /lisays-1/); y.ok('vuoro', 'vapauta', nimi); y.ok('selain', 'vapauta', nimi)
+})
+
 test('lopeta kysyy ensin ja sulkee myös katselut', async t => {
   const y = ymparisto(t); assert.match(y.ok('lopeta'), /ei ole käynnissä/)
   await y.kaynnista('--ei-jahtia', '0'); y.tmux('new-session', '-d', '-s', `${y.istunto}-katselu-1`, '-t', `=${y.istunto}`)
