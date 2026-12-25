@@ -71,8 +71,8 @@ function agynTunnus() { // agy käynnistää tilarivin yleensä komentotulkin ka
 // Syötteessä on myös tilin tietoja (sähköposti, käyttöraja): niistä ei tallenneta mitään.
 function kirjaaTila(t, tilakansio, nimi) {
   const polku = tilatiedosto(tilakansio, nimi), ennen = lueJson(polku) ?? {}
-  const pid = agynTunnus(), nyt = { sid: t.conversation_id || ennen.sid || '', // tunnisteeton syöte ei saa hävittää keskustelua: tiimi jatka tarvitsee sen
-     tila: t.agent_state ?? '', lupa: t.tool_confirmation_pending === true }
+  const sid = t.conversation_id || ennen.sid || '' // tunnisteeton syöte ei saa hävittää keskustelua: tiimi jatka tarvitsee sen
+  const pid = agynTunnus(), nyt = { sid, tila: t.agent_state ?? '', lupa: t.tool_confirmation_pending === true }
   const sama = ennen.sid === nyt.sid && ennen.tila === nyt.tila && ennen.lupa === nyt.lupa
   kirjoita(polku, JSON.stringify({ kaynnistetty: ennen.kaynnistetty ?? Date.now(), ...nyt, pid, hetki: kaynnistyshetki(pid), vaihtui: sama ? ennen.vaihtui : Date.now() }))
   // Viesti, jota ei voitu toimittaa kesken kysymyksen tai kirjoittamisen, toimitetaan, kun tila vaihtuu.

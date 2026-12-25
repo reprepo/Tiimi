@@ -109,9 +109,9 @@ function aliagentit(sid, vanhempiElossa, alkaen, muisti, nyt, syvyys = 1) {
     const hiljaa = nyt - ast.mtimeMs, t = lueKokonaan(polku, ast)
     // Vuoro voi päättyä myös taustatyön odotukseen: valmis vasta, kun tulos on luovutettu tai loki on hiljentynyt.
     const valmis = t.paattyi && (t.luovutti || hiljaa > 120e3)
-    const omat = syvyys < 3 ? aliagentit(a.id, vanhempiElossa, alkaen, muisti, nyt, syvyys + 1) : [] // lastaan odottavan oma loki ei kasva
-    const tila = valmis ? 'valmis' : vanhempiElossa && ((hiljaa < HILJAA_ENINTAAN_MS && ast.mtimeMs > alkaen) || joukossaToissa(omat)) ? 'toissa' : 'keskeytynyt'
-    if (tila === 'toissa' || hiljaa < VALMIS_NAKYY_MS || joukossaToissa(omat)) kaikki.push([{ id: a.id, kuvaus: a.kuvaus, tyyppi: '', syvyys, tila, aika: Math.round(ast.mtimeMs), ...muisti(polku, ast, valmis) }, ...omat])
+    const omat = syvyys < 3 ? aliagentit(a.id, vanhempiElossa, alkaen, muisti, nyt, syvyys + 1) : [], odottaaLasta = joukossaToissa(omat) // silloin oma loki ei kasva
+    const tila = valmis ? 'valmis' : vanhempiElossa && ((hiljaa < HILJAA_ENINTAAN_MS && ast.mtimeMs > alkaen) || odottaaLasta) ? 'toissa' : 'keskeytynyt'
+    if (tila === 'toissa' || hiljaa < VALMIS_NAKYY_MS || odottaaLasta) kaikki.push([{ id: a.id, kuvaus: a.kuvaus, tyyppi: '', syvyys, tila, aika: Math.round(ast.mtimeMs), ...muisti(polku, ast, valmis) }, ...omat])
   }
   return rajaaAliagentit(kaikki)
 }
@@ -120,10 +120,10 @@ export function lahde(tilakansio, muisti, nyt) {
   return nimi => {
     const s = lueJson(tilatiedosto(tilakansio, nimi)) ?? {}
     const sid = /^[\w-]+$/.test(s.sid ?? '') ? s.sid : ''
-    const jumissa = nyt - (s.kaynnistetty ?? nyt) > KAYNNISTYS_KESTAA_MS
-    if (!sid) return { sid: '', elossa: false, alkoi: s.kaynnistetty ?? 0, loki: null, alit: [], tila: ['odottaa', ''], jumissa }
+    const kaynnistetty = s.kaynnistetty ?? 0, jumissa = nyt - (s.kaynnistetty ?? nyt) > KAYNNISTYS_KESTAA_MS
+    if (!sid) return { sid: '', elossa: false, alkoi: kaynnistetty, loki: null, alit: [], tila: ['odottaa', ''], jumissa }
     const kaynnissa = s.pid > 0 && elossa(s.pid, s.hetki)
-    const alit = aliagentit(sid, kaynnissa, s.kaynnistetty ?? 0, muisti, nyt)
+    const alit = aliagentit(sid, kaynnissa, kaynnistetty, muisti, nyt)
     const st = tiedot(loki(sid))
     let tila = ['odottaa', '']
     if (s.lupa) tila = ['tarvitsee', 'lupapyyntö']
@@ -131,6 +131,6 @@ export function lahde(tilakansio, muisti, nyt) {
     else if (s.tila === 'error') tila = ['tarvitsee', 'virhe']
     else if (s.tila !== 'idle' && st && lueKokonaan(loki(sid), st).kysymys) tila = ['tarvitsee', 'kysymys']
     else if (s.tila !== 'idle' || alit.some(a => a.tila === 'toissa')) tila = ['toissa', '']
-    return { sid, elossa: kaynnissa, alkoi: Math.max(s.vaihtui ?? 0, s.pid === -1 || !kaynnissa ? s.kaynnistetty ?? 0 : 0), loki: loki(sid), alit, tila, jumissa, kaynnistyy: s.pid === -1 }
+    return { sid, elossa: kaynnissa, alkoi: Math.max(s.vaihtui ?? 0, kaynnissa ? 0 : kaynnistetty), loki: loki(sid), alit, tila, jumissa, kaynnistyy: s.pid === -1 }
   }
 }

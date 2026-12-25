@@ -48,11 +48,11 @@ function piirraLista(leveys, korkeus) {
   return [ulos, nappainrivi([kaikki.length > tilaa && `${i + 1}/${kaikki.length}`, '↑↓ valitse', 'Enter lue', 'q lopeta', 'a avaa istunto'], leveys)]
 }
 
-// Riviä ei enää ole listassa. Valmis aliagentti poistuu siitä hetken päästä, mutta jos koko agentti puuttuu, se on suljettu.
-const poistunut = r => t.agentit.some(a => a.nimi === r.avain.split('/')[0]) ? r : { ...r, a: { ...r.a, tila: 'suljettu', syy: '' } }
+// Avoin rivi voi puuttua listasta. Valmis aliagentti poistuu siitä hetken päästä, mutta jos koko agentti puuttuu, se on suljettu.
+const avoinRivi = r => t.agentit.some(a => a.nimi === r.avain.split('/')[0]) ? r : { ...r, a: { ...r.a, tila: 'suljettu', syy: '' } }
 
 function piirraLuku(leveys, korkeus) {
-  const r = rivit().find(x => x.avain === n.avoinna.avain) ?? poistunut(n.avoinna), raportit = sisalto.raportit
+  const r = avoinRivi(n.avoinna), raportit = sisalto.raportit
   const valittu = raportit[n.raportti], onRaportit = n.valilehti === 'raportit'
   const nimi = lyhenna(r.syvyys ? `${r.ikkuna || r.avain.split('/')[0]} › ${r.otsikko}` : r.otsikko, Math.max(10, leveys - 40))
   const teksti = onRaportit

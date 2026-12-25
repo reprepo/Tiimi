@@ -40,14 +40,13 @@ const tiimiKomento = async ($: EngineInterface, arvot: string[]) => {
 }
 
 const haeLoki = async ($: EngineInterface) => {
-  let { valinta } = await read($, nakyma)
-  if (!valinta) return
-  const vanha = avainOf(valinta), nyt = (await read($, tiimi))?.agentit.find(a => a.nimi === valinta?.nimi)
-  if (!valinta.ali && nyt?.sid) valinta = { ...valinta, sid: nyt.sid } // /clear vaihtaa istunnon tunnisteen
-  const avoin = valinta
-  const paivitaNakyma = (muutos: Partial<Nakyma>) => update($, nakyma, n => (n.valinta && avainOf(n.valinta) === vanha ? { ...n, valinta: avoin, ...muutos } : n))
+  const { valinta: vanha } = await read($, nakyma)
+  if (!vanha) return
+  const nyt = (await read($, tiimi))?.agentit.find(a => a.nimi === vanha.nimi)
+  const valinta = !vanha.ali && nyt?.sid ? { ...vanha, sid: nyt.sid } : vanha // /clear vaihtaa istunnon tunnisteen
+  const paivitaNakyma = (muutos: Partial<Nakyma>) => update($, nakyma, n => (n.valinta && avainOf(n.valinta) === avainOf(vanha) ? { ...n, valinta, ...muutos } : n))
   try {
-    const loki = JSON.parse(await tiimiKomento($, ['lue', avoin.sid, ...(avoin.ali ? [avoin.ali] : [])])) as Loki
+    const loki = JSON.parse(await tiimiKomento($, ['lue', valinta.sid, ...(valinta.ali ? [valinta.ali] : [])])) as Loki
     await paivitaNakyma({ loki, virhe: null })
   } catch (v) { // edellinen sisältö jää näkyviin
     $.ui.log(`tiimi-agentit: ${virheteksti(v)}`)
