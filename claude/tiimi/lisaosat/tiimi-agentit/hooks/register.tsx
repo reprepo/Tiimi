@@ -20,6 +20,9 @@ const nakyma = atom({ plugin: 'tiimi-agentit', key: 'nakyma' } as const, TYHJA)
 const virheteksti = (v: unknown) => (v instanceof Error ? v.message : String(v))
 const avainOf = (v: Valinta) => (v.ali ? `${v.sid}/${v.ali}` : v.sid)
 
+const paneeliAuki = async ($: EngineInterface) => (await $.ui.panes()).some(p => p.id === PANEELI)
+const alkuun = ($: EngineInterface) => $.ui.scroll({ in: PANEELI, to: 'start' }).catch(() => undefined) // vieritys on vain mukavuus
+
 let juuri: string | null = null // projektin pääkopio, kun tämä istunto on johtaja
 let hakemisto = ''
 let ajastin: { cancel: () => void } | null = null
@@ -58,7 +61,7 @@ const ilmoita = async ($: EngineInterface, nyt: Tiimi) => {
   else for (const i of raportit) $.ui.toast(lyhenna(`Raportti: ${i.teksti}`, 200), { timeoutMs: 6000 })
   if (raportit.length) {
     const { valinta } = await read($, nakyma)
-    const avoin = valinta && (await $.ui.panes()).some(p => p.id === PANEELI) ? avainOf(valinta) : null
+    const avoin = valinta && (await paneeliAuki($)) ? avainOf(valinta) : null
     await update($, uudet, u => [...new Set([...u, ...raportit.map(i => i.agentti ?? '')])].filter(a => a && a !== avoin))
   }
 }
@@ -79,7 +82,7 @@ const paivita = async ($: EngineInterface) => {
     await update($, uudet, u => { const jaljella = listassa(nyt, u); return jaljella.length === u.length ? u : jaljella })
     virheita = 0
     if (await read($, vanhentunut)) await update($, vanhentunut, () => false)
-    if ((await $.ui.panes()).some(p => p.id === PANEELI)) await haeLoki($)
+    if (await paneeliAuki($)) await haeLoki($)
   } finally {
     kesken = false
   }
@@ -93,7 +96,7 @@ const tarkista = async ($: EngineInterface) => {
   juuri = r.stdout.trim()
   ajastin = $.clock.every(VALI_MS, async () => {
     kierros += 1
-    const tarkka = (await read($, auki)) || (await $.ui.panes()).some(p => p.id === PANEELI)
+    const tarkka = (await read($, auki)) || (await paneeliAuki($))
     if (tarkka || kierros % 2 === 0) await paivitaTaiKerro($)
   })
   await paivitaTaiKerro($)
@@ -214,11 +217,11 @@ export const register: Register = on => {
     const nayta = (nro: number) => async () => {
       // Uusimman kohdalla tunniste on tyhjä: näkymä seuraa uusia raportteja.
       await update($, nakyma, m => ({ ...m, raportti: nro <= 0 ? null : raportit[nro]?.id ?? null }))
-      await $.ui.scroll({ in: PANEELI, to: 'start' }).catch(() => undefined) // vieritys on vain mukavuus
+      await alkuun($)
     }
     const vaihda = (valilehti: Nakyma['valilehti']) => async () => {
       await update($, nakyma, m => ({ ...m, valilehti }))
-      await $.ui.scroll({ in: PANEELI, to: 'start' }).catch(() => undefined) // vieritys on vain mukavuus
+      await alkuun($)
     }
     return (
       <Box flexDirection="column">

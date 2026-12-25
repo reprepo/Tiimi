@@ -2,6 +2,8 @@
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs'
 
 export const lueJson = polku => { try { return JSON.parse(readFileSync(polku, 'utf8')) } catch { return null } }
+/** Tekstitiedoston sisältö; tyhjä, jos tiedostoa ei ole. */
+export const lueTeksti = polku => { try { return readFileSync(polku, 'utf8') } catch { return '' } }
 export const listaa = polku => { try { return readdirSync(polku) } catch { return [] } }
 export const tiedot = polku => { try { return statSync(polku) } catch { return null } }
 const MUOTOILU = /\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g // terminaalin värit ja otsikot

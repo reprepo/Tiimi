@@ -262,6 +262,7 @@ avaa() {
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
   ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
   terminaalissa
+  local kokoonpanossa=0; if kokoonpanossa_on "$nimi"; then kokoonpanossa=1; fi
   sulje_katselut 0 # suljetun terminaalin jälkeen jääneet
   trap 'tmux kill-session -t "=$katselu" 2>/dev/null || true' EXIT
   trap 'exit 129' HUP; trap 'exit 143' TERM
@@ -270,14 +271,16 @@ avaa() {
   env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option status-right-length 60 \; \
     set-option status-right " Ctrl-b d: takaisin johtajan luo " \; select-window -t "=$katselu:=$nimi" || tulos=$?
+  if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>
   return "$tulos"
 }
 
-# sulje_katselut [<katsojia>]: kaikki katseluistunnot, tai vain ne, joilla on näin monta katsojaa.
+# sulje_katselut [<katsojia>] [<ikkuna>]: kaikki katseluistunnot, tai vain ne, joilla on näin monta katsojaa tai jotka näyttävät ikkunaa.
 sulje_katselut() {
   local nimi katsojia # nimessä voi olla välilyöntejä, joten se on rivin viimeisenä
   { tmux list-sessions -F '#{session_attached} #{session_name}' 2>/dev/null || true; } | while read -r katsojia nimi; do
     case "$nimi" in "$istunto-katselu-"*) ;; *) continue ;; esac
+    if [ -n "${2:-}" ] && [ "$(tmux display-message -p -t "=$nimi:" '#{window_name}' 2>/dev/null)" != "$2" ]; then continue; fi
     if [ -z "${1:-}" ] || [ "$katsojia" = "$1" ]; then tmux kill-session -t "=$nimi" 2>/dev/null || true; fi
   done
 }
@@ -841,6 +844,14 @@ gemini_uudestaan() { # tunniste säilyy, mutta istunto näkyy käynnistyvänä e
 # Oletusluvilla komennot ajetaan hiekkalaatikossa, josta ei pääse työpuihin, tmuxiin eikä verkkoon.
 gemini_luvat_riittavat() { [ "${1:-oletus}" = always-proceed ] || [ "$(node "$OSAT/tilarivi.mjs" --luvat)" = always-proceed ]; }
 
+# merkitse_aiemmaksi <lukkokansio> <istunto>: saman nimen uusi istunto ei saa pitää edellisen lukkoa omanaan, koska edellisen merge
+# voi olla kesken. Lukko jää voimaan ja vanhenee ajallaan. Ajetaan lukittuna.
+merkitse_aiemmaksi() {
+  if [ "$(haltija "$1")" != "$2" ]; then return 0; fi
+  printf '%s\n' "$2 (aiempi istunto)" > "$1/kuka"
+  echo "Huom: $(basename "$1")-lukko jäi aiemmalle istunnolle. Kun mitään ei ole kesken: tiimi $(basename "$1") vapauta \"$2 (aiempi istunto)\""
+}
+
 # kirjaa_kokoonpano <ikkuna> [<rivi>]: korvaa ikkunan rivin tai poistaa sen; ajetaan lukittuna
 kirjaa_kokoonpano() {
   { grep -v "^$1"$'\t' "$kokoonpano" 2>/dev/null || true; if [ -n "${2:-}" ]; then printf '%s\n' "$2"; fi; } > "$kokoonpano.uusi"
@@ -961,6 +972,8 @@ kaynnista() {
     tunniste="$(uusi_tunniste)"
     ajo="$(komentorivi "$nimi" "$tunniste" "$kehote" "$lupatila" 0)"
     if [ "$kuiva" = 1 ]; then echo "[$nimi] (cd $juuri && $ajo)"; continue; fi
+    lukittuna vuoro merkitse_aiemmaksi "$vuorolukko" "$repo: $nimi"
+    lukittuna selain merkitse_aiemmaksi "$selainlukko" "$repo: $nimi"
     lukittuna kokoonpano kirjaa_kokoonpano "$nimi" "$(printf '%s\t%s\t%s\t%s' "$nimi" "$tunniste" "$lupatila" "$kehote")"
     [ "$valittu" = claude ] || gemini_alusta "$nimi"
     echo "  $nimi käynnistyy."
@@ -1007,6 +1020,8 @@ jatka() {
   if [ "$liity" = 1 ]; then liity_istuntoon; else echo "Liity: tiimi liity"; fi
 }
 
+kokoonpanossa_on() { cut -f1 "$kokoonpano" 2>/dev/null | grep -Fx -- "$1" >/dev/null; }
+
 # lopeta [<ikkuna>] [--kylla]: koko tiimi tai yksi agentti
 lopeta() {
   local nimi="" kylla=0 vastaus
@@ -1043,7 +1058,10 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   kaynnistysvuoro
   # Kokoonpano ensin: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
-  if on_kaynnissa && ikkuna_on "$nimi"; then tmux kill-window -t "=$istunto:=$nimi"; fi
+  if on_kaynnissa && ikkuna_on "$nimi"; then
+    sulje_katselut "" "$nimi" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
+    tmux kill-window -t "=$istunto:=$nimi"
+  fi
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.
   if [ "$(haltija "$vuorolukko")" = "$repo: $nimi" ]; then echo "Huom: merge-vuoro jäi istunnolle. Tarkista, jäikö merge kesken, ja vapauta: tiimi vuoro vapauta \"$repo: $nimi\""; fi

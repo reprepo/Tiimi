@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tila } from './agentit.mjs'
 import { tapahtumat } from './esitys.mjs'
-import { listaa, lueJson } from './perus.mjs'
+import { listaa, lueJson, lueTeksti } from './perus.mjs'
 
 const [tilakansio, repo, istunto, valinta] = process.argv.slice(2)
 const VALI_MS = Number(process.env.TIIMI_SEURANTAVALI_MS) || 4000
@@ -37,6 +37,5 @@ for (;;) {
   }
   if (heti) { console.log('Ei uusia viestejä eikä tapahtumia.'); break }
   await new Promise(r => setTimeout(r, VALI_MS))
-  let haltija = ''; try { haltija = readFileSync(vartija, 'utf8') } catch { /* tilakansio poistettiin */ }
-  if (haltija !== String(process.pid)) { console.log('Uudempi seuranta korvasi tämän. Älä käynnistä uutta.'); break }
+  if (lueTeksti(vartija) !== String(process.pid)) { console.log('Uudempi seuranta korvasi tämän. Älä käynnistä uutta.'); break }
 }
