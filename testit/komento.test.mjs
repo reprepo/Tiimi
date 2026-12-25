@@ -791,7 +791,7 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
   y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`); y.tmux('break-pane', '-d', '-s', lis.id, '-t', `=${y.istunto}:`, '-n', 'lisays-1'); sama('vanha merkintä', K, L)
   poista('@tiimi'); for (const { id } of [kats, lis]) y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna'); y.tmux('split-window', '-d', '-b', '-t', lis.id, `'${SLEEP}' 60`); sama('vanhan version merkitsemätön ja jaettu', K, L)
   y.tmux('set-option', '-p', '-t', kats.id, '@tiimi', 'katselmus'); sama('väliversion osittain merkitsemä', K, L)
-  y.tmux('kill-pane', '-t', lis.id); sama('käyttäjän ikkuna, jossa ei ole agenttia', K)
+  y.tmux('kill-pane', '-t', lis.id); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'lisays-1', 'bash', '-c', `'${SLEEP}' 60; exec bash`); sama('käyttäjän ikkunat, joissa ei ole agenttia', K)
 })
 
 test('käyttäjän tmux-istunto, jolla on tiimin nimi, ei ole tiimi eikä sulkeudu', async t => {
@@ -837,8 +837,8 @@ test('käyttäjän komennolla avaama Claude ei vie agentin keskustelua, vaikka t
   oma.stdin.end('sulje\n'); await new Promise(r => oma.on('close', r)); y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.deepEqual(y.kokoonpano(), alussa)
 })
 
-test('käyttäjän samanniminen ikkuna säilyy, vaikka agenttien ruudut on suljettu', async t => {
-  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', 'bash --norc')
+for (const [kuvaus, ...komento] of [['komentorivi', 'bash --norc'], ['ohjelma, jonka jälkeen jää komentorivi', 'bash', '-c', `'${SLEEP}' 60; exec bash`]]) test(`käyttäjän samanniminen ikkuna (${kuvaus}) säilyy, vaikka agenttien ruudut on suljettu`, async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', ...komento)
   for (const n of ['katselmus', 'lisays-1']) y.tmux('kill-window', '-t', `=${y.istunto}:=${n}`)
   y.tmux('rename-window', '-t', `=${y.istunto}:=oma`, 'lisays-1'); const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}:`, '-F', '#{@tiimi}|#{pane_pid}')), oma = ruudut(); assert.equal(oma.length, 1)
   y.ok('lopeta', '--kylla'); assert.deepEqual(ruudut(), oma)

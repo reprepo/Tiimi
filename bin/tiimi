@@ -279,8 +279,8 @@ avaa_ikkuna() {
   virhe "tmux-istuntoa ei voitu avata: $ilmoitus"
 }
 
-# Tmux vastaa 1, jos ruutu avattiin funktion komentorivi tuloksella.
-AVATTU_AGENTILLE='#{m:bash -c *exec bash*,#{pane_start_command}}'
+# Tmux vastaa 1, jos ruutu avattiin tiimin omalla komennolla: Claude, Gemini tai pitkän toimeksiannon tiedosto.
+AVATTU_AGENTILLE='#{m/r:^bash -c .*( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=|/tiimi/komennot/),#{pane_start_command}}'
 # Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan tai siirtää ruudun, jopa toiseen tmux-istuntoon, joten
 # ruutu on merkitty. Vanha versio jätti ruutuja merkitsemättä: silloin agentti on ikkunansa vanhin ruutu, joka avattiin agentin
 # käynnistyskomennolla. Muu samanniminen ikkuna on käyttäjän oma.
