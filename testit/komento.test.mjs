@@ -1007,6 +1007,18 @@ test('tiimi katso: hoitunut asia poistuu ilmoitusriviltä, muut jäävät', asyn
   kysy(); await odota(() => !/kysymys/.test(rivi()), 'rivi tyhjenee')
 })
 
+test('tiimi katso: äänimerkki kuuluu päätettävästä mutta ei raportista', async t => {
+  const y = ymparisto(t), agy = join(y.juuri, 'agy'), lokit = join(agy, 'brain/sid-1/.system_generated/logs'), loki = join(lokit, 'transcript.jsonl'), tuloste = join(y.juuri, 'tuloste')
+  mkdirSync(lokit, { recursive: true }); mkdirSync(join(y.tila, 'gemini'), { recursive: true }); writeFileSync(join(y.tila, 'ohjelma'), 'gemini\n'); writeFileSync(join(y.tila, 'kokoonpano.tsv'), 'lisays-1\t-\tauto\t/lisays\n')
+  const raportti = (n, teksti) => `${JSON.stringify({ type: 'PLANNER_RESPONSE', created_at: `2026-01-01T10:00:0${n}Z`, step_index: n, content: teksti })}\n`
+  writeFileSync(loki, raportti(1, 'Vanha')); writeFileSync(join(y.tila, 'gemini/lisays-1.json'), JSON.stringify({ kaynnistetty: Date.now(), sid: 'sid-1', pid: process.pid, tila: 'idle' }))
+  y.tmux('new-session', '-d', '-s', 'oma', '-x', '80', '-y', '20', '-c', y.repo, `TIIMI_GEMINI_KOTI='${agy}' '${KOMENTO}' katso`)
+  const kuva = () => y.tmux('capture-pane', '-p', '-t', '=oma:'), aania = () => readFileSync(tuloste, 'latin1').split('\x07').length - 1
+  await odota(() => kuva().includes('q lopeta'), 'näkymä'); y.tmux('pipe-pane', '-t', '=oma:', `cat > '${tuloste}'`)
+  vaihda(loki, raportti(1, 'Vanha') + raportti(2, `Uusi raportti\n\n${'pitkä teksti '.repeat(100)}`)); await odota(() => rivit(kuva()).at(-2)?.startsWith('lisays-1: Uusi raportti'), 'raportin ilmoitus'); assert.equal(aania(), 0)
+  vaihda(join(y.tila, 'paatokset.tsv'), '1\ta\tYksi?\n'); await odota(() => aania() === 1, 'äänimerkki'); assert.match(kuva(), /uusi kysymys/)
+})
+
 test('tiimi katso: avoin raportti säilyy, kun Gemini-istunto aloitetaan alusta eikä sillä ole vielä tunnistetta', async t => {
   const y = ymparisto(t), agy = join(y.juuri, 'agy'), lokit = join(agy, 'brain/sid-1/.system_generated/logs'), kirjaa = s => vaihda(join(y.tila, 'gemini/lisays-1.json'), JSON.stringify({ kaynnistetty: Date.now(), ...s }))
   mkdirSync(lokit, { recursive: true }); mkdirSync(join(y.tila, 'gemini'), { recursive: true }); writeFileSync(join(y.tila, 'ohjelma'), 'gemini\n'); writeFileSync(join(y.tila, 'kokoonpano.tsv'), 'lisays-1\t-\tauto\t/lisays\n')
