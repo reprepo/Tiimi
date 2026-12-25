@@ -267,6 +267,24 @@ function palvelimenIkkunat(palvelin, istunto, tilakansio) {
 // Sama merkintä on myös tmux-palvelimen komentorivillä, jos tiimi käynnisti sen.
 const kaynnistiRuutu = (pid, tilakansio) => !komentorivilla(pid) && [`@tiimi_tila ${tilanTunnus(tilakansio)} `, `${tilakansio}/komennot/`].some(x => lueTeksti(`/proc/${pid}/cmdline`).includes(x))
 
+// Agentin keskustelun tunniste (sid), sen oma taustaistunto (tyo) ja taustaistunto, jonka käyttäjä on voinut avata itse (ehka).
+function taustaistunto({ nimi, viimeksi, istunto, kaatunut, muistettuTyo, lopetettu, tilakansio, taustalla }) {
+  // Taustalle siirtynyt agentti työskentelee omassa istunnossaan, ja ruudun istunto näyttää joutilaalta. Taustatyö on agentin vain, jos agentin
+  // ruutu on viitannut siihen: käyttäjä voi jatkaa suljetun agentin keskustelua itse ja siirtää sen taustalle. Prosessipuukaan ei kerro
+  // omistajaa: kaikkien taustaistunnot ovat sen agentin alla, joka siirtyi taustalle ensimmäisenä.
+  const ruudunTyo = (istunto ?? kaatunut)?.parkedJobId
+  // Komento /background <tehtävä> päättää ruudun Clauden, eikä viittausta jää. Siirto on silloin agentin, jos agentti päättyi juuri siihen:
+  // ruudun komento kirjaa hetken (bin/tiimi, komentorivi). Myöhemmän siirron, myös saman ketjun, teki käyttäjä.
+  const paattyi = istunto ? 0 : tiedot(join(tilakansio, `paattyi-${nimi}`))?.mtimeMs ?? 0, siirretty = paattyi ? siirto(viimeksi) : null
+  const paattyiSiirtoon = siirretty && siirretty.aika > paattyi - 3000 && siirretty.aika < paattyi + 1000 // siirto tehdään ennen päättymistä, mutta aikaleimat ovat kuormassa olleet 0,3 s väärässä järjestyksessä
+  const jatko = ruudunTyo ? jatkunut(viimeksi) : paattyiSiirtoon ? siirretty.uusi : viimeksi, tyonumero = ruudunTyo || (!istunto && !lopetettu && muistettuTyo)
+  // Ruutu voi myös vain näyttää käynnissä olevaa taustaistuntoa: claude --resume avaa sen itsensä.
+  const tyo = tyonumero ? taustalla.find(s => s.jobId === tyonumero) : paattyiSiirtoon ? !lopetettu && taustalla.find(s => s.sessionId === jatko) : istunto && taustalla.find(s => s.jobId === muistettuTyo && s.sessionId === jatko)
+  // Keskustelu on käynnissä taustalla, mutta siirtäjä voi olla käyttäjä: siitä vain kerrotaan.
+  const uusin = istunto || tyo ? '' : jatkunut(jatko), ehka = uusin && taustalla.find(s => s.sessionId === uusin && s.jobId !== muistettuTyo)
+  return { sid: tyo?.sessionId ?? jatko, tyo, ehka }
+}
+
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
 function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
   const kaikki = elavatIstunnot(), elavat = kaikki.filter(s => s.kind !== 'bg'), taustalla = kaikki.filter(s => s.kind === 'bg'), oma = dirname(tilakansio), omaRepo = s => omassaRepossa(s.cwd, oma)
@@ -292,22 +310,9 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
     // Agentin prosessi on päättynyt (esim. kone käynnistettiin uudelleen): saman keskustelun voi olla avannut käyttäjä.
     } else if (!lopetettu && (!prosessi || elossa(prosessi.pid, prosessi.hetki))) istunto = muut.find(s => sama(s) && omaRepo(s)) ?? muut.find(s => s.sessionId === tunniste) ?? muut.find(nimetty)
     // Kaatuneen istunnon tiedosto jää: siitä näkee tunnisteen, vaikka kukaan ei olisi lukenut tilaa vaihdon jälkeen.
-    const kaatunut = !istunto && prosessi ? lueJson(join(KOTI, 'sessions', `${prosessi.pid}.json`)) : null
-    const viimeksi = istunto?.sessionId ?? (kaatunut?.procStart === prosessi?.hetki ? kaatunut?.sessionId : null) ?? viimeisin ?? tunniste
-    // Taustalle siirtynyt agentti työskentelee omassa istunnossaan, ja ruudun istunto näyttää joutilaalta. Taustatyö on agentin vain, jos agentin
-    // ruutu on viitannut siihen: käyttäjä voi jatkaa suljetun agentin keskustelua itse ja siirtää sen taustalle. Prosessipuukaan ei kerro
-    // omistajaa: kaikkien taustaistunnot ovat sen agentin alla, joka siirtyi taustalle ensimmäisenä.
-    const ruudunTyo = istunto ? istunto.parkedJobId : kaatunut?.procStart === prosessi?.hetki && kaatunut?.parkedJobId
-    // Komento /background <tehtävä> päättää ruudun Clauden, eikä viittausta jää. Siirto on silloin agentin, jos agentti päättyi juuri siihen:
-    // ruudun komento kirjaa hetken (bin/tiimi, komentorivi). Myöhemmän siirron, myös saman ketjun, teki käyttäjä.
-    const paattyi = istunto ? 0 : tiedot(join(tilakansio, `paattyi-${nimi}`))?.mtimeMs ?? 0, siirretty = paattyi ? siirto(viimeksi) : null
-    const paattyiSiirtoon = siirretty && siirretty.aika > paattyi - 3000 && siirretty.aika < paattyi + 1000 // siirto tehdään ennen päättymistä, mutta aikaleimat ovat kuormassa olleet 0,3 s väärässä järjestyksessä
-    const jatko = ruudunTyo ? jatkunut(viimeksi) : paattyiSiirtoon ? siirretty.uusi : viimeksi, tyonumero = ruudunTyo || (!istunto && !lopetettu && muistettuTyo)
-    // Ruutu voi myös vain näyttää käynnissä olevaa taustaistuntoa: claude --resume avaa sen itsensä.
-    const tyo = tyonumero ? taustalla.find(s => s.jobId === tyonumero) : paattyiSiirtoon ? !lopetettu && taustalla.find(s => s.sessionId === jatko) : istunto && taustalla.find(s => s.jobId === muistettuTyo && s.sessionId === jatko)
-    // Keskustelu on käynnissä taustalla, mutta siirtäjä voi olla käyttäjä: siitä vain kerrotaan.
-    const uusin = istunto || tyo ? '' : jatkunut(jatko), ehka = uusin && taustalla.find(s => s.sessionId === uusin && s.jobId !== muistettuTyo)
-    const sid = tyo?.sessionId ?? jatko, tekija = tyo || istunto
+    const jaanyt = !istunto && prosessi ? lueJson(join(KOTI, 'sessions', `${prosessi.pid}.json`)) : null, kaatunut = jaanyt?.procStart === prosessi?.hetki ? jaanyt : null
+    const viimeksi = (istunto ?? kaatunut)?.sessionId ?? viimeisin ?? tunniste
+    const { sid, tyo, ehka } = taustaistunto({ nimi, viimeksi, istunto, kaatunut, muistettuTyo, lopetettu, tilakansio, taustalla }), tekija = tyo || istunto
     const kansio = keskustelukansio(sid)
     const alit = kansio ? aliagentit(kansio, sid, tekija, muisti, nyt) : []
     let tila = ['odottaa', '']
@@ -443,7 +448,7 @@ function main([komento, ...arvot]) {
     for (const a of tila(...arvot).agentit) for (const [tunnus, varmuus] of [[a.taustatyo, 'oma'], [a.ehkaTaustalla, 'ehka']]) if (/^[\w-]+$/.test(tunnus ?? '')) console.log(`${a.nimi}\t${tunnus}\t${varmuus}`)
   }
   else if (komento === 'prosessi' && arvot[1]) { // tiimi jatka: agentin viimeksi nähty prosessi, jos se on elossa
-    const nahdyt = [...Object.values(lueJson(join(arvot[0], 'agentit.json'))?.prosessit?.[arvot[1]] ?? {}), lueJson(join(arvot[0], 'agentit.json'))?.arvatut?.[arvot[1]], lueJson(join(arvot[0], 'gemini', `${arvot[1]}.json`))]
+    const muistio = lueJson(join(arvot[0], 'agentit.json')), nahdyt = [...Object.values(muistio?.prosessit?.[arvot[1]] ?? {}), muistio?.arvatut?.[arvot[1]], lueJson(join(arvot[0], 'gemini', `${arvot[1]}.json`))]
     const elava = nahdyt.find(p => p?.pid > 0 && p.hetki && elossa(p.pid, p.hetki)); if (elava) console.log(elava.pid)
   }
   else if (komento === 'unohda' && arvot[1]) { // tiimi jatka: uudelleen käynnistettävän agentin edellinen prosessi ei kerro uudesta mitään
