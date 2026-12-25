@@ -1,7 +1,7 @@
 // tiimi repo pura: tiimin luoman git-repon purkaminen väliaikaisessa kansiossa. Aja: node --test testit/purku.test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { YKSI, ymparisto } from './ymparisto.mjs'
@@ -59,6 +59,37 @@ test('purku kieltäytyy: repo ei ole tiimin luoma, siinä on etärepo tai koment
   p.git('remote', 'add', 'toinen', '/ei-ole'); p.este([], /repolla on etärepo/); p.este([tunnus], /repolla on etärepo/); p.git('remote', 'remove', 'toinen')
   p.git('worktree', 'lock', x); p.este([], /on lukittu/); p.git('worktree', 'unlock', x)
   mkdirSync(join(p.k, '.git/modules/ali'), { recursive: true }); p.este([], /alimoduuleja/); assert.ok(existsSync(x))
+})
+
+test('kansiosta puuttuvat tiedostot luetellaan, vaikka git ei pidä niitä poistettuina', t => {
+  const p = projekti(t); for (let i = 0; i < 12; i++) p.kirjoita(`iso/${i}.txt`); p.kirjoita('src/c.js'); p.git('add', '-A'); p.git('commit', '-qm', 'lisää')
+  p.git('rm', '-q', 'src/c.js'); p.git('sparse-checkout', 'set', 'src'); assert.equal(existsSync(join(p.k, 'iso')), false)
+  assert.match(p.ok('repo', 'pura'), /vain historiassa ja katoavat:\n {2}iso\/0\.txt\n[^]* {2}ja 3 muuta\n[^]*Kaikki omilla riveillään: tiimi repo pura --kaikki/)
+  const kaikki = p.ok('repo', 'pura', '--kaikki'); for (const n of ['iso/9.txt', 'iso/11.txt', 'src/c.js']) assert.ok(kaikki.includes(`\n  ${n}\n`), n); assert.doesNotMatch(kaikki, /muuta\n/)
+})
+
+test('käsin siirretyn irrallisen työpuun commitit luetellaan, ja siirretty kansio säilyy', t => {
+  const p = projekti(t), x = join(p.y.juuri, 'irti'); p.git('worktree', 'add', '-q', '--detach', x, 'main'); p.git('-C', x, 'commit', '-q', '--allow-empty', '-m', 'irrallinen')
+  renameSync(x, `${x}-siirretty`); writeFileSync(join(`${x}-siirretty`, 'oma.txt'), 'x')
+  const ulos = p.ok('repo', 'pura'); assert.match(ulos, /kadonnut työpuu irti: 1 versio, viimeisin "irrallinen"/); assert.doesNotMatch(ulos, /Nämä työpuut poistetaan/)
+  p.ok('repo', 'pura', p.tunnus()); assert.ok(existsSync(join(`${x}-siirretty`, 'oma.txt')))
+})
+
+test('työpuun sisällä oleva toinen repo estää purkamisen, oma sisäkkäinen työpuu ei', t => {
+  const p = projekti(t), x = p.tyopuu('x'), ali = join(x, 'loki/oma'); writeFileSync(join(x, '.gitignore'), 'loki/\n')
+  for (const missa of [ali, join(x, 'toinen')]) {
+    mkdirSync(missa, { recursive: true }); p.git('init', '-q', missa)
+    p.este([], new RegExp(`sisällä on toinen git-repo, joka katoaisi historioineen:\n {2}${missa.slice(x.length + 1)}\n`)); rmSync(missa, { recursive: true })
+  }
+  p.git('worktree', 'add', '-q', join(x, 'sisempi'), '-b', 'feat/sisempi', 'main'); assert.match(p.ok('repo', 'pura', p.tunnus()), /Työpuita poistettiin 2/); assert.equal(existsSync(x), false)
+})
+
+test('muutos ohitetun kansion sisällä tai tiedostossa, jota git ei seuraa, muuttaa tunnuksen', t => {
+  const p = projekti(t), x = p.tyopuu('x'); writeFileSync(join(x, '.gitignore'), 'loki/\n'); p.kirjoita('loki/a/1.txt', 'x', x)
+  let tunnus = p.tunnus(); p.kirjoita('loki/a/2.txt', 'x', x); p.este([tunnus], /tilanne on muuttunut/)
+  tunnus = p.tunnus(); p.kirjoita('loki/a/2.txt', 'pidempi', x); p.este([tunnus], /tilanne on muuttunut/)
+  tunnus = p.tunnus(); p.git('-C', x, 'update-index', '--skip-worktree', 'a.txt'); p.kirjoita('a.txt', 'piilossa', x); p.este([tunnus], /tilanne on muuttunut/)
+  assert.match(p.ok('repo', 'pura'), /tallentamatonta työtä:\n {6}\.gitignore\n {6}a\.txt\n/); p.este(['--kaikki', p.tunnus()], /käyttö/)
 })
 
 test('purku kieltäytyy, kun tiimi on käynnissä tai jokin ohjelma käyttää työpuuta', async t => {

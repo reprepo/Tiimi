@@ -253,7 +253,7 @@ Poistaa git-repon, jonka tiimi on luonut (`tiimi repo luo`). Käyttäjän kansio
 Tee tämä vain, kun käyttäjä pyytää sitä itse, älä ehdota sitä.
 
 1. Jos tiimi on käynnissä, kerro, että se suljetaan ensin, ja toimi kohdan `lopeta` mukaan.
-2. Aja `tiimi repo pura`. Ilman tunnusta se vain näyttää, mitä katoaisi. Jos se kieltäytyy, kerro syy ja lopeta. Älä kierrä kieltoa
+2. Aja `tiimi repo pura --kaikki`. Ilman tunnusta komento vain näyttää, mitä katoaisi. Jos se kieltäytyy, kerro syy ja lopeta. Älä kierrä kieltoa
    äläkä poista mitään itse: tiimi ei pura repoa, jota se ei ole luonut tai jolla on etärepo.
 3. Näytä käyttäjälle koko tuloste. Sano selkokielellä, että aiempiin versioihin ei voi enää palata. Jos listalla on työtä, joka ei
    ole käyttäjän kansiossa, tai tallentamatonta työtä, kerro se ensimmäisenä ja tarjoa sen yhdistämistä ennen purkamista.

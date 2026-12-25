@@ -105,7 +105,8 @@ Git-repo kansioon, jossa sitä ei ole (vain tälle koneelle, ei verkkoon):
                                 siirrä koodissa oleva salaisuus tiedostoon .env
                                 tulostamatta sitä; koodi lukee sen sieltä, esim.
                                 process.env.NIMI
-  tiimi repo pura [<tunnus>]    näytä, mitä tiimin luoman repon purkaminen
+  tiimi repo pura [--kaikki | <tunnus>]
+                                näytä, mitä tiimin luoman repon purkaminen
                                 poistaisi; tunnuksella pura repo ja sen työpuut.
                                 Kansion tiedostot säilyvät, historia ei
 
