@@ -3,7 +3,7 @@
 // verkkoon ei kosketa: tmux kulkee aina kääreen kautta testin omaan pistokkeeseen, ja claude on jäljitelmä.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -775,7 +775,7 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
   const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}|#{pane_id}|#{pane_pid}')).map(x => x.split('|'))
   const etsi = (istunto, nimi) => { const [, , id, pid] = ruudut().find(x => x[0] === istunto && x[1] === nimi); return { id, pid } }
   const kats = etsi(y.istunto, 'katselmus'), lis = etsi(y.istunto, 'lisays-1'), vieras = etsi('tiimi-Muu', 'lisays-1')
-  const bash = `istunto='${y.istunto}'; tilakansio='${y.tila}'; kokoonpano='${y.tila}/kokoonpano.tsv'; eval "$(sed -n '/^agentin_ruutu() {/,/^}/p; /^tilan_tunnus() {/p; /^AVATTU_AGENTILLE=/p' '${KOMENTO}')"; for n in katselmus lisays-1; do agentin_ruutu $n | awk -v n=$n '{ print n, $2 }'; done; true`
+  const bash = `istunto='${y.istunto}'; tilakansio='${y.tila}'; kokoonpano='${y.tila}/kokoonpano.tsv'; eval "$(sed -n '/^agentin_ruutu() {/,/^}/p; /^tilan_tunnus() {/p; /^avattu_agentille() {/p' '${KOMENTO}')"; for n in katselmus lisays-1; do agentin_ruutu $n | awk -v n=$n '{ print n, $2 }'; done; true`
   const node = `import { tiiminIkkunat } from '${OSAT}/agentit.mjs'; for (const [n, p] of [...tiiminIkkunat('${y.istunto}', '${y.tila}')].sort()) if (['katselmus', 'lisays-1'].includes(n)) console.log(n, p)`
   const sama = (kuvaus, ...odotettu) => {
     const o = odotettu.join('\n'), aja = (...a) => execFileSync(...a, { cwd: y.repo, env: y.env, encoding: 'utf8' }).trim()
@@ -792,6 +792,10 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
   poista('@tiimi'); for (const { id } of [kats, lis]) y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna'); y.tmux('split-window', '-d', '-b', '-t', lis.id, `'${SLEEP}' 60`); sama('vanhan version merkitsemätön ja jaettu', K, L)
   y.tmux('set-option', '-p', '-t', kats.id, '@tiimi', 'katselmus'); sama('väliversion osittain merkitsemä', K, L)
   y.tmux('kill-pane', '-t', lis.id); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'lisays-1', 'bash', '-c', `'${SLEEP}' 60; exec bash`); sama('käyttäjän ikkunat, joissa ei ole agenttia', K)
+  // Samannimisen repon tiimi on juuri avannut ruutunsa samaan tmux-istuntoon, eikä ruutu ole vielä ehtinyt merkitä itseään.
+  const avaa = tunnus => { y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'lisays-1', 'bash', '-c', `'${SLEEP}' 60; tmux set-option @tiimi_tila ${tunnus} 2>/dev/null; claude -n Koe:\\ lisays-1 --permission-mode auto`); return rivit(y.tmux('list-panes', '-a', '-F', '#{pane_id} #{pane_pid}')).sort((a, b) => a.slice(1).split(' ')[0] - b.slice(1).split(' ')[0]).at(-1).split(' ')[1] }
+  avaa('1:2'); sama('toisen repon juuri avattu ruutu', K)
+  const { dev, ino } = statSync(y.tila, { bigint: true }), uusi = avaa(`${dev}:${ino}`); sama('oma juuri avattu ruutu', K, `lisays-1 ${uusi}`)
 })
 
 test('käyttäjän tmux-istunto, jolla on tiimin nimi, ei ole tiimi eikä sulkeudu', async t => {
