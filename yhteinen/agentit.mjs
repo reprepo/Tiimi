@@ -215,8 +215,8 @@ const omassaRepossa = (hakemisto, oma) => { const g = reponGit(hakemisto); retur
 // bigint: suuri inode-numero pyöristyisi. Sama tunnus kuin komennon tiimi funktiossa tilan_tunnus.
 const tilanTunnus = tilakansio => { try { const st = statSync(tilakansio, { bigint: true }); return `${st.dev}:${st.ino}` } catch { return '' } }
 
-// Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu, myös toisesta tmux-istunnosta.
-function tiiminIkkunat(istunto, tilakansio) {
+// Tiimin ikkunat: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu (testi vertaa niitä), myös toisesta tmux-istunnosta.
+export function tiiminIkkunat(istunto, tilakansio) {
   const ikkunat = new Map(), vanhimmat = new Map(), tunnus = tilanTunnus(tilakansio)
   let vastasi = false
   const lue = (...mista) => {
@@ -227,11 +227,12 @@ function tiiminIkkunat(istunto, tilakansio) {
   let tassa = lue('-s', '-t', `=${istunto}:`)
   if (tassa[0]?.polku && !omassaRepossa(tassa[0].polku, dirname(tilakansio))) tassa = [] // toisen kansion samannimisen repon tiimi
   const omat = new Set(tassa.map(r => r.id))
+  let merkitty = false
   for (const { merkki, ikkuna, tila, id, pid, nimi } of lue('-a')) {
-    if (merkki && !ikkunat.has(merkki) && (tila ? tila === tunnus : omat.has(id))) ikkunat.set(merkki, pid)
+    if (merkki && (tila ? tila === tunnus : omat.has(id))) { merkitty = true; if (!ikkunat.has(merkki)) ikkunat.set(merkki, pid) }
     else if (!merkki && !ikkuna && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
   }
-  return Object.assign(new Map([...vanhimmat, ...ikkunat]), { vastasi })
+  return Object.assign(merkitty ? ikkunat : vanhimmat, { vastasi })
 }
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
@@ -267,7 +268,7 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
     if (istunto?.status === 'waiting') tila = ['tarvitsee', odotuksenSyy(String(istunto.waitingFor ?? ''))]
     else if (istunto?.status === 'busy' || alit.some(x => x.tila === 'toissa')) tila = ['toissa', '']
     else if (istunto?.status === 'shell') tila = ['tausta', '']
-    return { sid, elossa: Boolean(istunto), prosessi: istunto && (ikkunat.has(nimi) || sama(istunto)) && { pid: istunto.pid, hetki: istunto.procStart }, alkoi: istunto?.statusUpdatedAt ?? 0, kerta: istunto?.startedAt, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
+    return { sid, elossa: Boolean(istunto), arvattu: !ikkunat.vastasi && istunto && !sama(istunto) && { pid: istunto.pid, hetki: istunto.procStart }, prosessi: istunto && (ikkunat.has(nimi) || sama(istunto)) && { pid: istunto.pid, hetki: istunto.procStart }, alkoi: istunto?.statusUpdatedAt ?? 0, kerta: istunto?.startedAt, loki: kansio && join(kansio, `${sid}.jsonl`), alit, tila }
   }
 }
 
@@ -286,7 +287,7 @@ const TYHJA = { toiminta: '', toimintaAika: 0, raportti: null }
 export function tila(tilakansio, repo, tmuxIstunto) {
   const nyt = Date.now()
   const muistiPolku = join(tilakansio, 'agentit.json')
-  const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {}, kerrat: {}, vaihtuneet: {}, prosessit: {}, yritykset: {} }
+  const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {}, kerrat: {}, vaihtuneet: {}, prosessit: {}, yritykset: {}, arvatut: {} }
   // Lokia ei lueta uudestaan, jos se ei ole muuttunut: joutilas istunto ei maksa mitään.
   const onGemini = lueTeksti(join(tilakansio, 'ohjelma')).trim() === 'gemini'
   const muisti = (loki, st, paattynyt) => {
@@ -309,16 +310,21 @@ export function tila(tilakansio, repo, tmuxIstunto) {
   for (const rivi of lueTeksti(join(tilakansio, 'kokoonpano.tsv')).split('\n')) {
     const [nimi, tunniste] = rivi.split('\t')
     if (!nimi || !tunniste) continue
-    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi } = lahde(nimi, tunniste, vanha.vaihtuneet?.[nimi]?.[tunniste], vanha.prosessit?.[nimi]?.[tunniste])
+    const vaihtunut = vanha.vaihtuneet?.[nimi]?.[tunniste]
+    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy, prosessi, arvattu } = lahde(nimi, tunniste, vaihtunut, vanha.prosessit?.[nimi]?.[tunniste])
     const vanhat = vanha.prosessit?.[nimi] ?? {}, nahtyProsessi = prosessi || vanhat[tunniste]
     // Prosessin kaikki tunnisteet: tiimi jatka voi vaihtaa kokoonpanoon niistä minkä tahansa.
     if (nahtyProsessi) uusi.prosessit[nimi] = { ...Object.fromEntries(Object.entries(vanhat).filter(([, p]) => p.pid === nahtyProsessi.pid && p.hetki === nahtyProsessi.hetki)), [tunniste]: nahtyProsessi, [sid]: nahtyProsessi }
-    if (!onGemini && sid !== tunniste) uusi.vaihtuneet[nimi] = { [tunniste]: sid }
+    // Ilman tmuxia löytynyt istunto voi olla käyttäjän oma: sitä ei kirjata agentin keskusteluksi, mutta tiimi jatka ei käynnisty sen rinnalle.
+    if (arvattu) uusi.arvatut[nimi] = arvattu
+    const varma = arvattu ? vaihtunut ?? tunniste : sid
+    if (!onGemini && varma !== tunniste) uusi.vaihtuneet[nimi] = { [tunniste]: varma }
     const ikkuna = ikkunat.has(nimi)
     if (kaynnissa || (vanha.nahty?.[nimi] === tunniste && ikkuna)) uusi.nahty[nimi] = tunniste
     if (kerta || vanha.kerrat?.[nimi]) uusi.kerrat[nimi] = kerta || vanha.kerrat[nimi]
     const st = loki && tiedot(loki), { pysaytetyt: _, ...tiedoista } = st ? muisti(loki, st, false) : TYHJA
     const a = { nimi, sid, ikkuna, tila: nykyinen, syy, alkoi, ...tiedoista, alit }
+    if (arvattu) a.arvattu = true
     // Ruudun prosessi erottaa peräkkäiset epäonnistuneet käynnistykset. Se muistetaan, jotta ruudun sulkeminen ei näytä uudelta.
     const yritys = kaynnistyshetki(ikkunat.get(nimi)) || vanha.yritykset?.[nimi]
     if (yritys) uusi.yritykset[nimi] = yritys
@@ -376,17 +382,18 @@ function main([komento, ...arvot]) {
     }
   } else if (komento === 'tunnisteet') { // tiimi jatka
     for (const a of tila(...arvot).agentit) {
+      if (a.arvattu) continue
       let sid = null; try { sid = jatkettavaKeskustelu(a.sid) } catch { /* lukukelvoton loki: tunniste pysyy ennallaan */ }
       if (sid) console.log(`${a.nimi}\t${sid}`)
     }
   }
   else if (komento === 'prosessi' && arvot[1]) { // tiimi jatka: agentin viimeksi nähty prosessi, jos se on elossa
-    const nahdyt = [...Object.values(lueJson(join(arvot[0], 'agentit.json'))?.prosessit?.[arvot[1]] ?? {}), lueJson(join(arvot[0], 'gemini', `${arvot[1]}.json`))]
+    const nahdyt = [...Object.values(lueJson(join(arvot[0], 'agentit.json'))?.prosessit?.[arvot[1]] ?? {}), lueJson(join(arvot[0], 'agentit.json'))?.arvatut?.[arvot[1]], lueJson(join(arvot[0], 'gemini', `${arvot[1]}.json`))]
     const elava = nahdyt.find(p => p?.pid > 0 && p.hetki && elossa(p.pid, p.hetki)); if (elava) console.log(elava.pid)
   }
   else if (komento === 'unohda' && arvot[1]) { // tiimi jatka: uudelleen käynnistettävän agentin edellinen prosessi ei kerro uudesta mitään
     const polku = join(arvot[0], 'agentit.json'), muistio = lueJson(polku)
-    if (muistio?.prosessit?.[arvot[1]]) { delete muistio.prosessit[arvot[1]]; writeFileSync(`${polku}.${process.pid}`, JSON.stringify(muistio)); renameSync(`${polku}.${process.pid}`, polku) }
+    if (Object.values(muistio?.prosessit?.[arvot[1]] ?? {}).some(p => !elossa(p.pid, p.hetki))) { delete muistio.prosessit[arvot[1]]; writeFileSync(`${polku}.${process.pid}`, JSON.stringify(muistio)); renameSync(`${polku}.${process.pid}`, polku) }
   }
   else if (komento === 'lue' && arvot[0]) process.stdout.write(JSON.stringify(lue(arvot[0], arvot[1])))
   else { console.error('agentit.mjs tila <tilakansio> <repo> <tmux-istunto> [--json] | tunnisteet <tilakansio> <repo> <tmux-istunto> | prosessi <tilakansio> <agentti> | unohda <tilakansio> <agentti> | lue <istunto> [<aliagentti>]'); process.exit(1) }

@@ -237,6 +237,14 @@ test('päättyneen agentin keskustelun avannut käyttäjä ei ole agentti, vaikk
   y.istunto('a', {}, 'kayttajan'); const [a] = y.tila().agentit; assert.equal(a.tila, 'kaatunut'); assert.equal(a.sid, 'sid-a')
 })
 
+test('ilman tmuxia nimestä löytynyt keskustelu ei jää agentin keskusteluksi', t => {
+  const y = ymparisto(t, []); y.kokoonpano(['a']); writeFileSync(join(y.juuri, 'bin/tmux'), '#!/bin/sh\nexit 1\n'); y.istunto('a', {}, 'kayttajan')
+  writeFileSync(join(y.juuri, 'projects/p/kayttajan.jsonl'), '{"type":"assistant"}\n')
+  assert.equal(y.tila().agentit[0].sid, 'kayttajan')
+  assert.equal(execFileSync(process.execPath, [SKRIPTI, 'tunnisteet', join(y.juuri, 'tila'), 'Repo', 'tiimi-Repo'], { env: { ...process.env, CLAUDE_CONFIG_DIR: y.juuri, PATH: `${join(y.juuri, 'bin')}:${process.env.PATH}` }, encoding: 'utf8' }), '')
+  rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); assert.equal(y.tila().agentit[0].sid, 'sid-a')
+})
+
 test('siivoamatta jäänyt prosessi ei ole elossa', { skip: !existsSync('/proc/self/stat') }, async t => {
   const { elossa, kaynnistyshetki } = await import('../yhteinen/perus.mjs')
   const p = spawn('sh', ['-c', 'true & echo $!; exec sleep 30']); t.after(() => p.kill()); const pid = Number(await new Promise(r => p.stdout.once('data', d => r(String(d))))); await new Promise(r => setTimeout(r, 200))

@@ -248,7 +248,9 @@ liity_istuntoon() {
 TYOKANSIO="${juuri//#/##}" # tmux tulkitsee kansion muotoiluna
 
 # lyhyena <nimi> <komentorivi>: tmux ei ota vastaan yli 16 kilotavun komentoa, joten pitkä toimeksianto ajetaan tiedostosta.
+# Ruutu merkitsee ensin itsensä: merkintä syntyy, vaikka tiimi-komento katkeaisi heti ruudun avaamisen jälkeen.
 lyhyena() {
+  printf 'tmux set-option -p -t "$TMUX_PANE" @tiimi %q \\; set-option -p -t "$TMUX_PANE" @tiimi_tila %q 2>/dev/null; ' "$1" "$(tilan_tunnus)"
   if [ "$(printf '%s' "$2" | wc -c)" -lt 8000 ]; then printf '%s' "$2"; return; fi
   mkdir -p "$tilakansio/komennot"; printf '%s\n' "$2" > "$tilakansio/komennot/$1.sh"
   printf 'exec bash %q' "$tilakansio/komennot/$1.sh"
@@ -277,7 +279,7 @@ avaa_ikkuna() {
 }
 
 # Agentin ruudun tunniste, prosessi ja ohjelma. Käyttäjä voi jakaa ikkunan tai siirtää ruudun, jopa toiseen tmux-istuntoon, joten
-# ruutu on merkitty. Ennen merkintää (ja vanhalla versiolla käynnistetyssä tiimissä) agentti on ikkunansa vanhin ruutu.
+# ruutu on merkitty. Vanhalla versiolla käynnistetyssä tiimissä, jossa merkintöjä ei ole, agentti on ikkunansa vanhin ruutu.
 agentin_ruutu() {
   # Kaksoispiste kohteen lopussa: ilman sitä list-panes näyttää jonkin toisen istunnon ruudut, kun omaa ei ole.
   { tmux list-panes -s -t "=$istunto:" -F '#{pane_id}' 2>/dev/null || true; echo
@@ -285,9 +287,9 @@ agentin_ruutu() {
   } | awk -F'|' -v n="$1" -v tila="$(tilan_tunnus)" '
       !lista { if ($0 == "") lista = 1; else tassa[$0]; next } # ensin oman tmux-istunnon ruudut
       { split($4, r, " "); omassa = r[1] in tassa }
-      $1 == n && !oma && ($3 == "" ? omassa : $3 == tila) { oma = $4 } # toisen repon agentti voi olla siirretty tähän istuntoon
+      $1 != "" && ($3 == "" ? omassa : $3 == tila) { merkitty = 1; if ($1 == n && !oma) oma = $4 } # toisen repon agentti voi olla siirretty tähän istuntoon
       $1 $2 == "" && $5 == n && omassa && !vanhin { vanhin = $4 }
-      END { if (oma vanhin == "") exit 1; print (oma ? oma : vanhin) }'
+      END { if (oma == "" && !merkitty) oma = vanhin; if (oma == "") exit 1; print oma }'
 }
 tilan_tunnus() { stat -Lc '%d:%i' "$tilakansio" 2>/dev/null || true; } # sama kansio myös linkin kautta, eikä polun merkeillä ole väliä
 # merkitse_ruutu <ruutu> <nimi>
@@ -299,13 +301,16 @@ merkitse_kayttajan_ikkunat() {
     [ -n "$merkki" ] || tmux set-option -w -t "$ikkuna" @tiimi_ikkuna - 2>/dev/null || true
   done
 }
-# Vanhan version käynnistämät ruudut merkitään heti: siirtämisen jälkeen niitä ei enää tunnistaisi.
+# Vanhan version käynnistämät ruudut merkitään heti: siirtämisen jälkeen niitä ei enää tunnistaisi. Kaikki samalla komennolla:
+# kun yksikin ruutu on merkitty, merkitsemättömiä ei enää tulkita agenteiksi.
 merkitse_vanhat() {
-  local nimi ruutu
-  { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
+  local nimi ruutu tunnus; local -a kaikki=(); tunnus="$(tilan_tunnus)"
+  while read -r nimi; do
     read -r ruutu _ < <(agentin_ruutu "$nimi") || continue
-    [ -n "$(tmux show-options -pqv -t "$ruutu" @tiimi_tila)" ] || merkitse_ruutu "$ruutu" "$nimi"
-  done
+    [ -z "$(tmux show-options -pqv -t "$ruutu" @tiimi_tila)" ] || continue
+    kaikki+=(set-option -p -t "$ruutu" @tiimi "$nimi" ';' set-option -p -t "$ruutu" @tiimi_tila "$tunnus" ';' set-option -w -t "$ruutu" @tiimi_ikkuna "$nimi" ';')
+  done < <(cut -f1 "$kokoonpano" 2>/dev/null || true)
+  [ "${#kaikki[@]}" = 0 ] || tmux "${kaikki[@]}" 2>/dev/null || true
 }
 # elossa_ruudutta <nimi>: agentin viimeksi nähty prosessi, jos se on yhä elossa. Juuri suljetun ruudun prosessi ehtii päättyä odottaessa.
 elossa_ruudutta() { # elossa_ruudutta <nimi> <takaraja>
@@ -317,6 +322,7 @@ elossa_ruudutta() { # elossa_ruudutta <nimi> <takaraja>
   done
   echo "$pid"
 }
+kerro_elossa() { echo "  $1 on elossa (prosessi $2), mutta sen ruutua ei löydy tmuxista. Sitä ei käynnistetä toiseen kertaan. Jos se on juuri sulkeutumassa, aja sama komento hetken päästä uudestaan."; }
 agentti_kaynnissa() { agentin_ruutu "$1" >/dev/null && ! sulkeutunut "$1"; }
 tiimin_ruutu() { tmux list-panes -s -t "=$istunto:" -F '#{pane_id}' 2>/dev/null | grep -Fxq -- "$1"; } # onko ruutu tiimin omassa tmux-istunnossa?
 tiimin_agentteja() { tmux list-panes -s -t "=$istunto:" -F '#{@tiimi}|#{@tiimi_tila}' 2>/dev/null | awk -F'|' -v tila="$(tilan_tunnus)" '$1 != "" && ($2 == "" || $2 == tila) { on = 1 } END { exit !on }'; } # onko istunnossa yhtään agentin ruutua?
@@ -1169,7 +1175,7 @@ kaynnista() {
     if [ "$tiimi_auki" = 1 ]; then merkitse_vanhat; else merkitse_kayttajan_ikkunat; fi
   fi
 
-  local rivi nimi kehote tunniste ajo avattu=0 varatut=" "
+  local rivi nimi kehote tunniste ajo avattu=0 varatut=" " prosessi takaraja=$(( $(nyt) + 10 ))
   for rivi in "${roolit[@]}"; do
     nimi="${rivi%%$'\t'*}"; kehote="${rivi#*$'\t'}"
     if [ "$lisataan" = 1 ]; then
@@ -1180,6 +1186,8 @@ kaynnista() {
         [ "$kehote" = "/lisays" ] && continue # tyhjää lisäysistuntoa ei lisätä käynnissä olevaan tiimiin
       elif agentti_kaynnissa "$nimi"; then # sulkeutunut agentti saa uuden tehtävän samaan ruutuun
         echo "  $nimi on jo käynnissä, ohitetaan."; continue
+      elif ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
+        kerro_elossa "$nimi" "$prosessi"; continue
       fi
     fi
     varatut+="$nimi "
@@ -1236,7 +1244,7 @@ jatka() {
     [ -n "$nimi" ] || continue
     if agentti_kaynnissa "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
     if ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
-      echo "  $nimi on elossa (prosessi $prosessi), mutta sen ruutua ei löydy tmuxista. Sitä ei käynnistetä toiseen kertaan. Jos se on juuri sulkeutumassa, aja hetken päästä uudestaan: tiimi jatka"; continue
+      kerro_elossa "$nimi" "$prosessi"; continue
     fi
     if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else
       tapa="aloittaa roolin alusta (keskustelua ei tallessa)"
@@ -1251,6 +1259,7 @@ jatka() {
     [ "$(ohjelma)" = claude ] || gemini_uudestaan "$nimi"
     node "$OSAT/agentit.mjs" unohda "$tilakansio" "$nimi" 2>/dev/null || true
     avaa_agentti "$nimi" "$ajo"
+    node "$OSAT/agentit.mjs" unohda "$tilakansio" "$nimi" 2>/dev/null || true # samalla hetkellä tilaa lukenut on voinut palauttaa sen
     avattu=$((avattu + 1))
   done <<<"$rivit"
   [ "$kuiva" = 1 ] && return 0
