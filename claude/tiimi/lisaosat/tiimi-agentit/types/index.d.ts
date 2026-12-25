@@ -5,7 +5,7 @@ export type Aliagentti = {
   toiminta: string; toimintaAika: number; raportti: Raporttitieto
 }
 export type Agentti = {
-  nimi: string; sid: string; ikkuna: boolean; tila: AgentinTila; syy: string; alkoi: number; yritys?: string
+  nimi: string; sid: string; ikkuna: boolean; tila: AgentinTila; syy: string; alkoi: number; yritys?: string; ehkaTaustalla?: string
   toiminta: string; toimintaAika: number; raportti: Raporttitieto; alit: Aliagentti[]
 }
 export type Paatos = { id: string; kuka: string; kysymys: string }
