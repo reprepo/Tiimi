@@ -1,6 +1,6 @@
 // Aja: node --test testit/
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,7 +31,7 @@ function ymparisto(t, ikkunat) {
       writeFileSync(join(d, `agent-${id}.jsonl`), sisalto); writeFileSync(join(d, `agent-${id}.meta.json`), JSON.stringify(meta))
       const aika = new Date(Date.now() - ikaMs); for (const p of ['jsonl', 'meta.json']) utimesSync(join(d, `agent-${id}.${p}`), aika, aika)
     },
-    tila: () => aja('tila', join(juuri, 'tila'), 'Repo', 'tiimi-Repo', '--json'),
+    tila: (tilakansio = join(juuri, 'tila')) => aja('tila', tilakansio, 'Repo', 'tiimi-Repo', '--json'),
     lue: (...a) => aja('lue', ...a),
   }
 }
@@ -103,4 +103,70 @@ test('megatavujen rivi lopussa ei peitä raporttia', t => {
 test('tunnisteella ei pääse kansion ulkopuolelle', t => {
   const y = ymparisto(t, [])
   assert.throws(() => execFileSync(process.execPath, [SKRIPTI, 'lue', '../../etc'], { stdio: 'ignore', env: { ...process.env, CLAUDE_CONFIG_DIR: y.juuri } }))
+})
+
+const ilmoitus = (id, tila, aika) => rivi({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date(aika).toISOString(), sessionId: 's', content: `<task-notification>\n<task-id>${id}</task-id>\n<status>${tila}</status>\n<summary>x</summary>\n</task-notification>` })
+
+test('pysäytetty tai pitkään hiljaa ollut aliagentti ei pidä istuntoa töissä', t => {
+  const y = ymparisto(t, ['a']); y.kokoonpano(['a']); y.istunto('a', { startedAt: Date.now() - 9 * 3600e3 })
+  const tilat = () => { const [a] = y.tila().agentit; return [a.tila, ...a.alit.map(x => x.tila)] }
+  y.ali('a', 'x', { description: 'X' }, teko('m1', 'Bash', { command: 'npm test' }), 60e3)
+  y.loki('a', puhe('m1', 'Työ alkoi.') + loppu); assert.deepEqual(tilat(), ['toissa', 'toissa'])
+  y.loki('a', puhe('m1', 'Pysäytin.') + ilmoitus('x', 'killed', Date.now() - 59e3) + loppu); assert.deepEqual(tilat(), ['odottaa', 'keskeytynyt'])
+  y.loki('a', puhe('m1', 'Jotain muuta.') + loppu); assert.deepEqual(tilat(), ['odottaa', 'keskeytynyt'], 'ilmoitus muistetaan, vaikka se ei enää osu luettuun osaan')
+  y.ali('a', 'x', { description: 'X' }, teko('m1', 'Bash', { command: 'npm test' })); assert.deepEqual(tilat(), ['toissa', 'toissa'], 'jatkettu')
+  y.ali('a', 'x', { description: 'X' }, teko('m1', 'Bash', { command: 'npm test' }), 50 * 60e3); assert.deepEqual(tilat(), ['odottaa', 'keskeytynyt'])
+})
+
+test('sisäkkäinen aliagentti pysyy vanhempansa alla, ja valmis vanhempi näkyy lapsen ajan', t => {
+  const y = ymparisto(t, ['a']); y.kokoonpano(['a']); y.istunto('a', { startedAt: Date.now() - 9 * 3600e3 }); y.loki('a', puhe('m1', 'x') + loppu)
+  const tyo = teko('m1', 'Bash', { command: 'x' })
+  y.ali('a', 'A', { description: 'A', spawnDepth: 1 }, tyo, 10e3); y.ali('a', 'B', { description: 'B', spawnDepth: 1, finished: true }, tyo, 3 * 3600e3)
+  y.ali('a', 'A1', { description: 'A1', spawnDepth: 2, parentAgentId: 'A' }, tyo, 30e3); y.ali('a', 'B1', { description: 'B1', spawnDepth: 2, parentAgentId: 'B' }, tyo, 1e3)
+  assert.deepEqual(y.tila().agentit[0].alit.map(x => x.kuvaus), ['A', 'A1', 'B', 'B1'])
+})
+
+test('käynnistyksessä kaatunut istunto näkyy kaatuneena heti, ja etenemätön pyytää käyttäjää', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const y = ymparisto(t, ['a']), ikkunat = r => writeFileSync(join(y.juuri, 'bin/tmux'), `#!/bin/sh\necho '${r}'\n`), nyt = () => { const [a] = y.tila().agentit; return [a.tila, a.syy] }
+  y.kokoonpano(['a'])
+  const sulkeutunut = spawn('sleep', ['30']), kaynnissa = spawn('sh', ['-c', 'sleep 30; true'], { detached: true })
+  t.after(() => { sulkeutunut.kill(); process.kill(-kaynnissa.pid) })
+  await new Promise(r => setTimeout(r, 3300))
+  ikkunat(`${sulkeutunut.pid} a`); assert.deepEqual(nyt(), ['kaatunut', ''])
+  ikkunat(`${kaynnissa.pid} a`); assert.deepEqual(nyt(), ['kaynnistyy', ''])
+  y.istunto('a'); nyt(); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); assert.deepEqual(nyt(), ['kaynnistyy', ''], 'tiimi jatka käynnisti ikkunan juuri uudestaan')
+})
+
+test('saman istunnon kaatumiset erottuvat toisistaan', async t => {
+  const { tapahtumat } = await import('../yhteinen/esitys.mjs')
+  const y = ymparisto(t, []); y.kokoonpano(['a'])
+  const kaadu = startedAt => { y.istunto('a', { startedAt }); y.tila(); rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); return [1, 2].map(() => tapahtumat(y.tila())[0].avain) }
+  const [e1, e2] = kaadu(1000), [t1] = kaadu(2000)
+  assert.equal(e1, e2); assert.notEqual(e1, t1)
+})
+
+test('toisen kansion samannimisen repon istunto ei näy omana', t => {
+  const y = ymparisto(t, []); y.kokoonpano(['a'])
+  for (const d of ['toinen/Repo/.git', 'oma/.git/tiimi', 'oma-tyopuu']) mkdirSync(join(y.juuri, d), { recursive: true })
+  writeFileSync(join(y.juuri, 'oma-tyopuu/.git'), `gitdir: ${join(y.juuri, 'oma/.git/worktrees/oma-tyopuu')}\n`)
+  writeFileSync(join(y.juuri, 'oma/.git/tiimi/kokoonpano.tsv'), 'a\tsid-a\tauto\t/a\n')
+  const nyt = cwd => { y.istunto('a', { cwd: join(y.juuri, cwd) }, 'uusi-sid'); return y.tila(join(y.juuri, 'oma/.git/tiimi')).agentit[0].tila }
+  assert.equal(nyt('toinen/Repo'), 'kaatunut'); assert.equal(nyt('oma-tyopuu'), 'odottaa'); assert.equal(nyt('oma'), 'odottaa')
+})
+
+test('ohjausmerkit, muotoilukoodit ja katkaistu emoji eivät päädy näkymiin', t => {
+  const y = ymparisto(t, ['a']); y.kokoonpano(['a']); y.istunto('a')
+  y.loki('a', puhe('m1', '\u001b]0;otsikko\u0007\u001b[1mVa\u0085lmis\u009b\u001b[0m') + loppu)
+  const [a] = y.tila().agentit, l = y.lue('sid-a'); assert.equal(a.toiminta, 'Va lmis'); assert.equal(l.raportit[0].teksti, 'Valmis')
+  y.loki('a', puhe('m1', '😀'.repeat(100)) + loppu); assert.equal(y.tila().agentit[0].toiminta, '😀'.repeat(100))
+  y.loki('a', puhe('m1', `${'a'.repeat(39999)}😀b`) + loppu); assert.ok(y.lue('sid-a').raportit[0].teksti.isWellFormed?.() ?? true)
+})
+
+test('tiivistys ei ole ohje, jatketun aliagentin välivaihe ei ole raportti eikä null-rivi kaada', t => {
+  const y = ymparisto(t, ['a']); y.kokoonpano(['a']); y.istunto('a')
+  y.loki('a', puhe('m1', 'Valmis') + loppu + 'null\n' + rivi({ type: 'assistant', message: { content: [null] } }) + rivi({ type: 'user', isCompactSummary: true, message: { content: 'This session is being continued' } }))
+  assert.equal(y.tila().agentit[0].toiminta, 'tiivisti keskustelunsa'); assert.deepEqual(y.lue('sid-a').raportit.map(r => r.teksti), ['Valmis'])
+  y.ali('a', 'v', { description: 'V', finished: true }, teko('m1', 'SubagentHandback', { message: 'Raportti' }) + puhe('m2', 'Katson ensin.'))
+  const meta = join(y.juuri, 'projects/p/sid-a/subagents/agent-v.meta.json'), vanha = new Date(Date.now() - 300e3); utimesSync(meta, vanha, vanha)
+  assert.deepEqual(y.lue('sid-a', 'v').raportit.map(r => r.teksti), ['Raportti'])
 })

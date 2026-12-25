@@ -20,12 +20,13 @@ let edelliset = new Set()
 for (;;) {
   const ulos = []
   for (const f of listaa(saapuneet).filter(f => f.endsWith('.txt')).sort()) {
-    ulos.push(readFileSync(join(saapuneet, f), 'utf8').trim())
-    renameSync(join(saapuneet, f), join(luetut, f))
+    try { renameSync(join(saapuneet, f), join(luetut, f)) } catch { continue } // toinen seuranta ehti ottaa viestin
+    ulos.push(readFileSync(join(luetut, f), 'utf8').trim())
   }
   const kerrottu = new Set(lueJson(muistio) ?? [])
   // Raportit näkyvät tilarivillä ja näkymässä "tiimi katso": niihin ei herätetä. Muu kerrotaan, kun se näkyy kahdesti peräkkäin.
-  const nyt = tapahtumat(tila(tilakansio, repo, istunto)).filter(t => t.laji !== 'raportti' && !kerrottu.has(t.avain))
+  let kaikki = []; try { kaikki = tapahtumat(tila(tilakansio, repo, istunto)) } catch { /* otetut viestit tulostetaan silti */ }
+  const nyt = kaikki.filter(t => t.laji !== 'raportti' && !kerrottu.has(t.avain))
   for (const t of nyt) if (heti || t.laji === 'paatos' || edelliset.has(t.avain)) { ulos.push(`[Tiimin tapahtuma] ${t.teksti}`); kerrottu.add(t.avain) }
   edelliset = new Set(nyt.map(t => t.avain))
   if (ulos.length) {

@@ -4,14 +4,17 @@ import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, rea
 export const lueJson = polku => { try { return JSON.parse(readFileSync(polku, 'utf8')) } catch { return null } }
 export const listaa = polku => { try { return readdirSync(polku) } catch { return [] } }
 export const tiedot = polku => { try { return statSync(polku) } catch { return null } }
+const MUOTOILU = /\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g // terminaalin värit ja otsikot
 export const rivina = (teksti, enintaan = 160) => {
-  const t = String(teksti ?? '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim()
-  return t.length > enintaan ? `${[...t].slice(0, enintaan - 1).join('')}…` : t
+  const t = String(teksti ?? '').replace(MUOTOILU, '').replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim()
+  if (t.length <= enintaan) return t
+  const merkit = [...t] // emoji on kaksi osaa, joita ei saa erottaa
+  return merkit.length > enintaan ? `${merkit.slice(0, enintaan - 1).join('')}…` : t
 }
-// Näkymä ei hyväksy ohjausmerkkejä sarkainta ja rivinvaihtoa lukuun ottamatta.
+// Näkymä ei hyväksy ohjausmerkkejä (U+0000–001F, U+007F–009F) sarkainta ja rivinvaihtoa lukuun ottamatta: yksikin piilottaa sen.
 export const siisti = (teksti, enintaan) => {
-  const t = String(teksti ?? '').replace(/\r\n?/g, '\n').replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
-  return t.length > enintaan ? `${[...t.slice(0, enintaan)].join('')}\n\n… (katkaistu)` : t
+  const t = String(teksti ?? '').replace(/\r\n?/g, '\n').replace(MUOTOILU, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
+  return t.length > enintaan ? `${t.slice(0, enintaan).replace(/[\ud800-\udbff]$/, '')}\n\n… (katkaistu)` : t
 }
 
 // --- Lokin lukeminen ----------------------------------------------------------------------------
@@ -38,17 +41,33 @@ export function loppurivit(polku, tavuja) {
 // --- Aliagentit ---------------------------------------------------------------------------------
 
 export const VALMIS_NAKYY_MS = 2 * 3600e3 // valmis aliagentti on listassa näin kauan
+export const HILJAA_ENINTAAN_MS = 45 * 60e3 // aliagentti, jonka loki ei ole kasvanut tässä ajassa, on pysähtynyt
 const VALMIITA_ENINTAAN = 4 // istuntoa kohti
 
-/** Käynnissä olevat ensin, sitten uusimmat valmiit. Ryhmä = aliagentti ja sen omat aliagentit, jotka pysyvät sen perässä. */
+export const joukossaToissa = ryhma => ryhma.some(x => x.tila === 'toissa')
+/**
+ * Käynnissä olevat ensin, sitten uusimmat valmiit. Ryhmä = aliagentti ja sen omat aliagentit, jotka pysyvät sen perässä.
+ * Ryhmä on käynnissä, jos yksikin sen aliagentti on.
+ */
 export function rajaaAliagentit(ryhmat) {
   let valmiita = 0
   return ryhmat
-    .sort(([a], [b]) => (a.tila === 'toissa' ? 0 : 1) - (b.tila === 'toissa' ? 0 : 1) || b.aika - a.aika)
-    .filter(([a]) => a.tila === 'toissa' || ++valmiita <= VALMIITA_ENINTAAN).flat()
+    .sort((a, b) => (joukossaToissa(a) ? 0 : 1) - (joukossaToissa(b) ? 0 : 1) || b[0].aika - a[0].aika)
+    .filter(r => joukossaToissa(r) || ++valmiita <= VALMIITA_ENINTAAN).flat()
 }
 
 // --- Prosessit ----------------------------------------------------------------------------------
+
+export const KAYNNISTYS_KESTAA_MS = 90e3
+
+/** tmux-ikkunan prosessi: sen ikä ja onko agentti jo sulkeutunut, jolloin jäljellä on pelkkä komentorivi. */
+export function ikkunanProsessi(pid) {
+  try {
+    const ika = Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000 - Number(kaynnistyshetki(pid)) * 10 // hetki on sadasosasekunteina
+    const lapsia = readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim() !== ''
+    return { ika, sulkeutunut: !lapsia && ika > 3000 } // aivan alussa agentti ei ole vielä käynnistynyt
+  } catch { return { ika: 0, sulkeutunut: false } }
+}
 
 /** Prosessin käynnistyshetki: erottaa saman numeron saaneen toisen ohjelman. */
 export function kaynnistyshetki(pid) {

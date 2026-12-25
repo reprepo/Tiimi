@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agentti, Loki, Nakyma, Tiimi, Valinta } from '../types'
-import { MERKKI, NIMI, VARI, ika, jarjesta, kello, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
+import { MERKKI, NIMI, VARI, ika, jarjesta, kello, listassa, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
 
 const PANEELI = 'tiimi-agentti'
 const VALI_MS = 5000
@@ -14,6 +14,7 @@ const tiimi = atom({ plugin: 'tiimi-agentit', key: 'tiimi' } as const, null)
 const auki = atom({ plugin: 'tiimi-agentit', key: 'auki' } as const, false)
 const uudet = atom({ plugin: 'tiimi-agentit', key: 'uudet' } as const, [])
 const vaihtuu = atom({ plugin: 'tiimi-agentit', key: 'vaihtuu' } as const, false) // lista on hetken poissa
+const vanhentunut = atom({ plugin: 'tiimi-agentit', key: 'vanhentunut' } as const, false) // tilaa ei ole saatu luettua
 const nakyma = atom({ plugin: 'tiimi-agentit', key: 'nakyma' } as const, TYHJA)
 
 const virheteksti = (v: unknown) => (v instanceof Error ? v.message : String(v))
@@ -24,6 +25,7 @@ let hakemisto = ''
 let ajastin: { cancel: () => void } | null = null
 let kesken = false
 let kierros = 0
+let virheita = 0 // peräkkäisiä epäonnistuneita hakuja
 let edellinen: Tiimi | null = null
 let ilmoitetut: Set<string> | null = null // null = ensimmäinen haku: vanhoista tapahtumista ei ilmoiteta
 
@@ -61,6 +63,12 @@ const ilmoita = async ($: EngineInterface, nyt: Tiimi) => {
   }
 }
 
+// Yksittäinen virhe menee ohi seuraavalla haulla. Kolmannesta alkaen lista kertoo, ettei se ole ajan tasalla.
+const paivitaTaiKerro = ($: EngineInterface) => paivita($).catch(async v => {
+  $.ui.log(`tiimi-agentit: ${virheteksti(v)}`)
+  if (++virheita === 3) await update($, vanhentunut, () => true)
+})
+
 const paivita = async ($: EngineInterface) => {
   if (kesken || !juuri) return
   kesken = true
@@ -68,6 +76,9 @@ const paivita = async ($: EngineInterface) => {
     const nyt = JSON.parse(await tiimiKomento($, ['agentit', '--json'])) as Tiimi
     await ilmoita($, nyt)
     await update($, tiimi, () => nyt)
+    await update($, uudet, u => { const jaljella = listassa(nyt, u); return jaljella.length === u.length ? u : jaljella })
+    virheita = 0
+    if (await read($, vanhentunut)) await update($, vanhentunut, () => false)
     if ((await $.ui.panes()).some(p => p.id === PANEELI)) await haeLoki($)
   } finally {
     kesken = false
@@ -83,9 +94,9 @@ const tarkista = async ($: EngineInterface) => {
   ajastin = $.clock.every(VALI_MS, async () => {
     kierros += 1
     const tarkka = (await read($, auki)) || (await $.ui.panes()).some(p => p.id === PANEELI)
-    if (tarkka || kierros % 2 === 0) await paivita($).catch(v => $.ui.log(`tiimi-agentit: ${virheteksti(v)}`))
+    if (tarkka || kierros % 2 === 0) await paivitaTaiKerro($)
   })
-  await paivita($).catch(v => $.ui.log(`tiimi-agentit: ${virheteksti(v)}`))
+  await paivitaTaiKerro($)
   return true
 }
 
@@ -149,12 +160,13 @@ export const register: Register = on => {
     const t = await read($, tiimi)
     const isAuki = await read($, auki)
     const uusia = await read($, uudet)
+    const isVanhentunut = await read($, vanhentunut)
     if (e.props.hasSurvey || (await read($, vaihtuu)) || !t || t.agentit.length === 0 || (t.lopetettu && !isAuki)) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const leveys = Math.max(30, e.props.bodyColumns)
     const rivi = (avain: string, valinta: Valinta, vari: 'success' | 'warning' | 'error' | undefined, alku: string, loppu: string) => (
       <Button key={avain} plain onPress={() => avaaNakyma($, valinta)}>
-        <Text color={vari}>{alku}</Text>
+        <Text color={vari}>{lyhenna(alku, leveys - 1)}</Text>
         <Text dimColor>{lyhenna(loppu, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
       </Button>
     )
@@ -181,6 +193,7 @@ export const register: Register = on => {
           <Button key="nayta" autoFocus label={isAuki ? 'Piilota' : 'Näytä'} onPress={() => update($, auki, a => !a)} />
           <Box flexShrink={0}><Text dimColor>{e.props.isFocused ? 'Tab, Enter' : 'ctrl+x tab'}</Text></Box>
         </Box>
+        {isVanhentunut && <Text color="warning">{lyhenna(`Tilaa ei saada luettua: tiedot ovat klo ${kello(t.aika)}. Kokeile: tiimi agentit`, leveys - 1)}</Text>}
         {isAuki && t.paatokset[0] && <Text color="warning">{lyhenna(`? Vastaa komennolla /tiimi päätökset: ${t.paatokset[0].kysymys}`, leveys - 1)}</Text>}
         {isAuki && jarjesta(t.agentit).flatMap(agentinRivit)}
       </Box>

@@ -24,6 +24,7 @@ declare module 'claude-code' {
       tiimi: Tiimi | null
       auki: boolean
       vaihtuu: boolean
+      vanhentunut: boolean
       uudet: string[]
       nakyma: Nakyma
     }
