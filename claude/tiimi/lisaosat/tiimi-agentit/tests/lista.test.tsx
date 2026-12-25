@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { sarakkeet, tapahtumat, yhteenveto } from '../hooks/tila'
 import type { Agentti, Tiimi } from '../types'
@@ -96,4 +96,58 @@ test('muussa istunnossa lista ei näy eikä mitään seurata', async ($, on) => 
   const lista = await $.ui.mount({ ...BAND, requestId: 'band' } as never)
   expect(await lista.find({ key: 'nayta' })).toBeUndefined()
   expect(ajot).toEqual(['tiimi johtaja --onko s2'])
+})
+
+// Johtajan istunto, jonka tila ja kello ovat testin hallinnassa.
+const johtaja = async ($: any, on: any, alku: Tiimi) => {
+  const y = { nyt: alku, koodi: 0, toastit: [] as string[], kello: mock.clock(on) }
+  on('command.register', () => ({ value: { command: 'agentit' } }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 's1' }))
+  on('ui.panes', () => ({ value: [] }))
+  on('ui.log', () => ({ value: undefined }))
+  on('ui.toast', (_: any, e: any) => { y.toastit.push(e.text ?? JSON.stringify(e)); return { value: undefined } })
+  on('process.run', (_: any, e: any) => ({ value: {
+    exitCode: e.argv[1] === 'agentit' ? y.koodi : 0, stdout: e.argv[1] === 'johtaja' ? '/repo\n' : JSON.stringify(y.nyt), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+  } }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'agentit', args: '' })
+  let nro = 0
+  const teksti = async (leveys = 100) => {
+    const l = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: leveys }, requestId: `lista-${++nro}` })
+    return (await l.findAll({ type: 'Text' })).map((x: any) => x.text).join(' | ')
+  }
+  return { ...y, aseta: (m: Partial<typeof y>) => Object.assign(y, m), teksti }
+}
+
+test('jatketun istunnon toisesta kaatumisesta kerrotaan', async ($, on) => {
+  const y = await johtaja($, on, tiimi([agentti('a')]))
+  y.aseta({ nyt: tiimi([agentti('a', { tila: 'kaatunut', alkoi: 100 })]) }); await y.kello.advance(20_000)
+  expect(y.toastit.length).toBe(1)
+  y.aseta({ nyt: tiimi([agentti('a')]) }); await y.kello.advance(10_000)
+  y.aseta({ nyt: tiimi([agentti('a', { tila: 'kaatunut', alkoi: 200 })]) }); await y.kello.advance(20_000)
+  expect(y.toastit.length).toBe(2)
+})
+
+test('uusien raporttien määrä pienenee, kun aliagentti poistuu listalta', async ($, on) => {
+  const y = await johtaja($, on, tiimi([agentti('a')]))
+  y.aseta({ nyt: tiimi([agentti('a', { alit: [{ id: 'x', kuvaus: 'X', tyyppi: '', syvyys: 1, tila: 'valmis', aika: 1, toiminta: '', toimintaAika: 1, raportti: RAPORTTI }] })]) }); await y.kello.advance(10_000)
+  expect(await y.teksti()).toContain('1 uusi raportti')
+  y.aseta({ nyt: tiimi([agentti('a')]) }); await y.kello.advance(10_000)
+  expect(await y.teksti()).not.toContain('uusi raportti')
+})
+
+test('kun tilaa ei saada luettua, lista kertoo olevansa vanhentunut', async ($, on) => {
+  const y = await johtaja($, on, tiimi([agentti('a')]))
+  y.aseta({ koodi: 1 }); await y.kello.advance(5000)
+  expect(await y.teksti()).not.toContain('Tilaa ei saada luettua')
+  await y.kello.advance(15_000); expect(await y.teksti()).toContain('Tilaa ei saada luettua')
+  y.aseta({ koodi: 0 }); await y.kello.advance(10_000); expect(await y.teksti()).not.toContain('Tilaa ei saada luettua')
+})
+
+test('agentin rivi mahtuu kapeaan ikkunaan', async ($, on) => {
+  await johtaja($, on, tiimi([agentti('suorituskykyvahti', { tila: 'tarvitsee', syy: 'avoin valintaikkuna', toiminta: 'z'.repeat(99) })]))
+  const l = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 40 }, requestId: 'kapea' } as never)
+  const rivi = await l.find({ key: 'suorituskykyvahti' }) as unknown as { text: string }
+  expect([...rivi.text].length).toBeLessThanOrEqual(40)
 })
