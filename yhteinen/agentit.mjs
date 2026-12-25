@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { NIMI } from './esitys.mjs'
 import * as gemini from './gemini.mjs'
 import { elossa, listaa, loppurivit, lueJson, rajaaAliagentit, rivina, siisti, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
 
@@ -234,7 +235,7 @@ export function lue(sid, aliagentti) {
 
 // --- Tuloste ------------------------------------------------------------------------------------
 
-const NIMET = { toissa: 'töissä', tausta: 'taustatyö käynnissä', odottaa: 'odottaa', tarvitsee: 'TARVITSEE SINUA', kaatunut: 'KAATUNUT', kaynnistyy: 'käynnistyy', suljettu: 'suljettu', valmis: 'valmis', keskeytynyt: 'keskeytynyt' }
+const NIMET = { ...NIMI, tausta: 'taustatyö käynnissä', tarvitsee: 'TARVITSEE SINUA', kaatunut: 'KAATUNUT' }
 function main([komento, ...arvot]) {
   if (komento === 'tila') {
     const t = tila(arvot[0], arvot[1], arvot[2])
