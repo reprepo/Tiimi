@@ -242,23 +242,25 @@ export function tiiminIkkunat(istunto, tilakansio) {
   return vanha.size || !kirjattu ? vanha : oma
 }
 
+// Tmuxin ruudut vanhimmasta alkaen. vastasi on epätosi, jos tmuxiin ei pääse tai oma istunto puuttuu. Palvelin, joka ei ole käynnissä, on vastaus.
+function lueRuudut(palvelin, ...mista) {
+  let rivit = [], vastasi = true
+  try { rivit = execFileSync('tmux', [...palvelin, '-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{m/r:(( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=).*; exec bash|exec bash .*/tiimi/komennot/),#{pane_start_command}}|#{window_name}|#{session_path}'], { env: TMUX_YMPARISTO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n') } catch (v) { vastasi = /no server running/.test(v.stderr) }
+  return { vastasi, ruudut: rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', avattu, nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, avattu, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id) }
+}
+
 // Tiimin ikkunat yhdellä palvelimella: nimi → agentin prosessi. Ruutu löytyy samoin kuin komennon tiimi funktiossa agentin_ruutu (testi vertaa niitä), myös toisesta tmux-istunnosta.
 function palvelimenIkkunat(palvelin, istunto, tilakansio) {
   const ikkunat = new Map(), vanhimmat = new Map(), tunnus = tilanTunnus(tilakansio)
-  let vastasi = false
-  const lue = (...mista) => {
-    let rivit = []
-    try { rivit = execFileSync('tmux', [...palvelin, '-u', 'list-panes', ...mista, '-F', '#{@tiimi}|#{@tiimi_ikkuna}|#{@tiimi_tila}|#{pane_id} #{pane_pid}|#{m/r:(( -n .*:.* --permission-mode |TIIMI_TILAKANSIO=).*; exec bash|exec bash .*/tiimi/komennot/),#{pane_start_command}}|#{window_name}|#{session_path}'], { env: TMUX_YMPARISTO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim().split('\n'); vastasi = true } catch (v) { if (/no server running/.test(v.stderr)) vastasi = true } // muuten tmuxiin ei pääse, tai oma istunto puuttuu
-    return rivit.map(r => { const [merkki, ikkuna, tila, ruutu = '', avattu, nimi, ...polku] = r.split('|'), [id, pid] = ruutu.slice(1).split(' ').map(Number); return { merkki, ikkuna, tila, id, pid, avattu, nimi, polku: polku.join('|') } }).sort((a, b) => a.id - b.id)
-  }
-  let tassa = lue('-s', '-t', `=${istunto}:`)
+  const omassa = lueRuudut(palvelin, '-s', '-t', `=${istunto}:`), kaikki = lueRuudut(palvelin, '-a')
+  let tassa = omassa.ruudut
   if (tassa[0]?.polku && !omassaRepossa(tassa[0].polku, dirname(tilakansio))) tassa = [] // toisen kansion samannimisen repon tiimi
   const omat = new Set(tassa.map(r => r.id))
-  for (const { merkki, ikkuna, tila, id, pid, avattu, nimi } of lue('-a')) {
+  for (const { merkki, ikkuna, tila, id, pid, avattu, nimi } of kaikki.ruudut) {
     if (merkki && (tila ? tila === tunnus : omat.has(id))) { if (!ikkunat.has(merkki)) ikkunat.set(merkki, pid) }
     else if (!merkki && !ikkuna && avattu === '1' && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
   }
-  return Object.assign(new Map([...vanhimmat, ...ikkunat]), { vastasi })
+  return Object.assign(new Map([...vanhimmat, ...ikkunat]), { vastasi: omassa.vastasi || kaikki.vastasi })
 }
 
 // Onko prosessi tämän tiimin ruutu? Komennossa on ruudun merkintä tai pitkän toimeksiannon tiedosto (bin/tiimi, lyhyena).
