@@ -466,7 +466,7 @@ avaa() {
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
   [ -n "$nimi" ] || virhe "avaa vaatii ikkunan nimen: $(ikkunat)"
   local ruutu ikkuna; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
-  if [ -z "$ruutu" ] && ! ikkuna_on "$nimi" && taustatyot | awk -v n="$nimi" '$1 == n { on = 1 } END { exit !on }'; then
+  if [ -z "$ruutu" ] && ! ikkuna_on "$nimi" && [ -n "$(taustatyot oma "$nimi")" ]; then
     virhe "$nimi työskentelee taustalla ilman ruutua. Palauta se: tiimi jatka"
   fi
   [ -n "$ruutu" ] || ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
@@ -1510,8 +1510,9 @@ lopeta() {
 }
 
 # Taustalle siirtynyt agentti (Claude Coden taustaistunto) ei sulkeudu ruutunsa mukana: "nimi tunnus" riveittäin.
+# taustatyot [oma|ehka] [<nimi>]: kaikki tai vain yhden agentin.
 # "ehka": agentin keskustelu on käynnissä taustalla, mutta sen on voinut siirtää käyttäjä. Sellaista ei pysäytetä, eikä sen rinnalle avata toista.
-taustatyot() { [ "$(ohjelma)" != claude ] || node "$OSAT/agentit.mjs" taustalla "$tilakansio" "$repo" "$istunto" 2>/dev/null | awk -v v="${1:-oma}" '$3 == v { print $1, $2 }' || true; }
+taustatyot() { [ "$(ohjelma)" != claude ] || node "$OSAT/agentit.mjs" taustalla "$tilakansio" "$repo" "$istunto" 2>/dev/null | awk -v v="${1:-oma}" -v n="${2:-}" '$3 == v && (n == "" || $1 == n) { print $1, $2 }' || true; }
 kerro_ehka() { # kerro_ehka <rivit> <loppu>
   local nimi tunnus
   while read -r nimi tunnus; do
@@ -1536,8 +1537,8 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
-  local ruutu="" taustalla ehka; ehka="$(taustatyot ehka | awk -v n="$nimi" '$1 == n')"; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
-  taustalla="$(taustatyot | awk -v n="$nimi" '$1 == n')"
+  local ruutu="" taustalla ehka; ehka="$(taustatyot ehka "$nimi")"; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  taustalla="$(taustatyot oma "$nimi")"
   # Kokoonpano ennen ruutua: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
   if [ -n "$ruutu" ]; then
