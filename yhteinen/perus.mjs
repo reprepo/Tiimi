@@ -72,9 +72,11 @@ export function ikkunanProsessi(pid) {
 }
 
 /** Prosessin käynnistyshetki: erottaa saman numeron saaneen toisen ohjelman. */
-export function kaynnistyshetki(pid) {
-  try { const stat = readFileSync(`/proc/${pid}/stat`, 'utf8'); return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] } catch { return '' }
+const prosessinTieto = (pid, kentta) => {
+  try { const stat = readFileSync(`/proc/${pid}/stat`, 'utf8'); return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[kentta] } catch { return '' }
 }
+export const kaynnistyshetki = pid => prosessinTieto(pid, 19)
+export const vanhempi = pid => Number(prosessinTieto(pid, 1))
 export function elossa(pid, hetki) {
   try { process.kill(pid, 0) } catch { return false }
   return !hetki || !existsSync('/proc/self/stat') || kaynnistyshetki(pid) === String(hetki)

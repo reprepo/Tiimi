@@ -95,9 +95,10 @@ function avaaLuku(r) {
 
 function paivita() {
   try { t = tila(tilakansio, repo, istunto); n.virhe = '' } catch (v) { n.virhe = `Tilaa ei voitu lukea: ${v.message}`; return piirra() }
-  const uudet = tapahtumat(t, 'sinua').filter(x => !nahty.has(x.avain))
+  const kaikki = tapahtumat(t, 'sinua'), uudet = kaikki.filter(x => !nahty.has(x.avain))
+  if (n.ilmoitettu && n.ilmoitus === n.ilmoitettu.rivi && !kaikki.some(x => x.avain === n.ilmoitettu.avain)) n.ilmoitus = '' // asia on jo hoitunut
   for (const x of uudet) nahty.add(x.avain)
-  if (uudet.length) { n.ilmoitus = `${uudet.length > 1 ? `(${uudet.length}) ` : ''}${uudet.at(-1).teksti}`; kirjoita('\x07') }
+  if (uudet.length) { n.ilmoitus = `${uudet.length > 1 ? `(${uudet.length}) ` : ''}${uudet.at(-1).teksti}`; n.ilmoitettu = { rivi: n.ilmoitus, avain: uudet.at(-1).avain }; kirjoita('\x07') }
   if (n.avoinna) {
     const luettava = sisalto.raportit[n.raportti]?.id
     const nyt = rivit().find(r => r.avain === n.avoinna.avain)

@@ -304,8 +304,10 @@ avaa_agentti() {
   if [ -n "$ruutu" ]; then
     tmux respawn-pane -k -t "$ruutu" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")"
     [ -z "$(tmux show-options -pqv -t "$ruutu" @tiimi)" ] || return 0 # merkitty ruutu voi olla siirretty toiseen ikkunaan
-  elif on_kaynnissa && ikkuna_on "$1"; then ruutu="$(tmux split-window -d -P -F '#{pane_id}' -t "=$istunto:=$1" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")")"
-  else avaa_ikkuna "$1" "$2"; return; fi
+  elif on_kaynnissa && ikkuna_on "$1" \
+    && ruutu="$(tmux split-window -d -P -F '#{pane_id}' -t "=$istunto:=$1" -c "$TYOKANSIO" bash -c "$(lyhyena "$1" "$2")" 2>/dev/null)"; then :
+  else # myös silloin, kun käyttäjän ruutu on liian matala jaettavaksi
+    avaa_ikkuna "$1" "$2"; return; fi
   merkitse_ruutu "$ruutu" "$1"
 }
 
@@ -326,9 +328,9 @@ avaa() {
   trap 'tmux kill-session -t "=$katselu" 2>/dev/null || true' EXIT
   trap 'exit 129' HUP; trap 'exit 143' TERM
   local -a nayta=(select-window -t "=$katselu:=$nimi")
-  if [ -n "$ruutu" ]; then # ruutu voi olla siirretty toisen agentin ikkunaan: teksti ei saa mennä sille
+  if [ -n "$ruutu" ]; then # samassa ikkunassa voi olla toinenkin agentti: teksti ei saa mennä sille. Käyttäjän oma ruutu saa jäädä valituksi.
     read -r ikkuna _ < <(tmux display-message -p -t "$ruutu" '#{window_id}')
-    nayta=(select-window -t "=$katselu:$ikkuna"); [ "$(tmux display-message -p -t "$ruutu" '#{window_name}')" = "$nimi" ] || nayta+=(\; select-pane -t "$ruutu")
+    nayta=(select-window -t "=$katselu:$ikkuna"); [ "$(tmux display-message -p -t "$ikkuna" '#{@tiimi}|#{window_name}')" = "|$nimi" ] || nayta+=(\; select-pane -t "$ruutu")
   fi
   # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
   local -a palvelin=(); [ -n "${TMUX:-}" ] && palvelin=(-S "${TMUX%%,*}")

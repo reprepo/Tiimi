@@ -695,8 +695,11 @@ test('avaa näyttää agentin siitä ikkunasta, johon sen ruutu on siirretty', a
   const id = rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}')).find(r => r.startsWith('katselmus ')).split(' ')[1]
   y.tmux('join-pane', '-d', '-s', id, '-t', `=${y.istunto}:=lisays-1`)
   const l = spawn('script', ['-qec', `stty cols 80 rows 14; '${KOMENTO}' avaa katselmus`, '/dev/null'], { cwd: y.repo, env: y.env }); l.stdin.on('error', () => {}); t.after(() => { l.kill() })
-  // Kirjoitettu teksti menee avatulle agentille eikä samassa ikkunassa olevalle toiselle.
+  // Kirjoitettu teksti menee avatulle agentille eikä samassa ikkunassa olevalle toiselle. Sama koskee ikkunan omaa agenttia.
   await odota(() => rivit(y.tmux('list-sessions', '-F', '#{session_name} #{session_attached} #{window_name} #{pane_id}')).some(r => r.includes('-katselu-') && r.endsWith(` 1 lisays-1 ${id}`)), 'katselu aukeaa')
+  const omaId = rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}')).find(r => r.startsWith('lisays-1 ')).split(' ')[1]
+  const l2 = spawn('script', ['-qec', `stty cols 80 rows 14; '${KOMENTO}' avaa lisays-1`, '/dev/null'], { cwd: y.repo, env: y.env }); l2.stdin.on('error', () => {}); t.after(() => { l2.kill() })
+  await odota(() => rivit(y.tmux('list-sessions', '-F', '#{session_name} #{session_attached} #{window_name} #{pane_id}')).some(r => r.includes('-katselu-') && r.endsWith(` 1 lisays-1 ${omaId}`)), 'ikkunan oma agentti valitaan')
 })
 
 test('käyttäjän oma ruutu ei näy agenttina, kun agentin ruutu on suljettu', async t => {
@@ -728,6 +731,13 @@ test('siirretyn agentin katselu sulkeutuu agentin mukana', async t => {
   await odota(() => katselu() && y.tmux('display-message', '-p', '-t', `=${katselu()}:`, '#{pane_id} #{session_attached}') === `${id} 1`, 'siirretty agentti näkyy')
   // Katselu sulkeutuu agentin mukana: muuten katsojan teksti menisi toiselle agentille.
   y.ok('lopeta', 'katselmus', '--kylla'); assert.equal(katselu(), undefined); assert.deepEqual(y.agentit(), { 'lisays-1': 'odottaa' })
+})
+
+test('liian matala käyttäjän ruutu ei estä agenttien palauttamista', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const ikkuna = `=${y.istunto}:=katselmus`
+  const [agentti] = rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id}')); y.tmux('split-window', '-d', '-t', ikkuna, `'${SLEEP}' 60`); y.tmux('split-window', '-t', ikkuna, `'${SLEEP}' 60`)
+  y.tmux('resize-pane', '-t', ikkuna, '-y', '1'); y.tmux('kill-pane', '-t', agentti); y.tmux('resize-pane', '-t', ikkuna, '-y', '1'); await y.sulje('lisays-1')
+  assert.match(y.ok('jatka', '--ei-liity'), /Käynnistetty uudelleen 2 istuntoa/); await y.kaikkiElossa()
 })
 
 test('sulkeutunut agentti saa uuden tehtävän, vaikka sen ikkuna on auki', async t => {
