@@ -1487,7 +1487,7 @@ jatka() {
       kerro_elossa "$nimi" "$prosessi"; continue
     fi
     if grep -q "^$nimi " <<<"$ehka"; then
-      kerro_ehka "$(grep "^$nimi " <<<"$ehka")" "Toista ei avata sen rinnalle. Kun olet pysäyttänyt sen, tiimi jatka avaa agentin aiemman keskustelun."; continue
+      kerro_ehka "$(grep "^$nimi " <<<"$ehka")" "toista ei avata sen rinnalle" "Kun olet pysäyttänyt sen, tiimi jatka avaa agentin aiemman keskustelun."; continue
     fi
     if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else
       tapa="aloittaa roolin alusta (keskustelua ei tallessa)"
@@ -1528,7 +1528,7 @@ lopeta() {
   if on_kaynnissa && tiimin_agentteja; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
   elif [ -z "$siirretyt$taustalla" ]; then
     if tiimi_auki; then : > "$tilakansio/lopetettu"; fi # agenttien ruudut on suljettu yksitellen: tiimi voi nyt käynnistyä alusta
-    echo "Tiimi ei ole käynnissä ($istunto)."; kerro_ehka "$ehka" "Sitä ei pysäytetty."; return 0
+    echo "Tiimi ei ole käynnissä ($istunto)."; kerro_ehka "$ehka" "sitä ei pysäytetty"; return 0
   fi
   nimet_selitteella "toisessa tmux-istunnossa" "  " <<<"$siirretyt"
   nimet_selitteella "taustalla" "  " <<<"$taustalla"
@@ -1545,7 +1545,7 @@ lopeta() {
   if on_kaynnissa && tiimin_agentteja; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
   # Muualle siirretyt sekä ikkunat, jotka käyttäjä on liittänyt omaan tmux-istuntoonsa.
   muualla | while read -r nimi ruutu; do tmux kill-pane -t "$ruutu" 2>/dev/null || true; done
-  kerro_ehka "$ehka" "Sitä ei pysäytetty."
+  kerro_ehka "$ehka" "sitä ei pysäytetty"
   pysayta_taustatyot "$taustalla" # viimeisenä: komento voi olla itse taustaistunnossa
   echo "Suljettu."
 }
@@ -1555,16 +1555,21 @@ lopeta() {
 # "ehka": agentin keskustelu on käynnissä taustalla, mutta sen on voinut siirtää käyttäjä. Sellaista ei pysäytetä, eikä sen rinnalle avata toista.
 taustatyot() { [ "$(ohjelma)" != claude ] || node "$OSAT/agentit.mjs" taustalla "$tilakansio" "$repo" "$istunto" 2>/dev/null | awk -v v="${1:-oma}" -v n="${2:-}" '$3 == v && (n == "" || $1 == n) { print $1, $2 }' || true; }
 kerro_ehka() { # kerro_ehka <rivit> <loppu>
-  local nimi tunnus
+  local nimi tunnus # <loppu>: mitä siitä seuraa ja mahdollinen lisärivi. Komennot ovat omilla riveillään, jotta ne eivät katkea.
   while read -r nimi tunnus; do
-    [ -z "$tunnus" ] || echo "Huom: istunnon $nimi keskustelu on käynnissä Claude Coden taustaistuntona, jonka olet voinut avata itse. $2 Katso: claude agents. Pysäytä: claude stop $tunnus"
+    [ -n "$tunnus" ] || continue
+    echo "Huom: istunnon $nimi keskustelu jatkuu taustalla."
+    echo "  Olet voinut siirtää sen sinne itse, joten $2."
+    [ -z "${3:-}" ] || echo "  $3"
+    echo "  Katso: claude agents"
+    echo "  Pysäytä: claude stop $tunnus"
   done <<<"$1"
 }
 pysayta_taustatyot() { # pysayta_taustatyot <rivit>; keskustelu säilyy, ja tiimi jatka avaa sen
   local nimi tunnus
   while read -r nimi tunnus; do
     [ -z "$tunnus" ] || "$CLAUDE" stop "$tunnus" </dev/null >/dev/null 2>&1 \
-      || echo "Huom: $nimi jatkaa taustalla, koska sen pysäytys ei onnistunut. Pysäytä se itse: claude stop $tunnus"
+      || printf '%s\n' "Huom: $nimi jatkaa taustalla, koska sen pysäytys ei onnistunut." "  Pysäytä: claude stop $tunnus"
   done <<<"$1"
 }
 
@@ -1586,7 +1591,7 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
     sulje_katselut "" "$nimi" "$ruutu" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
     tmux kill-pane -t "$ruutu" # ei koko ikkunaa: siinä voi olla käyttäjän oma ruutu tai toinen agentti
   fi
-  kerro_ehka "$ehka" "Sitä ei pysäytetty."
+  kerro_ehka "$ehka" "sitä ei pysäytetty"
   pysayta_taustatyot "$taustalla"
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.
