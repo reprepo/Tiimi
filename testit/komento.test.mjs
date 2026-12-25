@@ -237,9 +237,10 @@ test('puuttuva git ja repo, jota git ei suostu avaamaan, kerrotaan omina virhein
   assert.match(v.virhe, /^tiimi: git ei avaa tätä repoa: .*dubious ownership[^]*safe\.directory/); assert.doesNotMatch(v.virhe, /ei ole git-repo/)
 })
 
-test('työpuu, jonka pääkopio on siirretty, ei ole kansio ilman repoa: virhe kertoo puuttuvan polun', t => {
+test('työpuu, jonka pääkopio on siirretty, ei ole kansio ilman repoa: virhe kertoo gitin syyn', t => {
   const y = ymparisto(t), cwd = join(y.juuri, 'tyopuu'); y.git('worktree', 'add', '-q', cwd, '-b', 'feat/x'); renameSync(y.repo, join(y.juuri, 'siirretty'))
-  const r = y.aja('tila', { cwd }); assert.equal(r.koodi, 1); assert.match(r.virhe, /^tiimi: git ei avaa tätä repoa: .*\/Koe repo\.v1\/\.git\/worktrees\/tyopuu/); assert.doesNotMatch(r.virhe, /tiimi-alusta/)
+  const r = y.aja('tila', { cwd }); assert.equal(r.koodi, 1); // git 2.56 kertoo työpuun oman .git-tiedoston, vanhempi git puuttuvan pääkopion
+  assert.match(r.virhe, /^tiimi: git ei avaa tätä repoa: fatal: (not a git repository: .*\/Koe repo\.v1\/\.git\/worktrees\/tyopuu|gitfile does not point to a valid repository: .*\/tyopuu\/\.git)\n$/); assert.doesNotMatch(r.virhe, /tiimi-alusta/)
 })
 
 test('tiimi ei käynnisty repossa, jossa ei ole yhtään committia: agentit eivät voisi luoda työpuita', t => {
