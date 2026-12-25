@@ -323,3 +323,8 @@ test('lopeta kysyy ensin ja sulkee myös katselut', async t => {
   assert.match(y.ok('lopeta', { syote: 'e\n' }), /Ei suljettu/); assert.deepEqual(y.ikkunat(), ['katselmus'])
   assert.match(y.ok('lopeta', { syote: 'k\n' }), /Suljettu/); assert.equal(y.tmux('list-sessions'), '')
 })
+
+test('ohje mahtuu 80 merkin terminaaliin', () => {
+  const ohje = execFileSync(new URL('../bin/tiimi', import.meta.url).pathname, ['--apua'], { encoding: 'utf8' })
+  assert.deepEqual(ohje.split('\n').filter(r => [...r].length > 80), [])
+})

@@ -89,7 +89,7 @@ Tiimi lisays-2 odottaa sinua · 1 päätös sinulle · 2 töissä · 1 odottaa �
 
 | Näppäin | Mitä tapahtuu |
 | --- | --- |
-| `ctrl+x tab` | siirtyy listaan, jossa nuolet valitsevat agentin ja Enter avaa sen |
+| `ctrl+x tab` | siirtyy listaan: `Tab` valitsee seuraavan agentin, `Shift+Tab` edellisen ja `Enter` avaa sen |
 | `r` / `t` | agentin raportit / työvaiheet |
 | `v` / `u` | vanhempi / uudempi raportti |
 | `a` | avaa agentin oman istunnon, jossa voit lukea ja kirjoittaa |

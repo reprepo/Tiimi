@@ -13,68 +13,99 @@ set -euo pipefail
 kaytto() {
   cat <<'EOF'
 Käynnistys:
-  tiimi [N] [valinnat]          käynnistä tiimi tmuxiin (N = lisäysistuntojen määrä, oletus 2)
-  tiimi jatka                   käynnistä kaatuneet tai suljetut istunnot uudelleen ja jatka niiden keskusteluja
+  tiimi [N] [valinnat]          käynnistä tiimi tmuxiin (N = lisäysistuntojen
+                                määrä, oletus 2)
+  tiimi jatka                   käynnistä kaatuneet tai suljetut istunnot
+                                uudelleen ja jatka niiden keskusteluja
   tiimi liity                   liity käynnissä olevaan tiimiin
   tiimi tila                    näytä ikkunat, merge-vuoro ja päätösjonon pituus
-  tiimi agentit [--json]        listaa istunnot ja niiden aliagentit: tila ja viimeisin työvaihe
-  tiimi katso                   agenttilista tässä terminaalissa: raportit, työvaiheet ja istuntojen avaaminen
-  tiimi avaa <ikkuna>           avaa yhden agentin istunto tähän terminaaliin; Ctrl-b d palauttaa takaisin
-  tiimi johtaja [--gemini]      merkitse tämä istunto johtajaksi: tiimin tila näkyy sen alareunassa
-  tiimi lopeta [--kylla]        sulje tiimin tmux-istunto ja sen agentti-istunnot
+  tiimi agentit [--json]        listaa istunnot ja niiden aliagentit: tila ja
+                                viimeisin työvaihe
+  tiimi katso                   agenttilista tässä terminaalissa: raportit,
+                                työvaiheet ja istuntojen avaaminen
+  tiimi avaa <ikkuna>           avaa yhden agentin istunto tähän terminaaliin;
+                                Ctrl-b d palauttaa takaisin
+  tiimi johtaja [--gemini]      merkitse tämä istunto johtajaksi: tiimin tila
+                                näkyy sen alareunassa
+  tiimi lopeta [--kylla]        sulje tiimin tmux-istunto ja sen
+                                agentti-istunnot
 
 Käynnistyksen valinnat:
-  --claude | --gemini           millä ohjelmalla istunnot käynnistetään (oletus: Claude Code, jos se on asennettu)
+  --claude | --gemini           millä ohjelmalla istunnot käynnistetään (oletus:
+                                Claude Code, jos se on asennettu)
   --ei-katselmusta              älä käynnistä katselmusta
   --ei-jahtia                   älä käynnistä bugijahtia
-  --katselmus <ohje>            valmis toimeksianto katselmukselle (istunto ei kysy alussa)
+  --katselmus <ohje>            valmis toimeksianto katselmukselle (istunto ei
+                                kysy alussa)
   --jahti <ohje>                valmis toimeksianto bugijahdille
-  --lisays <tehtävä>            valmis tehtävä yhdelle lisäysistunnolle; toista jokaiselle tehtävälle
-  --rooli <nimi>[=<ohje>]       lisärooli: testaaja, siistija, dokumentoija, suorituskykyvahti, designer
-                                tai mikä tahansa muu rooliskilli; toista jokaiselle roolille
-  --tila <lupatila>             Claude Code: lupatila (oletus: auto). Gemini: auto, accept-edits, always-proceed,
-                                proceed-in-sandbox, request-review tai strict (oletus: omat asetuksesi)
+  --lisays <tehtävä>            valmis tehtävä yhdelle lisäysistunnolle; toista
+                                jokaiselle tehtävälle
+  --rooli <nimi>[=<ohje>]       lisärooli: testaaja, siistija, dokumentoija,
+                                suorituskykyvahti, designer tai mikä tahansa muu
+                                rooliskilli; toista jokaiselle roolille
+  --tila <lupatila>             Claude Code: lupatila (oletus: auto). Gemini:
+                                auto, accept-edits, always-proceed,
+                                proceed-in-sandbox, request-review tai strict
+                                (oletus: omat asetuksesi)
   --ei-liity                    käynnistä taustalle, älä avaa tmuxia
-  --kuiva                       näytä, mitä käynnistettäisiin, mutta älä käynnistä
+  --kuiva                       näytä, mitä käynnistettäisiin, mutta älä
+                                käynnistä
 
 Merge-vuoro (yksi istunto kerrallaan ajaa koko testisarjan ja mergeää):
-  tiimi vuoro ota <nimi> [--odota <min>]   ota vuoro; --odota jää jonottamaan enintään näin monta minuuttia
-  tiimi vuoro vapauta <nimi>               vapauta oma vuoro
-  tiimi vuoro tila                         kenellä vuoro on
-  tiimi vuoro pakota-vapautus              vapauta jumiin jäänyt vuoro (vain käyttäjän luvalla)
+  tiimi vuoro ota <nimi> [--odota <min>]
+                                ota vuoro; --odota jää jonottamaan enintään näin
+                                monta minuuttia
+  tiimi vuoro vapauta <nimi>    vapauta oma vuoro
+  tiimi vuoro tila              kenellä vuoro on
+  tiimi vuoro pakota-vapautus   vapauta jumiin jäänyt vuoro (vain käyttäjän
+                                luvalla)
 
 Päätösjono (käyttäjälle jätetyt valinnat):
   tiimi paatos lisaa <nimi> <kysymys> [<vaihtoehto>...]
   tiimi paatos lista
-  tiimi paatos poista <numero>...          poista käsitellyt
+  tiimi paatos poista <numero>...
+                                poista käsitellyt
   tiimi paatos tyhjenna
 
 Viestit (Gemini-tiimi; Claude-istunnoilla on omat viestityökalunsa):
-  tiimi viesti <ikkuna|johtaja> <teksti>   lähetä viesti toiselle istunnolle; teksti - luetaan syötteestä
-  tiimi seuraa [--heti]                    johtajalle: odota viestiä tai tapahtumaa, tulosta se ja päätä
+  tiimi viesti <ikkuna|johtaja> <teksti>
+                                lähetä viesti toiselle istunnolle; teksti -
+                                luetaan syötteestä
+  tiimi seuraa [--heti]         johtajalle: odota viestiä tai tapahtumaa,
+                                tulosta se ja päätä
 
 Raskaat ajot:
   tiimi selain ota <nimi> [--webgl] [--muisti <Mt>] [--odota <min>]
-                                yksi selain kerrallaan koko tiimissä; tarkistaa muistin (3500 Mt, WebGL 4500 Mt)
+                                yksi selain kerrallaan koko tiimissä; tarkistaa
+                                muistin (3500 Mt, WebGL 4500 Mt)
   tiimi selain vapauta <nimi> | tila | odota [<min>]
   tiimi ajo <nimi> [--tarkeys <N>] [--muisti <Mt>] -- <komento>
-                                aja ottelu tai mittaus yhteisen jonon kautta (pienempi tärkeys ensin, oletus 5);
-                                enintään 2 ajoa kerrallaan (tiimi ajo raja <N> muuttaa), nice 19
+                                aja ottelu tai mittaus yhteisen jonon kautta
+                                (pienempi tärkeys ensin, oletus 5); enintään 2
+                                ajoa kerrallaan (tiimi ajo raja <N> muuttaa),
+                                nice 19
   tiimi ajo tila                käynnissä olevat ja jonossa odottavat ajot
   tiimi hiljaa <nimi> -- <komento>
-                                nopeustesti: jonon ajot pysähtyvät komennon ajaksi ja jatkuvat sen jälkeen
+                                nopeustesti: jonon ajot pysähtyvät komennon
+                                ajaksi ja jatkuvat sen jälkeen
 
 Muut:
-  tiimi muisti [<raja Mt>]      käytettävissä oleva muisti; paluuarvo 1, jos alle rajan
-  tiimi siivoa [--poista] [--ika <h>]   listaa päähaaraan mergetyt, puhtaat ja vähintään <h> tuntia (oletus 6)
-                                koskemattomat työpuut; --poista poistaa ne ja niiden haarat
+  tiimi muisti [<raja Mt>]      käytettävissä oleva muisti; paluuarvo 1, jos
+                                alle rajan
+  tiimi siivoa [--poista] [--ika <h>]
+                                listaa päähaaraan mergetyt, puhtaat ja vähintään
+                                <h> tuntia (oletus 6) koskemattomat työpuut;
+                                --poista poistaa ne ja niiden haarat
   tiimi polku                   tiimin tilakansion polku
-  tiimi paivita                 hae ja asenna uusin versio (muokkaamasi tiedostot varmuuskopioidaan)
-  tiimi --versio                asennettu versio, ja tieto uudemmasta, jos sellainen on julkaistu
+  tiimi paivita                 hae ja asenna uusin versio (muokkaamasi
+                                tiedostot varmuuskopioidaan)
+  tiimi --versio                asennettu versio, ja tieto uudemmasta, jos
+                                sellainen on julkaistu
   tiimi --apua                  tämä ohje
 
 Aja repon hakemistossa (pääkopiossa tai missä tahansa sen työpuussa).
-tmuxissa: Ctrl-b n / p vaihtaa ikkunaa, Ctrl-b w listaa ikkunat, Ctrl-b d irrottaa (istunnot jäävät käyntiin).
+tmuxissa: Ctrl-b n / p vaihtaa ikkunaa, Ctrl-b w listaa ikkunat, Ctrl-b d
+irrottaa (istunnot jäävät käyntiin).
 EOF
 }
 

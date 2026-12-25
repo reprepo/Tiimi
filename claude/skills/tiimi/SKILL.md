@@ -123,7 +123,7 @@ tilannetta aika ajoin.
 
 Lyhyesti: mitkä istunnot käynnistyivät ja millä toimeksiannoilla, ja että
 
-- agentit näkyvät listana syöttörivin yläpuolella: `ctrl+x tab` siirtyy listaan, nuolet ja Enter avaavat
+- agentit näkyvät listana syöttörivin yläpuolella: `ctrl+x tab` siirtyy listaan, Tab ja Enter avaavat
   agentin raportit ja työvaiheet, `a` avaa sen oman istunnon ja `Ctrl-b d` palauttaa takaisin
 - `/agentit` avaa ja tiivistää listan; toisessa terminaalissa saman saa komennoilla `tiimi agentit` ja `tiimi liity`
 - sinulta voi kysyä tilannetta, raporttia ja päätösjonoa, ja sinulle voi antaa uusia tehtäviä

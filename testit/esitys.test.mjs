@@ -16,7 +16,9 @@ test('yhteenveto: nimet, kun ne mahtuvat, muuten määrät', () => {
   const t = { paatokset: [{}], agentit: [agentti('lisays-1', 'tarvitsee'), agentti('siistija', 'kaatunut'), agentti('a', 'tausta'), agentti('b', 'tausta'), agentti('c', 'kaynnistyy')] }
   const teksti = leveys => yhteenveto(t, leveys).map(([x]) => x).join(' · ')
   assert.equal(teksti(), 'lisays-1 odottaa sinua · siistija kaatunut · 1 päätös sinulle · 0 töissä · 2 taustatyötä · 1 käynnistyy')
-  assert.match(teksti(60), /^1 odottaa sinua · 1 kaatunut · /)
+  // Osa, joka ei mahdu, jää pois kokonaan. Huomiota vaativat jäävät aina.
+  assert.equal(teksti(60), '1 odottaa sinua · 1 kaatunut · 1 päätös sinulle · 0 töissä')
+  assert.equal(teksti(20), '1 odottaa sinua · 1 kaatunut · 1 päätös sinulle')
   assert.deepEqual(yhteenveto({ lopetettu: true, paatokset: [], agentit: [agentti('a', 'suljettu'), agentti('b', 'suljettu')] }), [['2 suljettua', false]])
 })
 
