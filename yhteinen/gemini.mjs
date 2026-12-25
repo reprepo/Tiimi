@@ -48,7 +48,9 @@ export function tulkitse(rivit) {
     kysymys = ''; paattyi = false
     if (j.type === 'PLANNER_RESPONSE') {
       const kutsut = j.tool_calls ?? [], puhe = j.content?.trim()
-      tilatut.length = 0 // edellisen vastauksen aliagentti, joka ei käynnistynyt
+      // Jokainen kutsu saa yhden tulosrivin, ja rivit tulevat kutsujen järjestyksessä. Muu kutsu kuin aliagentin tilaus on null.
+      tilatut.length = 0
+      for (const k of kutsut) tilatut.push(k.name === 'invoke_subagent' ? rivina(teksti(k.args?.Role) || teksti(k.args?.Prompt), 90) : null)
       if (puhe) {
         vaiheet.push({ aika, laji: 'puhe', teksti: puhe })
         if (!kutsut.length) { raportit.push({ id, aika, laji: 'raportti', teksti: puhe }); paattyi = true }
@@ -66,7 +68,6 @@ export function tulkitse(rivit) {
             vaiheet.push({ aika, laji: 'viesti', teksti: `viesti → ${rivina(kenelle, 60)}: ${rivina(sisalto)}` })
           })
         } else {
-          if (k.name === 'invoke_subagent') tilatut.push(rivina(teksti(s.Role) || teksti(s.Prompt), 90))
           vaiheet.push({ aika, laji: 'teko', teksti: tyokalu(k.name, s) })
         }
       })
@@ -76,8 +77,13 @@ export function tulkitse(rivit) {
       vaiheet.push(viesti ? { aika, laji: 'tapahtuma', teksti: `sai viestin: ${viesti[1]}` } : { aika, laji: 'ohje', teksti: `ohje: ${rivina(ohje)}` })
     } else if (j.type === 'SYSTEM_MESSAGE') {
       if (/sender=[\w-]{36}/.test(j.content ?? '')) vaiheet.push({ aika, laji: 'tapahtuma', teksti: /sender=[\w-]{36}\/task/.test(j.content) ? 'taustatyö eteni' : 'aliagentti lähetti viestin' })
-    } else if (/^[\s\S]{0,200}Created the following subagent/.test(j.content ?? '')) {
-      for (const m of j.content.matchAll(/"conversationId":\s*"([\w-]+)"/g)) alit.push({ id: m[1], kuvaus: tilatut.shift() ?? 'aliagentti', aika })
+    } else {
+      let tilaus = tilatut.shift()
+      if (!/^[\s\S]{0,200}Created the following subagent/.test(j.content ?? '')) continue
+      for (const m of j.content.matchAll(/"conversationId":\s*"([\w-]+)"/g)) {
+        while (!tilaus && tilatut.length) tilaus = tilatut.shift()
+        alit.push({ id: m[1], kuvaus: tilaus || 'aliagentti', aika }); tilaus = null
+      }
     }
   }
   return { vaiheet, raportit, kysymys, paattyi, luovutti, alit }
@@ -92,7 +98,8 @@ function lueKokonaan(polku, st) { // tilarivi ja katso kysyvät samaa lokia tois
   return t
 }
 
-function aliagentit(sid, vanhempiElossa, muisti, nyt, syvyys = 1) {
+// Aliagentti kuolee istunnon mukana: jatketussa istunnossa töissä on vain se, jonka loki on kasvanut käynnistyksen (alkaen) jälkeen.
+function aliagentit(sid, vanhempiElossa, alkaen, muisti, nyt, syvyys = 1) {
   const st = tiedot(loki(sid))
   if (!st) return []
   const kaikki = []
@@ -102,8 +109,8 @@ function aliagentit(sid, vanhempiElossa, muisti, nyt, syvyys = 1) {
     const hiljaa = nyt - ast.mtimeMs, t = lueKokonaan(polku, ast)
     // Vuoro voi päättyä myös taustatyön odotukseen: valmis vasta, kun tulos on luovutettu tai loki on hiljentynyt.
     const valmis = t.paattyi && (t.luovutti || hiljaa > 120e3)
-    const omat = syvyys < 3 ? aliagentit(a.id, vanhempiElossa, muisti, nyt, syvyys + 1) : [] // lastaan odottavan oma loki ei kasva
-    const tila = valmis ? 'valmis' : vanhempiElossa && (hiljaa < HILJAA_ENINTAAN_MS || joukossaToissa(omat)) ? 'toissa' : 'keskeytynyt'
+    const omat = syvyys < 3 ? aliagentit(a.id, vanhempiElossa, alkaen, muisti, nyt, syvyys + 1) : [] // lastaan odottavan oma loki ei kasva
+    const tila = valmis ? 'valmis' : vanhempiElossa && ((hiljaa < HILJAA_ENINTAAN_MS && ast.mtimeMs > alkaen) || joukossaToissa(omat)) ? 'toissa' : 'keskeytynyt'
     if (tila === 'toissa' || hiljaa < VALMIS_NAKYY_MS || joukossaToissa(omat)) kaikki.push([{ id: a.id, kuvaus: a.kuvaus, tyyppi: '', syvyys, tila, aika: Math.round(ast.mtimeMs), ...muisti(polku, ast, valmis) }, ...omat])
   }
   return rajaaAliagentit(kaikki)
@@ -116,7 +123,7 @@ export function lahde(tilakansio, muisti, nyt) {
     const jumissa = nyt - (s.kaynnistetty ?? nyt) > KAYNNISTYS_KESTAA_MS
     if (!sid) return { sid: '', elossa: false, alkoi: s.kaynnistetty ?? 0, loki: null, alit: [], tila: ['odottaa', ''], jumissa }
     const kaynnissa = s.pid > 0 && elossa(s.pid, s.hetki)
-    const alit = aliagentit(sid, kaynnissa, muisti, nyt)
+    const alit = aliagentit(sid, kaynnissa, s.kaynnistetty ?? 0, muisti, nyt)
     const st = tiedot(loki(sid))
     let tila = ['odottaa', '']
     if (s.lupa) tila = ['tarvitsee', 'lupapyyntö']
@@ -124,6 +131,6 @@ export function lahde(tilakansio, muisti, nyt) {
     else if (s.tila === 'error') tila = ['tarvitsee', 'virhe']
     else if (s.tila !== 'idle' && st && lueKokonaan(loki(sid), st).kysymys) tila = ['tarvitsee', 'kysymys']
     else if (s.tila !== 'idle' || alit.some(a => a.tila === 'toissa')) tila = ['toissa', '']
-    return { sid, elossa: kaynnissa, alkoi: s.vaihtui ?? 0, loki: loki(sid), alit, tila, jumissa, kaynnistyy: s.pid === -1 }
+    return { sid, elossa: kaynnissa, alkoi: Math.max(s.vaihtui ?? 0, s.pid === -1 || !kaynnissa ? s.kaynnistetty ?? 0 : 0), loki: loki(sid), alit, tila, jumissa, kaynnistyy: s.pid === -1 }
   }
 }

@@ -71,7 +71,8 @@ function agynTunnus() { // agy käynnistää tilarivin yleensä komentotulkin ka
 // Syötteessä on myös tilin tietoja (sähköposti, käyttöraja): niistä ei tallenneta mitään.
 function kirjaaTila(t, tilakansio, nimi) {
   const polku = tilatiedosto(tilakansio, nimi), ennen = lueJson(polku) ?? {}
-  const pid = agynTunnus(), nyt = { sid: t.conversation_id ?? '', tila: t.agent_state ?? '', lupa: t.tool_confirmation_pending === true }
+  const pid = agynTunnus(), nyt = { sid: t.conversation_id || ennen.sid || '', // tunnisteeton syöte ei saa hävittää keskustelua: tiimi jatka tarvitsee sen
+     tila: t.agent_state ?? '', lupa: t.tool_confirmation_pending === true }
   const sama = ennen.sid === nyt.sid && ennen.tila === nyt.tila && ennen.lupa === nyt.lupa
   kirjoita(polku, JSON.stringify({ kaynnistetty: ennen.kaynnistetty ?? Date.now(), ...nyt, pid, hetki: kaynnistyshetki(pid), vaihtui: sama ? ennen.vaihtui : Date.now() }))
   // Viesti, jota ei voitu toimittaa kesken kysymyksen tai kirjoittamisen, toimitetaan, kun tila vaihtuu.
@@ -109,9 +110,10 @@ const ajaOma = (rivi, syote) => new Promise(valmis => {
 async function tilarivi() {
   let syote = ''
   for await (const pala of process.stdin.setEncoding('utf8')) syote += pala
-  let t = {}; try { t = JSON.parse(syote) } catch { /* näytetään silti käyttäjän oma rivi */ }
+  let luettu = null; try { luettu = JSON.parse(syote) } catch { /* näytetään silti käyttäjän oma rivi */ }
+  const t = luettu ?? {}
   const { TIIMI_NIMI: nimi, TIIMI_TILAKANSIO: tilakansio } = process.env
-  if (nimi && tilakansio && /^[\w-]+$/.test(nimi)) try { kirjaaTila(t, tilakansio, nimi) } catch { /* lista näyttää vanhan tilan */ }
+  if (luettu && nimi && tilakansio && /^[\w-]+$/.test(nimi)) try { kirjaaTila(t, tilakansio, nimi) } catch { /* lista näyttää vanhan tilan */ }
   const sid = /^[\w-]+$/.test(t.conversation_id ?? '') ? t.conversation_id : ''
   const johtaja = sid && lueJson(join(OSAT, 'johtajat', `${sid}.json`))
   const [oma, tiimi] = await Promise.all([ajaOma(kayttajanRivi(), syote), johtaja ? tiiminYhteenveto(johtaja, Number(t.terminal_width) || Infinity).catch(() => '') : ''])
