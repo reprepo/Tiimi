@@ -26,7 +26,7 @@ function ymparisto(t, ikkunat = ['a']) {
   const aja = (skripti, args, muut = {}) => execFileSync(process.execPath, [join(juuri, 'osat', skripti), ...args], { env: { ...env, ...muut.env }, input: muut.syote, encoding: 'utf8', timeout: 10e3 })
   const tiimi = [join(juuri, 'tila'), 'Repo', 'tiimi-Repo']
   return {
-    juuri, aja, tiimi,
+    juuri, env, aja, tiimi,
     loki: (sid, sisalto) => { const d = join(juuri, 'agy/brain', sid, '.system_generated/logs'); mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'transcript.jsonl'), sisalto) },
     kirjaa: (nimi, o) => writeFileSync(join(juuri, 'tila/gemini', `${nimi}.json`), JSON.stringify({ kaynnistetty: Date.now(), sid: `sid-${nimi}`, pid: process.pid, tila: 'idle', lupa: false, vaihtui: 7, ...o })),
     tila: () => JSON.parse(aja('agentit.mjs', ['tila', ...tiimi, '--json'])),
@@ -84,6 +84,29 @@ test('tilarivi kirjaa tilan ilman tilin tietoja ja näyttää johtajalle yhteenv
   const ulos = y.aja('tilarivi.mjs', [], { syote: JSON.stringify({ conversation_id: 'sid-j' }) }).split('\n')
   assert.equal(ulos[0], 'oma rivi'); assert.match(ulos[1], /^Tiimi {2}a odottaa sinua · 0 töissä/); assert.match(ulos[2], /a: lupapyyntö \(tiimi avaa a\)/)
   assert.equal(y.aja('tilarivi.mjs', [], { syote: JSON.stringify({ conversation_id: 'joku-muu' }) }), 'oma rivi')
+})
+
+test('hidas oma tilarivi katkaistaan, vaikka sen lapsiprosessi pitää putken auki', t => {
+  const y = ymparisto(t), alku = Date.now()
+  writeFileSync(join(y.juuri, 'agy/settings.json'), JSON.stringify({ statusLine: { command: 'echo alku; sleep 8; echo loppu' } }))
+  assert.equal(y.aja('tilarivi.mjs', [], { syote: '{}', env: { TIIMI_OMA_TILARIVI_MS: '300' } }), 'alku')
+  assert.ok(Date.now() - alku < 4000)
+})
+
+test('tiimi katso: pitkä yhteenveto mahtuu 80 merkin terminaaliin', async t => {
+  const nimet = ['katselmus', 'suorituskykyvahti', 'lisays-1', 'lisays-2'], y = ymparisto(t, nimet)
+  for (const n of nimet) y.kirjaa(n, n.startsWith('lisays') ? { pid: 2 ** 22 + 1 } : { lupa: true })
+  y.tila() // kaatunut tunnistetaan, kun istunto on nähty
+  writeFileSync(join(y.juuri, 'tila/paatokset.tsv'), '1\ta\tYksi?\n2\tb\tKaksi?\n')
+  // Oikea tmux omalla palvelimellaan on terminaali; ymparisto() panee polkuun jäljitelmän.
+  const tmux = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim(), aja = (...a) => execFileSync(tmux, ['-S', join(y.juuri, 's'), ...a], { env: { ...y.env, TMUX: '' }, encoding: 'utf8' })
+  aja('new-session', '-d', '-s', 'koe', '-x', '80', '-y', '24', `"${process.execPath}" "${join(y.juuri, 'osat/katso.mjs')}" "${y.tiimi[0]}" Repo tiimi-Repo tiimi`)
+  let naytto = ''
+  try {
+    for (let i = 0; i < 50 && !naytto.includes('q lopeta'); i++) { await new Promise(r => setTimeout(r, 100)); naytto = aja('capture-pane', '-p', '-t', 'koe') }
+  } finally { aja('kill-server') } // ennen kuin ymparisto() poistaa kansion
+  const rivit = naytto.split('\n')
+  assert.match(rivit[0], /^Tiimi Repo {2}katselmus ja suorituskykyvahti odottaa sinua/); assert.equal([...rivit[0]].length, 80); assert.equal(rivit[1], '')
 })
 
 test('seuranta palauttaa viestin ja tapahtuman, kunkin kerran', t => {

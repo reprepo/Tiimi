@@ -84,12 +84,16 @@ async function tiiminYhteenveto(johtaja) {
   return [`Tiimi  ${yhteenveto(t).map(([x, huomio]) => vari(huomio ? 33 : 0, x)).join(' · ')} · avaa lista: tiimi katso`, ...syyt.slice(0, 2).map(s => vari(33, `  ! ${s}`))].join('\n')
 }
 
+// Aikaraja lopettaa koko prosessiryhmän: pelkän sh:n jälkeen sen lapsi pitäisi putken auki ja tilarivi odottaisi sitä.
+const OMA_ENINTAAN_MS = Number(process.env.TIIMI_OMA_TILARIVI_MS) || 3500
 const ajaOma = (rivi, syote) => new Promise(valmis => {
   if (!rivi?.command || rivi.enabled === false) return valmis('')
-  const p = spawn('sh', ['-c', String(rivi.command).replace(/^~(?=\/)/, homedir())], { stdio: ['pipe', 'pipe', 'ignore'], timeout: 3500 })
+  const p = spawn('sh', ['-c', String(rivi.command).replace(/^~(?=\/)/, homedir())], { stdio: ['pipe', 'pipe', 'ignore'], detached: true })
   let ulos = ''
+  const loppu = () => { clearTimeout(raja); valmis(ulos.replace(/\n+$/, '')) }
+  const raja = setTimeout(() => { try { process.kill(-p.pid, 'SIGKILL') } catch { /* päättyi juuri */ } p.stdout.destroy(); loppu() }, OMA_ENINTAAN_MS)
   p.stdout.setEncoding('utf8').on('data', d => { ulos += d })
-  p.on('error', () => valmis('')).on('close', () => valmis(ulos.replace(/\n+$/, '')))
+  p.on('error', loppu).on('close', loppu)
   p.stdin.on('error', () => {}).end(syote)
 })
 
