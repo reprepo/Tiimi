@@ -139,6 +139,9 @@ bash testit/installer.test.sh                            # asennin tyhjissä kot
 claude plugin test claude/tiimi/lisaosat/tiimi-agentit   # agenttilista
 ```
 
+GitHub Actions ajaa samat testit jokaisesta pushista päähaaraan ja jokaisesta pull requestista Node.js:n versioilla 18 ja 24
+(`.github/workflows/testit.yml`). Agenttilistan testi ei vaadi kirjautumista Claudeen.
+
 Kansio `claude/` vastaa kansiota `~/.claude`, `gemini/` kansiota `~/.gemini` ja `yhteinen/` kansiota `~/.local/share/tiimi`.
 Kloonatusta reposta ajettu `./installer.sh` asentaa kloonin omat tiedostot.
 
