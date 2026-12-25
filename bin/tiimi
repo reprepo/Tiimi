@@ -411,6 +411,8 @@ muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
     tiimin_ruutu "$ruutu" || printf '%s %s\n' "$nimi" "$ruutu"
   done
 }
+# nimet_selitteella <selite> [sisennys]: riveistä "nimi muuta" tulee "nimi (selite)"
+nimet_selitteella() { sed -n "s/^\([^ ]*\) .*/${2:-}\1 ($1)/p"; }
 # avaa_agentti <nimi> <komento>: omaan ruutuunsa, jos se on jäljellä; muuten ikkunaansa, johon käyttäjän ruutu on jäänyt, tai uuteen ikkunaan.
 avaa_agentti() {
   local ruutu=""; unset TIIMI_AJOT # agentti ei ole osa ajoa, jonka sisältä se tai tmux-palvelin käynnistettiin
@@ -1419,8 +1421,8 @@ lopeta() {
     if tiimi_auki; then : > "$tilakansio/lopetettu"; fi # agenttien ruudut on suljettu yksitellen: tiimi voi nyt käynnistyä alusta
     echo "Tiimi ei ole käynnissä ($istunto)."; return 0
   fi
-  if [ -n "$siirretyt" ]; then sed 's/^\([^ ]*\) .*/  \1 (toisessa tmux-istunnossa)/' <<<"$siirretyt"; fi
-  if [ -n "$taustalla" ]; then sed 's/^\([^ ]*\) .*/  \1 (taustalla)/' <<<"$taustalla"; fi
+  nimet_selitteella "toisessa tmux-istunnossa" "  " <<<"$siirretyt"
+  nimet_selitteella "taustalla" "  " <<<"$taustalla"
   if [ "$kylla" = 0 ]; then
     read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
@@ -1502,7 +1504,7 @@ case "${1:-}" in
       echo "Tiimi ei ole käynnissä ($istunto)."
       [ -s "$kokoonpano" ] && echo "Tallennettu kokoonpano: $(cut -f1 "$kokoonpano" | tr '\n' ' ') (tiimi jatka)"
     fi
-    muualla | sed 's/^\([^ ]*\) .*/\1 (toisessa tmux-istunnossa)/'
+    muualla | nimet_selitteella "toisessa tmux-istunnossa"
     vuoro_tila
     selain_tila
     ajo_tila
