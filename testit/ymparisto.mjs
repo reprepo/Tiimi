@@ -31,6 +31,8 @@ const CLAUDE = `#!/bin/bash
 if [ "$1" = stop ]; then [ ! -e "$HOME/pysaytys-ei-onnistu" ] || exit 1; kill "$(cat "$HOME/tausta-$2")"; exit; fi
 while [ $# -gt 0 ]; do case "$1" in --session-id|--resume) sid="$2" ;; -n) nimi="$2" ;; esac; shift; done
 mkdir -p "$HOME/.claude/projects/p" "$HOME/.claude/sessions"
+# Käynnissä olevaa taustaistuntoa claude --resume ei avaa.
+if [ -e "$HOME/tausta-ty-$sid" ] && kill -0 "$(cat "$HOME/tausta-ty-$sid")" 2>/dev/null; then echo "That session is running in the background (ty-$sid)."; exit 1; fi
 # Uusi keskustelu viittaa istuntoon, josta Claude käynnistettiin: tiimissä se on johtaja.
 [ -e "$HOME/.claude/projects/p/$sid.jsonl" ] || printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"johtajan-sid","via":"subprocess","started":"%s"}]}\n' "$sid" "$sid" > "$HOME/.claude/projects/p/$sid.jsonl"
 [ -e "$HOME/ei-vastaa" ] || echo '{"type":"assistant"}' >> "$HOME/.claude/projects/p/$sid.jsonl"

@@ -154,7 +154,7 @@ const avaaIstunto = async ($: EngineInterface, nimi: string) => {
       // Terminaalissa ajetun komennon tuloste ei tule lisäosalle. Sama komento ilman terminaalia kertoo syyn eikä avaa mitään.
       const syy = (await tiimiKomento($, ['avaa', nimi]).then(() => '', virheteksti)).replace(/^tiimi: /, '')
       const tunnettu = syy && !syy.includes('tarvitsee terminaalin')
-      return await kerro(`Istuntoa ${nimi} ei voitu avata${tunnettu ? `: ${syy}` : ''}${/siirretty|tiimi jatka|claude agents/.test(syy) ? '' : ' · palauta: /tiimi jatka'}`)
+      return await kerro(`Istuntoa ${nimi} ei voitu avata${tunnettu ? `: ${syy}` : ''}${/siirretty|tiimi jatka|claude a(gents|ttach)/.test(syy) ? '' : ' · palauta: /tiimi jatka'}`)
     }
     // tiimi lopeta <ikkuna> päättää myös katselun: ilman ilmoitusta agentti vain katoaisi listasta.
     const nyt = JSON.parse(await tiimiKomento($, ['agentit', '--json']).catch(() => 'null')) as Tiimi | null
