@@ -228,11 +228,12 @@ function tiiminIkkunat(istunto, oma) {
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
 function claudeLahde(tilakansio, repo, muisti, nyt) {
-  const elavat = elavatIstunnot(), oma = dirname(tilakansio)
+  const elavat = elavatIstunnot(), oma = dirname(tilakansio), omaRepo = s => omassaRepossa(s.cwd, oma)
   return (nimi, tunniste, viimeisin, prosessi) => {
-    // /clear vaihtaa istunnon tunnisteen, mutta nimi pysyy. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
-    const istunto = elavat.find(s => s.sessionId === tunniste) ?? elavat.find(s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki && omassaRepossa(s.cwd, oma)) // käyttäjä on voinut nimetä istunnon uudelleen
-      ?? elavat.find(s => s.name === `${repo}: ${nimi}` && omassaRepossa(s.cwd, oma))
+    // /clear vaihtaa istunnon tunnisteen, ja käyttäjä voi vaihtaa nimen. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
+    const istunto = elavat.find(s => s.sessionId === tunniste)
+      ?? elavat.find(s => s.pid === prosessi?.pid && s.procStart === prosessi.hetki && omaRepo(s))
+      ?? elavat.find(s => s.name === `${repo}: ${nimi}` && omaRepo(s))
     // Kaatuneen istunnon tiedosto jää: siitä näkee tunnisteen, vaikka kukaan ei olisi lukenut tilaa vaihdon jälkeen.
     const kaatunut = !istunto && prosessi ? lueJson(join(KOTI, 'sessions', `${prosessi.pid}.json`)) : null
     const sid = istunto?.sessionId ?? (kaatunut?.procStart === prosessi?.hetki ? kaatunut?.sessionId : null) ?? viimeisin ?? tunniste
