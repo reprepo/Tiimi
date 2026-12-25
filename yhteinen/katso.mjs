@@ -82,16 +82,24 @@ function lueSisalto(r) { // lukuvirhe ei saa sulkea näkymää: edellinen sisäl
   try { sisalto = lue(r.sid, r.ali) } catch (v) { sisalto ??= { raportit: [], vaiheet: [] }; n.ilmoitus = `Lokia ei voitu lukea: ${v.message}` }
 }
 
+function naytaValilehti(valilehti) { // raportti alkaa alusta, työvaiheissa uusin on alimpana
+  n.valilehti = valilehti; n.seuraa = valilehti === 'vaiheet'; n.vieritys = n.seuraa ? Infinity : 0
+}
+function avaaLuku(r) {
+  n.avoinna = r; n.raportti = 0; sisalto = null; lueSisalto(r)
+  naytaValilehti(sisalto.raportit.length ? 'raportit' : 'vaiheet')
+}
+
 function paivita() {
   try { t = tila(tilakansio, repo, istunto) } catch (v) { n.ilmoitus = `Tilaa ei voitu lukea: ${v.message}`; return piirra() }
   const uudet = tapahtumat(t, 'sinua').filter(x => !nahty.has(x.avain))
   for (const x of uudet) nahty.add(x.avain)
   if (uudet.length) { n.ilmoitus = `${uudet.length > 1 ? `(${uudet.length}) ` : ''}${uudet.at(-1).teksti}`; kirjoita('\x07') }
   if (n.avoinna) {
-    const luettava = sisalto.raportit[n.raportti]?.id, pohjalla = n.valilehti === 'vaiheet'
+    const luettava = sisalto.raportit[n.raportti]?.id
     lueSisalto(n.avoinna)
     n.raportti = Math.max(0, sisalto.raportit.findIndex(r => r.id === luettava)) // uusi raportti ei vaihda luettavaa
-    if (pohjalla && n.seuraa) n.vieritys = Infinity
+    if (n.seuraa) n.vieritys = Infinity
   }
   piirra()
 }
@@ -119,12 +127,12 @@ function nappain(merkki, k = {}) {
     if (k.name === 'escape') return lopeta()
     if (k.name === 'return' && kaikki[i]) {
       if (!kaikki[i].sid) n.ilmoitus = 'Istunto ei ole vielä käynnistynyt'
-      else { n.avoinna = kaikki[i]; n.raportti = 0; n.vieritys = 0; sisalto = null; lueSisalto(kaikki[i]); n.valilehti = sisalto.raportit.length ? 'raportit' : 'vaiheet'; n.seuraa = true; if (n.valilehti === 'vaiheet') n.vieritys = Infinity }
+      else avaaLuku(kaikki[i])
     }
   } else {
     if (askel) { n.vieritys += askel; n.seuraa = false }
-    if (merkki === 'r') { n.valilehti = 'raportit'; n.vieritys = 0 }
-    if (merkki === 't') { n.valilehti = 'vaiheet'; n.vieritys = Infinity; n.seuraa = true }
+    if (merkki === 'r') naytaValilehti('raportit')
+    if (merkki === 't') naytaValilehti('vaiheet')
     if (merkki === 'v' && n.raportti < sisalto.raportit.length - 1) { n.raportti++; n.vieritys = 0 }
     if (merkki === 'u' && n.raportti > 0) { n.raportti--; n.vieritys = 0 }
     if (k.name === 'escape') n.avoinna = null
