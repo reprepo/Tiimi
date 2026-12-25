@@ -114,7 +114,7 @@ test('muussa istunnossa lista ei näy eikä mitään seurata', async ($, on) => 
 
 // Johtajan istunto, jonka tila ja kello ovat testin hallinnassa.
 const johtaja = async ($: any, on: any, alku: Tiimi, koodi = 0) => {
-  const y = { nyt: alku, koodi, lukukoodi: 0, avaus: 0, syy: '', katselu: null as Promise<void> | null, luetut: [] as string[], paneelit: [] as { id: string; isFocused?: boolean }[], toastit: [] as string[], loki: [] as string[], kello: mock.clock(on) }
+  const y = { nyt: alku, koodi, lukukoodi: 0, avaus: 0, syy: '', valilehti: 1, valilehdet: [] as string[], katselu: null as Promise<void> | null, luetut: [] as string[], paneelit: [] as { id: string; isFocused?: boolean }[], toastit: [] as string[], loki: [] as string[], kello: mock.clock(on) }
   on('command.register', () => ({ value: { command: 'agentit' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 's1' }))
@@ -123,6 +123,7 @@ const johtaja = async ($: any, on: any, alku: Tiimi, koodi = 0) => {
   on('ui.toast', (_: any, e: any) => { y.toastit.push(e.text ?? JSON.stringify(e)); return { value: undefined } })
   on('process.run', (_: any, e: any) => {
     if (e.argv[1] === 'lue') y.luetut.push(e.argv[2])
+    if (e.argv[2] === '--valilehti') { y.valilehdet.push(e.argv.join(' ')); return { value: { exitCode: y.valilehti, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } }
     if (e.argv[1] === 'avaa' && y.avaus < 0) throw new Error('kielto')
     if (e.argv[1] === 'avaa' && y.avaus === 0 && y.katselu) return y.katselu.then(() => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
     return ({ value: {
@@ -245,6 +246,14 @@ test('kun istuntoa ei voi avata, näkymä kertoo sen ja neuvoo toisen tavan', as
   aseta({ avaus: 1, syy: 'tiimi: tämä komento tarvitsee terminaalin' }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).toContain('Istuntoa a ei voitu avata · palauta')
   aseta({ syy: 'tiimi: a on siirretty toiseen tmux-istuntoon: muu' }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).toContain('ei voitu avata: a on siirretty toiseen tmux-istuntoon: muu |')
   aseta({ avaus: 0 }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).not.toContain('avata') // onnistunut avaus poistaa ilmoituksen
+})
+
+test('kun Claude Code ei anna terminaalia, istunto avautuu uuteen välilehteen', async ($, on) => {
+  const { aseta, paneeli, teksti, valilehdet } = await avattuNakyma($, on)
+  await paneeli.press({ key: 'istunto' }); expect(valilehdet).toEqual([]) // terminaali saatiin: välilehteä ei tarvita
+  aseta({ avaus: -1, valilehti: 0 }); await paneeli.press({ key: 'istunto' })
+  expect(valilehdet).toEqual(['tiimi avaa --valilehti a'])
+  expect(await teksti()).toContain('a avattiin uuteen välilehteen'); expect(await teksti()).not.toContain('ei anna avata')
 })
 
 test('sama virhe kirjataan keskusteluun vain kerran', async ($, on) => {

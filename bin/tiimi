@@ -24,7 +24,8 @@ Käynnistys:
   tiimi katso                   agenttilista tässä terminaalissa: raportit,
                                 työvaiheet ja istuntojen avaaminen
   tiimi avaa <ikkuna>           avaa yhden agentin istunto tähän terminaaliin;
-                                Ctrl-b d palauttaa takaisin
+                                Ctrl-b d palauttaa takaisin. --valilehti avaa
+                                sen Windows Terminalin uuteen välilehteen
   tiimi johtaja [--gemini]      merkitse tämä istunto johtajaksi: tiimin tila
                                 näkyy sen alareunassa
   tiimi lopeta [--kylla]        sulje tiimin tmux-istunto ja sen
@@ -348,7 +349,30 @@ avaa_agentti() {
 # avaa <ikkuna>: oma katseluistunto samoihin ikkunoihin, joten muiden katsojien ikkuna ei vaihdu.
 # Katselu suljetaan vasta irrotuksen jälkeen, ja agentin istunto jatkuu. Asetusta destroy-unattached ei saa käyttää:
 # tmux 3.6 kaatuu siihen satunnaisesti ja vie mukanaan koko tiimin.
+# avaa_valilehteen <nimi>: istunto Windows Terminalin uuteen välilehteen. wt.exe jakaa komentorivinsä puolipisteistä ja tulkitsee
+# lainaukset omalla tavallaan, joten polut ja nimet eivät kulje siinä: ne ovat bashille lainattuina tiedostossa, jonka nimi on
+# aina turvallinen. Välilehti poistaa tiedoston käynnistyessään, ja siitä tiedetään, että se todella avautui.
+avaa_valilehteen() {
+  local tiedosto muuttuja otsikko
+  [ -n "${WT_SESSION:-}" ] && [[ "${WSL_DISTRO_NAME:-}" =~ ^[A-Za-z0-9._-]+$ ]] && command -v wt.exe >/dev/null || virhe "uusi välilehti avautuu vain Windows Terminalissa (WSL)"
+  if [ -n "${TMUX:-}" ]; then # välilehti ei ole tmuxissa, mutta sen pitää löytää sama palvelin
+    case "${TMUX%%,*}" in */"tmux-$(id -u)/default") local -x TMUX_TMPDIR="${TMUX%%/tmux-"$(id -u)"/default,*}" ;; *) virhe "uusi välilehti ei löydä tätä tmux-palvelinta" ;; esac
+  fi
+  otsikko="$(printf '%s: %s' "$repo" "$1" | tr -d '[:cntrl:]')"
+  tiedosto="$(mktemp /tmp/tiimi-valilehti.XXXXXXXX)" || virhe "välilehden käynnistystiedostoa ei voitu luoda"
+  {
+    echo 'rm -f -- "$0"'
+    for muuttuja in PATH LANG LC_ALL LC_CTYPE TMUX_TMPDIR TIIMI_OSAT; do [ -z "${!muuttuja:-}" ] || printf 'export %s=%q\n' "$muuttuja" "${!muuttuja}"; done
+    printf "printf '\\\\033]0;%%s\\\\007' %q\n" "$otsikko"
+    printf 'cd -- %q && TIIMI_VALILEHTI=1 %q avaa %q || read -rp "Enter sulkee välilehden. "\n' "$juuri" "$(realpath "$0")" "$1"
+  } > "$tiedosto"
+  (cd / && timeout 10 wt.exe -w 0 new-tab wsl.exe -d "$WSL_DISTRO_NAME" --exec /bin/bash "$tiedosto") </dev/null >/dev/null 2>&1 || true
+  for _ in $(seq 50); do [ -e "$tiedosto" ] || return 0; sleep 0.2; done
+  rm -f -- "$tiedosto"; virhe "uusi välilehti ei avautunut"
+}
+
 avaa() {
+  local valilehti=0; if [ "${1:-}" = --valilehti ]; then valilehti=1; shift; fi
   local nimi="${1:-}" tulos=0; nimi="${nimi#"$repo: "}"
   katselu="$istunto-katselu-$$"
   on_kaynnissa || virhe "tiimi ei ole käynnissä ($istunto)"
@@ -356,6 +380,7 @@ avaa() {
   local ruutu ikkuna; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
   [ -n "$ruutu" ] || ikkuna_on "$nimi" || virhe "ikkunaa ei ole: $nimi. Ikkunat: $(ikkunat)"
   [ -z "$ruutu" ] || tiimin_ruutu "$ruutu" || virhe "$nimi on siirretty toiseen tmux-istuntoon: $(tmux display-message -p -t "$ruutu" '#{session_name}')"
+  if [ "$valilehti" = 1 ]; then avaa_valilehteen "$nimi"; return; fi
   terminaalissa
   local kokoonpanossa=0; if kokoonpanossa_on "$nimi"; then kokoonpanossa=1; fi
   sulje_katselut 0 # suljetun terminaalin jälkeen jääneet
@@ -367,10 +392,11 @@ avaa() {
     nayta=(select-window -t "=$katselu:$ikkuna"); [ "$(tmux display-message -p -t "$ikkuna" '#{@tiimi}|#{window_name}')" = "|$nimi" ] || nayta+=(\; select-pane -t "$ruutu")
   fi
   # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana. Sisemmälle tmuxille näppäin annetaan kahdesti.
+  local paluu="${TMUX:+Ctrl-b }Ctrl-b d: takaisin johtajan luo"; [ -z "${TIIMI_VALILEHTI:-}" ] || paluu="Ctrl-b d: sulje välilehti"
   local -a palvelin=(); [ -n "${TMUX:-}" ] && palvelin=(-S "${TMUX%%,*}")
   env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option detach-on-destroy on \; set-option status-right-length 60 \; \
-    set-option status-right " ${TMUX:+Ctrl-b }Ctrl-b d: takaisin johtajan luo " \; "${nayta[@]}" || tulos=$?
+    set-option status-right " $paluu " \; "${nayta[@]}" || tulos=$?
   if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>
   return "$tulos"
 }
