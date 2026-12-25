@@ -52,12 +52,16 @@ export const kello = (aika, nyt = Date.now()) => {
 }
 
 export const tilanNimi = a => a.syy ? `${NIMI[a.tila]}: ${a.syy}` : NIMI[a.tila]
-/** Mitä agentti tekee. Kaatuneesta kerrotaan ensin, miten sen saa takaisin. */
-export const toiminta = (a, palautus = 'tiimi jatka') => a.tila === 'kaatunut' ? `palauta: ${palautus}${a.toiminta ? ` · ${a.toiminta}` : ''}` : a.toiminta
+const LEVEIN_TILA = 26
+/** Tila listan sarakkeessa. Pitkä syy katkeaisi siinä, joten se on toiminnan alussa. */
+export const listanTila = a => sarakkeita(tilanNimi(a)) > LEVEIN_TILA ? NIMI[a.tila] : tilanNimi(a)
+/** Mitä agentti tekee. Ensin kerrotaan, miten kaatuneen saa takaisin, ja syy, joka ei mahtunut tilan sarakkeeseen. */
+export const toiminta = (a, palautus = 'tiimi jatka') =>
+  [a.tila === 'kaatunut' && `palauta: ${palautus}`, listanTila(a) !== tilanNimi(a) && a.syy, a.toiminta].filter(Boolean).join(' · ')
 /** Istuntorivien sarakkeet: pisimmän tekstin mukaan, jotta toiminnalle jää tilaa kapeassakin ikkunassa. */
 export const sarakkeet = agentit => ({
   nimi: Math.min(24, Math.max(8, ...agentit.map(a => sarakkeita(a.nimi)))),
-  tila: Math.min(26, Math.max(8, ...agentit.map(a => sarakkeita(tilanNimi(a))))),
+  tila: Math.max(8, ...agentit.map(a => sarakkeita(listanTila(a)))),
 })
 
 /** Tiivis rivi osina [teksti, huomio]. Jos kaikki ei mahdu leveyteen, nimien tilalla on määrä ja viimeiset osat jäävät pois. */

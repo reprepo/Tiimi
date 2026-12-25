@@ -2,7 +2,7 @@
 import type { AgentinTila, Agentti, Tiimi } from '../types'
 import * as esitys from './esitys.mjs'
 
-export { ika, jarjesta, kello, lyhenna, MERKKI, NIMI, sarakkeet, sarakkeita, tilanNimi } from './esitys.mjs'
+export { ika, jarjesta, kello, listanTila, lyhenna, MERKKI, NIMI, sarakkeet, sarakkeita, tilanNimi } from './esitys.mjs'
 const { AVAIN } = esitys
 
 export const VARI: Partial<Record<AgentinTila, 'success' | 'warning' | 'error'>> = {

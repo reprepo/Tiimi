@@ -4,7 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Agentti, Loki, Nakyma, Tiimi, Valinta } from '../types'
-import { MERKKI, NIMI, VARI, aliagentteja, ika, jarjesta, kello, listassa, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
+import { MERKKI, NIMI, VARI, aliagentteja, ika, jarjesta, kello, listanTila, listassa, lyhenna, sarakkeet, sarakkeita, tapahtumat, tilanNimi, toiminta, yhteenveto } from './tila'
 
 const PANEELI = 'tiimi-agentti'
 const VALI_MS = 5000
@@ -212,7 +212,7 @@ export const register: Register = on => {
     const s = sarakkeet(t.agentit)
     const agentinRivi = (a: Agentti) => {
       const uusi = uusia.some(u => u === a.sid || u.startsWith(`${a.sid}/`)) ? 'uusi raportti · ' : ''
-      const alku = `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${lyhenna(tilanNimi(a), s.tila).padEnd(s.tila)}  `
+      const alku = `${MERKKI[a.tila]} ${lyhenna(a.nimi, s.nimi).padEnd(s.nimi)}  ${listanTila(a).padEnd(s.tila)}  `
       return (
         <Button key={a.nimi} plain onPress={() => avaaNakyma($, { nimi: a.nimi, sid: a.sid, ali: null, kuvaus: a.nimi })}>
           <Text color={VARI[a.tila]}>{lyhenna(alku, leveys - 1)}</Text>
@@ -266,7 +266,7 @@ export const register: Register = on => {
       <Box flexDirection="column">
         <Text wrap="truncate-end">
           <Text bold>{v.ali ? `${v.nimi} › ${v.kuvaus}` : v.nimi}</Text>
-          {kohde && <Text color={VARI[kohde.tila]}>{`  ${MERKKI[kohde.tila]} ${NIMI[kohde.tila]}`}</Text>}
+          {kohde && <Text color={VARI[kohde.tila]}>{`  ${MERKKI[kohde.tila]} ${tilanNimi(kohde)}`}</Text>}
           {kohde && t && <Text dimColor>{`  viimeksi ${ika(t.aika, kohde.toimintaAika)}`}</Text>}
         </Text>
         {/* Avaamista ei jäädä odottamaan: katselu kestää kauan, ja Claude Code antaa painallukselle vain 10 sekuntia. */}
@@ -285,7 +285,7 @@ export const register: Register = on => {
           return (
             <Button key={`ali-${x.id}`} plain onPress={() => vaihdaNakyma($, { nimi: a.nimi, sid: a.sid, ali: x.id, kuvaus: x.kuvaus })}>
               <Text color={VARI[x.tila]}>{alku}</Text>
-              <Text dimColor>{lyhenna(`${NIMI[x.tila]} ${ika(t?.aika ?? x.aika, x.aika)} · ${uusia.includes(`${a.sid}/${x.id}`) ? 'uusi raportti · ' : ''}${x.tila === 'toissa' ? x.toiminta : x.raportti?.otsikko ?? ''}`, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
+              <Text dimColor>{lyhenna(`${NIMI[x.tila]} ${ika(t?.aika ?? x.toimintaAika, x.toimintaAika)} · ${uusia.includes(`${a.sid}/${x.id}`) ? 'uusi raportti · ' : ''}${x.tila === 'toissa' ? x.toiminta : x.raportti?.otsikko ?? ''}`, Math.max(0, leveys - sarakkeita(alku) - 1))}</Text>
             </Button>
           )
         })}
