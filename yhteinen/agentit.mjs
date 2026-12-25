@@ -9,13 +9,12 @@ import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { NIMI } from './esitys.mjs'
 import * as gemini from './gemini.mjs'
-import { elossa, listaa, loppurivit, lueJson, rivina, siisti, tiedot } from './perus.mjs'
+import { elossa, listaa, loppurivit, lueJson, rajaaAliagentit, rivina, siisti, tiedot, VALMIS_NAKYY_MS } from './perus.mjs'
 
 const KOTI = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
 const PROJEKTIT = join(KOTI, 'projects')
-const VALMIS_NAKYY_MS = 2 * 3600e3 // valmis aliagentti on listassa näin kauan
-const VALMIITA_ENINTAAN = 4 // istuntoa kohti
 const PITKA_RAPORTTI = 300 // merkkiä: lyhyemmästä kuittauksesta ei ilmoiteta
 
 function tyokalu(nimi, s = {}) {
@@ -80,7 +79,7 @@ function tulkitse(rivit, paattynyt) {
     }
   }
   if (paattynyt) raportoi(ehdokas)
-  return { vaiheet, raportit, kesken: ehdokas }
+  return { vaiheet, raportit }
 }
 
 // Kasvattaa luettavaa osuutta, kunnes riittää: yhdellä rivillä voi olla megatavujen kuvakaappaus.
@@ -141,14 +140,12 @@ function aliagentit(kansio, sid, istunto, muisti, nyt) {
     const valmis = m.finished === true && st.mtimeMs - mt.mtimeMs < 60e3
     const tila = valmis ? 'valmis' : istunto && st.mtimeMs > istunto.startedAt ? 'toissa' : 'keskeytynyt'
     if (tila !== 'toissa' && nyt - st.mtimeMs > VALMIS_NAKYY_MS) continue
-    kaikki.push({
+    kaikki.push([{
       id: f.slice('agent-'.length, -'.meta.json'.length), kuvaus: rivina(m.description || m.name || m.agentType, 90),
       tyyppi: m.agentType ?? '', syvyys: m.spawnDepth ?? 1, tila, aika: Math.round(st.mtimeMs), ...muisti(loki, st, valmis),
-    })
+    }])
   }
-  kaikki.sort((a, b) => (a.tila === 'toissa' ? 0 : 1) - (b.tila === 'toissa' ? 0 : 1) || b.aika - a.aika)
-  let valmiita = 0
-  return kaikki.filter(a => a.tila === 'toissa' || ++valmiita <= VALMIITA_ENINTAAN)
+  return rajaaAliagentit(kaikki)
 }
 
 // Claude-tiimin istunnot. gemini.mjs antaa saman muodon Gemini-tiimille.
@@ -238,7 +235,7 @@ export function lue(sid, aliagentti) {
 
 // --- Tuloste ------------------------------------------------------------------------------------
 
-const NIMET = { toissa: 'töissä', tausta: 'taustatyö käynnissä', odottaa: 'odottaa', tarvitsee: 'TARVITSEE SINUA', kaatunut: 'KAATUNUT', kaynnistyy: 'käynnistyy', suljettu: 'suljettu', valmis: 'valmis', keskeytynyt: 'keskeytynyt' }
+const NIMET = { ...NIMI, tausta: 'taustatyö käynnissä', tarvitsee: 'TARVITSEE SINUA', kaatunut: 'KAATUNUT' }
 function main([komento, ...arvot]) {
   if (komento === 'tila') {
     const t = tila(arvot[0], arvot[1], arvot[2])

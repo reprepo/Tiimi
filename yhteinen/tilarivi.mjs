@@ -10,10 +10,11 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { KOTI, tilatiedosto } from './gemini.mjs'
 import { kaynnistyshetki, listaa, lueJson, rivina } from './perus.mjs'
 
 const OSAT = dirname(fileURLToPath(import.meta.url))
-const ASETUKSET = join(process.env.TIIMI_GEMINI_KOTI || join(homedir(), '.gemini', 'antigravity-cli'), 'settings.json')
+const ASETUKSET = join(KOTI, 'settings.json')
 const ALKUPERAINEN = join(OSAT, 'alkuperainen-tilarivi.json')
 const KOMENTO = `node "${fileURLToPath(import.meta.url)}"`
 
@@ -65,7 +66,7 @@ function agynTunnus() { // agy käynnistää tilarivin yleensä komentotulkin ka
 
 // Syötteessä on myös tilin tietoja (sähköposti, käyttöraja): niistä ei tallenneta mitään.
 function kirjaaTila(t, tilakansio, nimi) {
-  const polku = join(tilakansio, 'gemini', `${nimi}.json`), ennen = lueJson(polku) ?? {}
+  const polku = tilatiedosto(tilakansio, nimi), ennen = lueJson(polku) ?? {}
   const pid = agynTunnus(), nyt = { sid: t.conversation_id ?? '', tila: t.agent_state ?? '', lupa: t.tool_confirmation_pending === true }
   const sama = ennen.sid === nyt.sid && ennen.tila === nyt.tila && ennen.lupa === nyt.lupa
   kirjoita(polku, JSON.stringify({ kaynnistetty: ennen.kaynnistetty ?? Date.now(), ...nyt, pid, hetki: kaynnistyshetki(pid), vaihtui: sama ? ennen.vaihtui : Date.now() }))
