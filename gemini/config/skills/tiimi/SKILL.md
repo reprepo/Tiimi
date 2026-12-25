@@ -14,8 +14,12 @@ Käyttäjän ohje on samassa viestissä, jolla tämä taito käynnistettiin, kom
 Jos ohje alkaa sanalla `jatka`, `raportti`, `päätökset`, `siivoa` tai `lopeta`, tee vain se osa (alla).
 Muuten käynnistä tiimi.
 
-Lue aina ensin `~/.gemini/tiimi/SAANNOT.md` ja projektin `AGENTS.md`:n osio "Tiimityö". Jos osiota ei
-ole, aja ensin `/tiimi-alusta`.
+Lue aina ensin `~/.gemini/tiimi/SAANNOT.md` ja projektin `AGENTS.md`:n osio "Tiimityö".
+
+Tarkista sitten, että tiimi voi toimia tässä kansiossa: `git rev-parse --verify HEAD`. Jos komento epäonnistuu (kansio ei ole
+git-repo, repossa ei ole yhtään committia tai git puuttuu) tai osiota "Tiimityö" ei ole, aja ensin `/tiimi-alusta`. Tee näin
+myös silloin, kun osio on olemassa mutta repo puuttuu. Älä luo repoa itse äläkä keksi omia vaihtoehtoja: alustuksen kohta
+"Git-repo" kertoo, mitä käyttäjältä kysytään. Jos repoa ei sen jälkeenkään ole, lopeta tähän. Tiimiä ei käynnistetä ilman sitä.
 
 Aja sitten `tiimi johtaja --gemini`. Se merkitsee tämän istunnon johtajaksi, ja tiimin tila ilmestyy alareunan tilariville.
 Käynnistä heti perään seuranta (kohta Seuranta). Tee nämä myös alikomennoilla `jatka` ja `raportti`.

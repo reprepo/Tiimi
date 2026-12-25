@@ -15,8 +15,12 @@ Käyttäjän ohje: $ARGUMENTS
 Jos ohje alkaa sanalla `jatka`, `raportti`, `päätökset`, `siivoa` tai `lopeta`, tee vain se osa (alla).
 Muuten käynnistä tiimi.
 
-Lue aina ensin `~/.claude/tiimi/SAANNOT.md` ja projektin `CLAUDE.md`:n osio "Tiimityö". Jos osiota ei
-ole, aja ensin `/tiimi-alusta`.
+Lue aina ensin `~/.claude/tiimi/SAANNOT.md` ja projektin `CLAUDE.md`:n osio "Tiimityö".
+
+Tarkista sitten, että tiimi voi toimia tässä kansiossa: `git rev-parse --verify HEAD`. Jos komento epäonnistuu (kansio ei ole
+git-repo, repossa ei ole yhtään committia tai git puuttuu) tai osiota "Tiimityö" ei ole, aja ensin `/tiimi-alusta`. Tee näin
+myös silloin, kun osio on olemassa mutta repo puuttuu. Älä luo repoa itse äläkä keksi omia vaihtoehtoja: alustuksen kohta
+"Git-repo" kertoo, mitä käyttäjältä kysytään. Jos repoa ei sen jälkeenkään ole, lopeta tähän. Tiimiä ei käynnistetä ilman sitä.
 
 Aja sitten `tiimi johtaja`. Se merkitsee tämän istunnon johtajaksi, ja agenttilista ilmestyy käyttäjän
 syöttörivin yläpuolelle (kohta Agenttilista). Tee tämä myös alikomennoilla `jatka` ja `raportti`.
