@@ -380,11 +380,18 @@ agentin_ruutu() {
 tilan_tunnus() { stat -Lc '%d:%i' "$tilakansio" 2>/dev/null || true; } # sama kansio myös linkin kautta, eikä polun merkeillä ole väliä
 # merkitse_ruutu <ruutu> <nimi>
 merkitse_ruutu() { tmux set-option -p -t "$1" @tiimi "$2" \; set-option -p -t "$1" @tiimi_tila "$(tilan_tunnus)" \; set-option -w -t "$1" @tiimi_ikkuna "$2" 2>/dev/null || true; }
-# Vanhan version käynnistämät ruudut merkitään heti: siirtämisen jälkeen niitä ei enää tunnistaisi.
-merkitse_vanhat() {
+# Kokoonpanon agenttien ruudut: "nimi ruutu" riveittäin
+agenttien_ruudut() {
   local nimi ruutu
   { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
     read -r ruutu _ < <(agentin_ruutu "$nimi") || continue
+    printf '%s %s\n' "$nimi" "$ruutu"
+  done
+}
+# Vanhan version käynnistämät ruudut merkitään heti: siirtämisen jälkeen niitä ei enää tunnistaisi.
+merkitse_vanhat() {
+  local nimi ruutu
+  agenttien_ruudut | while read -r nimi ruutu; do
     [ -n "$(tmux show-options -pqv -t "$ruutu" @tiimi_tila)" ] || merkitse_ruutu "$ruutu" "$nimi"
   done
 }
@@ -406,8 +413,7 @@ tiimin_agentteja() { tmux list-panes -s -t "=$istunto:" -F '#{@tiimi}|#{@tiimi_t
 tiimi_auki() { on_kaynnissa && { tiimin_agentteja || { [ -s "$kokoonpano" ] && [ ! -e "$tilakansio/lopetettu" ]; }; }; }
 muualla() { # toiseen tmux-istuntoon siirretyt agentit: "nimi ruutu" riveittäin
   local nimi ruutu
-  { cut -f1 "$kokoonpano" 2>/dev/null || true; } | while read -r nimi; do
-    read -r ruutu _ < <(agentin_ruutu "$nimi") || continue
+  agenttien_ruudut | while read -r nimi ruutu; do
     tiimin_ruutu "$ruutu" || printf '%s %s\n' "$nimi" "$ruutu"
   done
 }
