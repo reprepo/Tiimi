@@ -15,6 +15,7 @@
 
 set -euo pipefail
 
+SKRIPTI="${BASH_SOURCE[0]:-}" # tyhjä, kun asennin tulee putkesta. Funktion sisällä se ei olisi.
 REPO="reprepo/Tiimi"
 PAKETTI="${TIIMI_PAKETTI:-https://codeload.github.com/$REPO/tar.gz/refs/heads/main}"
 NODE_VAHINTAAN=18
@@ -26,7 +27,7 @@ TIIMI="$HOME/.local/share/tiimi"
 LUETTELO="$TIIMI/asennetut.sha256" # mitä asennettiin: tästä näkee, onko käyttäjä muokannut tiedostoa
 VANHA_LUETTELO="$CLAUDEN/tiimi/asennetut.sha256" # ensimmäisen version paikka
 KYLLA=0
-TMP=""
+TMP=""; KESKEN="" # väliaikaiset: poistetaan, vaikka asennus keskeytyisi
 CLAUDE=0; GEMINI=0 # mihin asennetaan
 
 sano() { printf '%s\n' "$*"; }
@@ -126,11 +127,15 @@ kansio() {
   while IFS= read -r f; do printf '%s\t%s\n' "$1/$f" "$2/$f"; done < <(cd "$1" && find . -type f -not -path '*/.claude-plugin/types/*' | sed 's|^\./||' | sort)
 }
 
-asennettu_summa() { [ -f "$LUETTELO" ] && awk -v p="$1" 'substr($0, 67) == p { print substr($0, 1, 64) }' "$LUETTELO" || true; }
+# Keskeytyneen asennuksen jälkeen luettelossa on samalle tiedostolle sekä vanha että uusi summa.
+muokkaamaton() { [ -f "$LUETTELO" ] && grep -Fxq -- "$(summa "$1")  $1" "$LUETTELO"; }
 
 VARMUUS=""
 varmuuskopioi() {
-  [ -n "$VARMUUS" ] || VARMUUS="$TIIMI/varmuuskopiot/$(date +%Y%m%d-%H%M%S)"
+  if [ -z "$VARMUUS" ]; then
+    VARMUUS="$TIIMI/varmuuskopiot/$(date +%Y%m%d-%H%M%S)"
+    if [ -e "$VARMUUS" ]; then VARMUUS+="-$$"; fi # toinen asennus samalla sekunnilla
+  fi
   local kohde="$VARMUUS/${1#"$HOME"/}"
   mkdir -p "$(dirname "$kohde")"; cp -p "$1" "$kohde"
 }
@@ -141,27 +146,31 @@ kerro_varmuuskopiot() { [ -z "$VARMUUS" ] || sano "Muokkaamasi tiedostot on tall
 poista_asennettu() {
   local kohde="${1:66}"
   [ -e "$kohde" ] || return 0
-  [ "$(summa "$kohde")" = "${1:0:64}" ] || varmuuskopioi "$kohde"
+  muokkaamaton "$kohde" || varmuuskopioi "$kohde"
   rm -f "$kohde"
 }
 
 siirra_luettelo() { if [ -f "$VANHA_LUETTELO" ]; then mkdir -p "$TIIMI"; [ -f "$LUETTELO" ] || cp "$VANHA_LUETTELO" "$LUETTELO"; rm -f "$VANHA_LUETTELO"; fi; }
 
 asenna_tiedostot() {
-  local lahde kohde vanha uusi rivi maara=0 uusi_luettelo="$TMP/luettelo"
+  local lahde kohde paikka vanha uusi rivi maara=0 uusi_luettelo="$TMP/luettelo"
   : > "$uusi_luettelo"
   while IFS=$'\t' read -r lahde kohde; do
-    uusi="$(summa "$lahde")"
+    [ ! -d "$kohde" ] || virhe "tiedoston paikalla on kansio: $kohde. Siirrä se muualle ja aja asennin uudestaan."
+  done < <(tiedostolista "$1")
+  while IFS=$'\t' read -r lahde kohde; do
+    uusi="$(summa "$lahde")"; vanha=""; paikka="$kohde"
     if [ -e "$kohde" ]; then
-      vanha="$(summa "$kohde")"
-      if [ "$vanha" != "$uusi" ] && [ "$vanha" != "$(asennettu_summa "$kohde")" ]; then varmuuskopioi "$kohde"; fi
-    else vanha=""; fi
-    if [ "$vanha" != "$uusi" ]; then
-      mkdir -p "$(dirname "$kohde")"
-      # Vaihto nimeämällä: käynnissä oleva tiimi lukee vanhan version loppuun.
-      cp -p "$lahde" "$kohde.uusi.$$"; mv -f "$kohde.uusi.$$" "$kohde"; maara=$((maara + 1))
+      vanha="$(summa "$kohde")"; paikka="$(readlink -f "$kohde")" # linkki säilyy, ja sen kohde päivittyy
+      if [ "$vanha" != "$uusi" ] && ! muokkaamaton "$kohde"; then varmuuskopioi "$kohde"; fi
     fi
-    printf '%s  %s\n' "$uusi" "$kohde" >> "$uusi_luettelo"
+    rivi="$uusi  $kohde"; printf '%s\n' "$rivi" >> "$uusi_luettelo"
+    printf '%s\n' "$rivi" >> "$LUETTELO" # heti, jotta keskeytyneenkin asennuksen voi poistaa
+    if [ "$vanha" != "$uusi" ] || { [ -x "$lahde" ] && [ ! -x "$paikka" ]; }; then
+      mkdir -p "$(dirname "$paikka")"
+      # Vaihto nimeämällä: käynnissä oleva tiimi lukee vanhan version loppuun.
+      KESKEN="$paikka.uusi.$$"; cp -p "$lahde" "$KESKEN"; mv -f "$KESKEN" "$paikka"; KESKEN=""; maara=$((maara + 1))
+    fi
   done < <(tiedostolista "$1")
   # Uudesta versiosta poistuneet tiedostot.
   if [ -f "$LUETTELO" ]; then
@@ -235,7 +244,7 @@ main() {
   done
   [ "$(uname -s)" = Linux ] || virhe "tämä asennin on Linuxille. Windowsissa käytä WSL:ää."
   ALKUPERAINEN_PATH="$PATH"
-  TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+  TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"; [ -z "$KESKEN" ] || rm -f "$KESKEN"' EXIT
   if [ "$toiminto" = poista ]; then poista; return 0; fi
 
   siirra_luettelo
@@ -243,8 +252,8 @@ main() {
   kohteet
   local lahde=""
   # Kloonatusta reposta ajettuna asennetaan sen tiedostot, muuten ladataan uusin versio.
-  if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "$(dirname "${BASH_SOURCE[0]}")/bin/tiimi" ]; then
-    lahde="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [ -n "$SKRIPTI" ] && [ -f "$(dirname "$SKRIPTI")/bin/tiimi" ]; then
+    lahde="$(CDPATH= cd "$(dirname "$SKRIPTI")" && pwd)"
   else
     sano "Ladataan uusin versio…"
     mkdir "$TMP/repo"
