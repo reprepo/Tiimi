@@ -367,6 +367,13 @@ test('auki oleva näkymä löytää tiimin, vaikka istunnon nimi vaihtuu käynni
   y.ok('tila', { cwd }); y.ok(...YKSI); y.ok(...YKSI, { cwd }) // ensimmäinen repo ehtii saada nimen
   const kaynnissa = () => JSON.parse(execFileSync(process.execPath, [join(OSAT, 'agentit.mjs'), 'tila', tilakansio, 'Koe repo.v1', y.istunto, '--json'], { env: y.env, encoding: 'utf8' })).kaynnissa // näkymä on avattu, kun nimi oli vielä vapaa
   assert.equal(kaynnissa(), true); y.ok('lopeta', '--kylla'); assert.equal(kaynnissa(), true)
+  const PATH = `${join(y.juuri, 'estetty')}:${y.env.PATH}`; mkdirSync(join(y.juuri, 'estetty')); writeFileSync(join(y.juuri, 'estetty/tmux'), '#!/bin/sh\nexit 1\n'); chmodSync(join(y.juuri, 'estetty/tmux'), 0o755)
+  y.ok('polku', { cwd, env: { PATH } }); assert.equal(kaynnissa(), true) // komento, joka ei pääse tmuxiin, ei vaihda nimeä
+})
+
+test('lukukomento toimii, vaikka tilakansioon ei voi kirjoittaa', { skip: process.getuid() === 0 }, t => {
+  const y = ymparisto(t); mkdirSync(y.tila, { recursive: true }); chmodSync(y.tila, 0o555)
+  try { assert.equal(y.ok('polku'), `${y.tila}\n`); assert.match(y.ok('muisti'), /Käytettävissä/) } finally { chmodSync(y.tila, 0o755) }
 })
 
 test('erillinen git-hakemisto: tiimi käynnistyy työkansioon myös työpuusta', t => {
