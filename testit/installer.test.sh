@@ -8,10 +8,14 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/paketti/Tiimi-main"; (cd "$REPO" && tar cf - --exclude=.git .) | tar xf - -C "$T/paketti/Tiimi-main"
 tar czf "$T/paketti.tar.gz" -C "$T/paketti" Tiimi-main
 
+# Koneen rm voi olla kääre, joka etsii seuraavan rm:n polusta (Clauden istunnossa on sellainen). Linkkinä koekodissa se ei löytäisi sitä,
+# koska polussa on vain koekodin ohjelmat. Siksi rm kutsutaan koneen omalla polulla.
+koneen_rm() { printf '#!/bin/bash\nPATH=%q exec rm "$@"\n' "$PATH" > "$1/ohjelmat/rm"; chmod +x "$1/ohjelmat/rm"; }
+
 # koti <nimi>: tyhjä koti ja claude-jäljitelmä, joka kirjaa kutsut. Koneen omat claude ja agy eivät näy polussa.
 koti() {
   local k="$T/$1" o; mkdir -p "$k/.local/bin" "$k/ohjelmat"
-  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rm rmdir dirname basename readlink uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done
+  for o in bash sh env cat cut awk sed grep sort head tail find tar gzip curl git node tmux ps free sha256sum mktemp mkdir mv cp rmdir dirname basename readlink uname id date wc tr chmod setsid flock seq touch ls; do ln -s "$(command -v "$o")" "$k/ohjelmat/$o"; done; koneen_rm "$k"
   printf '#!/bin/bash\n[ "$1" = --version ] && { echo "2.1.358 (Claude Code)"; exit; }\necho "$*" >> "%s/claude.loki"\n' "$k" > "$k/.local/bin/claude"; chmod +x "$k/.local/bin/claude"
   echo "$k"
 }
@@ -136,7 +140,7 @@ testi_keskeytynyt() {
   printf '#!/bin/bash\nkill -TERM $PPID\nPATH=%q exec rm "$@"\n' "$PATH" > "$k/ohjelmat/rm"; chmod +x "$k/ohjelmat/"{mv,rm}
   mkdir "$k/tmp"; TMPDIR="$k/tmp" aja "$k" >/dev/null
   ok "signaali kesken siivouksen ei jätä väliaikaisia tiedostoja" '[ -z "$(find $k -name "*.uusi.*")$(ls -A $k/tmp)" ]' || { find "$k" -name "*.uusi.*"; ls -A "$k/tmp"; return 1; }
-  for u in mv rm; do rm "$k/ohjelmat/$u"; ln -s "$(command -v $u)" "$k/ohjelmat/$u"; done; aja "$k" --poista --kylla >/dev/null
+  rm "$k/ohjelmat/mv"; ln -s "$mv" "$k/ohjelmat/mv"; koneen_rm "$k"; aja "$k" --poista --kylla >/dev/null
   ok "keskeytyneen asennuksen voi poistaa" '[ ! -e $k/.local/share/tiimi ] && [ ! -e $k/.claude/skills ]' || { find "$k/.claude" "$k/.local"; return 1; }
 }
 

@@ -4,7 +4,7 @@
 import { spawnSync } from 'node:child_process'
 import readline from 'node:readline'
 import { lue, tila } from './agentit.mjs'
-import { ika, jarjesta, kello, listanTila, lyhenna, lyhennaOsat, MERKKI, nappainrivi, NIMI, sarakkeet, sarakkeita, tapahtumat, tayta, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
+import { ika, jarjesta, kello, listanTila, lyhenna, lyhennaOsat, MERKKI, nappainrivi, neuvo, NIMI, sarakkeet, sarakkeita, tapahtumat, tayta, tilanNimi, tilanVari, toiminta, vari, yhteenveto } from './esitys.mjs'
 import { kappale, markdown } from './markdown.mjs'
 
 const [tilakansio, repo, istunto, komento] = process.argv.slice(2)
@@ -119,8 +119,8 @@ function paivita() {
 }
 
 function avaaIstunto() {
-  const ikkuna = (n.avoinna ?? rivit().find(r => r.avain === n.valittu))?.ikkuna
-  if (!ikkuna) { n.ilmoitus = 'Istunnolla ei ole ikkunaa. Palauta se: tiimi jatka'; return piirra() }
+  const rivi = n.avoinna ?? rivit().find(r => r.avain === n.valittu), ikkuna = rivi?.ikkuna
+  if (!ikkuna) { n.ilmoitus = `Istunnolla ei ole ikkunaa · ${neuvo(t.agentit.find(a => a.nimi === rivi?.avain.split('/')[0]) ?? {})}`; return piirra() }
   clearInterval(ajastin); suljeNaytto()
   const r = spawnSync(komento, ['avaa', ikkuna], { stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8' })
   const syy = r.stderr?.trim().split('\n').at(-1).replace(/^tiimi: /, '') // muuten syy jäisi näkymän alle

@@ -41,14 +41,25 @@ while printf '> '; read -r rivi; do
   printf '%s: %s\\n' "$nimi" "$rivi" >> "$HOME/saadut"
   case "$rivi" in sulje) break ;; "/background "*) # keskustelu jatkuu omassa prosessissaan uudella tunnisteella, ja ruutu jää auki
     uusi="\${rivi#* }"; loki="$HOME/.claude/projects/p"; cp "$loki/$sid.jsonl" "$loki/$uusi.jsonl"
-    printf '{"type":"continued-in","sessionId":"%s","continuedInSessionId":"%s"}\n' "$sid" "$uusi" >> "$loki/$sid.jsonl"
+    printf '{"type":"continued-in","timestamp":"%s","sessionId":"%s","continuedInSessionId":"%s"}\n' "$(date -u +%FT%T.%3NZ)" "$sid" "$uusi" >> "$loki/$sid.jsonl"
     setsid '${SLEEP}' 60 </dev/null >/dev/null 2>&1 & echo $! > "$HOME/tausta-ty-$uusi"
     printf '{"pid":%s,"procStart":"%s","kind":"bg","jobId":"ty-%s","sessionId":"%s","name":"%s","status":"busy","startedAt":1,"statusUpdatedAt":1}' "$!" "$(cut -d' ' -f22 /proc/$!/stat)" "$uusi" "$uusi" "$nimi" > "$HOME/.claude/sessions/$!.json"
+    [ ! -e "$HOME/siirto-paattaa" ] || break # näin toimii /background <tehtävä>: ruudun Claude päättyy, eikä siitä jää tiedostoa
     printf '{"pid":%s,"procStart":"%s","sessionId":"%s","name":"%s","status":"idle","startedAt":1,"statusUpdatedAt":1,"parkedJobId":"ty-%s"}' "$$" "$(cut -d' ' -f22 /proc/$$/stat)" "$sid" "$nimi" "$uusi" > "$tila.uusi"; mv "$tila.uusi" "$tila" ;; "/clear "*) # vaihtaa tunnisteen ja luo heti tiedoston, joka viittaa edelliseen keskusteluun
     printf '{"type":"derived-from","v":1,"sessionId":"%s","sessions":[{"type":"session","id":"%s","via":"clear"}]}\n' "\${rivi#* }" "$sid" > "$HOME/.claude/projects/p/\${rivi#* }.jsonl"
     sid="\${rivi#* }"; kirjaa ;; esac
 done
 `
+
+// kill-server palaa ennen kuin ruutujen ohjelmat ovat päättyneet: bash kirjoittaa vielä tiedoston ~/.bash_history ja Claude-jäljitelmä
+// istuntonsa tilan. Kotia ei voi poistaa ennen sitä. Ruudun ohjelma on istuntonsa johtaja, joten sen lapset löytyvät istunnon numerolla.
+// Omaan istuntoonsa irrotettua ei odoteta: jäljitelmän taustatyö on pelkkä sleep, joka ei kirjoita mitään.
+async function suljePalvelimet(pistokkeet, env) {
+  const ruudut = new Set(pistokkeet.flatMap(p => rivit(spawnSync(TMUX, ['-S', p, 'list-panes', '-a', '-F', '#{pane_pid}'], { env, encoding: 'utf8' }).stdout)))
+  for (const p of pistokkeet) spawnSync(TMUX, ['-S', p, 'kill-server'], { env })
+  const elossa = () => rivit(execFileSync('ps', ['-eo', 'sid=,stat=,pid=,args='], { encoding: 'utf8' })).filter(r => { const [sid, tila] = r.trim().split(/\s+/); return ruudut.has(sid) && !tila.startsWith('Z') })
+  for (const loppu = Date.now() + 10e3; ruudut.size && elossa().length; await nuku(20)) if (Date.now() > loppu) assert.fail(`ruudun ohjelma ei päättynyt: ${elossa().join('; ')}`)
+}
 
 export function ymparisto(t, { origin = false, nimi = 'Koe repo.v1' } = {}) {
   const juuri = realpathSync(mkdtempSync(join(tmpdir(), 'tiimi-komento-')))
@@ -77,7 +88,7 @@ yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" 
   t.after(async () => {
     for (const l of lapset) if (l.exitCode === null && l.signalCode === null) l.kill('SIGTERM')
     await Promise.all([...lapset].map(l => l.loppu))
-    for (const p of [pistoke, oletus]) if (existsSync(p)) spawnSync(TMUX, ['-S', p, 'kill-server'], { env })
+    await suljePalvelimet([pistoke, oletus].filter(existsSync), env)
     rmSync(juuri, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
   const git = (...a) => execFileSync('git', a, { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()

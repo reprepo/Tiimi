@@ -112,8 +112,9 @@ const SISALTO = [
 
 const SISALTOA = new RegExp(SISALTO.map(([ehto]) => ehto.source).join('|'), 'i') // nopea esitarkistus
 const PUSKURI = Buffer.alloc(LUETAAN)
+const tiedostona = (kansio, n) => Buffer.concat([Buffer.from(`${kansio}/`), polku(n)]) // koko polku tavuina
 function alku(kansio, n, tavuja) {
-  const fd = openSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(n)]), 'r')
+  const fd = openSync(tiedostona(kansio, n), 'r')
   try { return PUSKURI.toString('latin1', 0, readSync(fd, PUSKURI, 0, tavuja, 0)) } finally { closeSync(fd) }
 }
 function salaisuus(kansio, n, tieto) {
@@ -124,8 +125,7 @@ function salaisuus(kansio, n, tieto) {
   if (tieto.size > LUETAAN) return ''
   let teksti = alku(kansio, n, tieto.size)
   if (/^(\xff\xfe|\xfe\xff)/.test(teksti)) teksti = teksti.replace(/\0/g, '') // UTF-16, esimerkiksi PowerShellin kirjoittama
-  if (!SISALTOA.test(teksti)) return ''
-  if (teksti.includes('\0')) return ''
+  if (!SISALTOA.test(teksti) || teksti.includes('\0')) return ''
   const l = loydaSalaisuus(teksti)
   return l ? `sisältää: ${l.mika}, rivi ${l.rivi}` : ''
 }
@@ -141,10 +141,10 @@ const saanto = n => `/${n.replace(/[\\*?[\]]/g, '\\$&').replace(/[\n\r]/g, '?').
 
 /** Määrääkö alikansion .gitignore tallentamaan tiedoston, jonka polku on suhteessa siihen? */
 function alikansioOttaa(kansio, gitignore, n) {
-  if (!/^!/m.test(readFileSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(gitignore)]), 'latin1'))) return false
+  if (!/^!/m.test(readFileSync(tiedostona(kansio, gitignore), 'latin1'))) return false
   const vali = mkdtempSync(join(tmpdir(), 'tiimi-repo-'))
   try {
-    git(['init', '-q', vali]); copyFileSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(gitignore)]), join(vali, '.gitignore'))
+    git(['init', '-q', vali]); copyFileSync(tiedostona(kansio, gitignore), join(vali, '.gitignore'))
     const r = git(['-C', vali, '-c', 'core.excludesFile=/dev/null', 'check-ignore', '-v', '-n', '-z', '--stdin'], { ok: false, input: polku(n) })
     return (r.ulos.split('\0')[2] ?? '').startsWith('!')
   } finally { rmSync(vali, { recursive: true, force: true }) }
@@ -179,7 +179,7 @@ export function suunnittele(kansio, { ota = [], jata = [] } = {}) {
     if (n.endsWith('/') && oma === undefined && !k) { repot.push(n.slice(0, -1)); continue }
     if (oma !== undefined) { jataPois(oma, { syy: 'oma valinta', saanto: saanto(oma) + (n === oma ? '' : '/'), kansio: n !== oma }); continue }
     if (k) { jataPois(k.polku, { ...k, kansio: true }); continue }
-    let tieto; try { tieto = lstatSync(Buffer.concat([Buffer.from(`${kansio}/`), polku(n)])) } catch { este(`tiedostoa ei voi lukea: ${nayta(n)}`) }
+    let tieto; try { tieto = lstatSync(tiedostona(kansio, n)) } catch { este(`tiedostoa ei voi lukea: ${nayta(n)}`) }
     let syy = ''
     const nimi = n.split('/').pop()
     try { syy = ROSKA.test(nimi) ? 'järjestelmän aputiedosto' : salaisuus(kansio, n, tieto) || (tieto.size > ISO ? 'iso tiedosto' : '') } catch (e) { este(`tiedostoa ei voi lukea: ${nayta(n)} (${e.code ?? e.message})`) }
@@ -289,7 +289,7 @@ export function luo(kansio, tunnus, valinnat = {}) {
     if (gitignoreKirjoitettu) palauta(ohita, () => { if (vanha) truncateSync(ohita, vanha.length); else rmSync(ohita, { force: true }) })
     este(`${e instanceof Este ? e.message : `luominen ei onnistunut, mitään ei tehty: ${e.message}`}${jai.length ? `\nNäitä ei saatu palautettua, tarkista ne: ${jai.join(', ')}` : ''}`)
   }
-  rmSync(uusi ? join(kansio, '.git', 'index.tiimi') : varalla, { force: true })
+  rmSync(varalla, { force: true }) // uudella repolla varakopiota ei ole
   return { maara: t.ota.length, nimi, osoite: osoite || t.osoite, keksitty: !!osoite, uusi }
 }
 
