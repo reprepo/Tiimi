@@ -147,6 +147,9 @@ test('viestikomennosta luetaan vain vastaanottaja ja teksti', t => {
   assert.deepEqual(luetut('cat x | tiimi viesti johtaja -'), [['johtaja', '(teksti annettiin syötteenä)']])
   assert.deepEqual(luetut('tiimi viesti a "eka"; tiimi viesti b "toka"'), [['a', 'eka'], ['b', 'toka']])
   assert.deepEqual(luetut('grep -rn "tiimi viesti johtaja" gemini/'), [])
+  assert.deepEqual(luetut('git status;\n  tiimi viesti \\\n  "lisays-1" \\\n  "Jatkuu"'), [['lisays-1', 'Jatkuu']])
+  const alku = Date.now(); for (const pitka of ['\n'.repeat(1e5), '('.repeat(1e5), `tiimi viesti a - <<EOF\n${'\n'.repeat(1e5)}`, `tiimi viesti a "${'x'.repeat(1e6)}`]) luetut(pitka)
+  assert.ok(Date.now() - alku < 5000, 'pitkä komento ei jumita lukijaa')
 })
 
 test('epäonnistunut käynnistys ei siirrä aliagenttien nimiä', t => {
