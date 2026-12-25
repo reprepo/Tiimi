@@ -100,17 +100,19 @@ test('muussa istunnossa lista ei näy eikä mitään seurata', async ($, on) => 
 })
 
 // Johtajan istunto, jonka tila ja kello ovat testin hallinnassa.
-const johtaja = async ($: any, on: any, alku: Tiimi) => {
-  const y = { nyt: alku, koodi: 0, toastit: [] as string[], kello: mock.clock(on) }
+const johtaja = async ($: any, on: any, alku: Tiimi, koodi = 0) => {
+  const y = { nyt: alku, koodi, lukukoodi: 0, luetut: [] as string[], paneelit: [] as { id: string }[], toastit: [] as string[], kello: mock.clock(on) }
   on('command.register', () => ({ value: { command: 'agentit' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 's1' }))
-  on('ui.panes', () => ({ value: [] }))
+  on('ui.panes', () => ({ value: y.paneelit }))
   on('ui.log', () => ({ value: undefined }))
   on('ui.toast', (_: any, e: any) => { y.toastit.push(e.text ?? JSON.stringify(e)); return { value: undefined } })
-  on('process.run', (_: any, e: any) => ({ value: {
-    exitCode: e.argv[1] === 'agentit' ? y.koodi : 0, stdout: e.argv[1] === 'johtaja' ? '/repo\n' : JSON.stringify(y.nyt), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
-  } }))
+  on('process.run', (_: any, e: any) => {
+    if (e.argv[1] === 'lue') y.luetut.push(e.argv[2])
+    return ({ value: {
+    exitCode: e.argv[1] === 'agentit' ? y.koodi : e.argv[1] === 'lue' ? y.lukukoodi : 0, stdout: e.argv[1] === 'johtaja' ? '/repo\n' : JSON.stringify(e.argv[1] === 'lue' ? { raportit: [], vaiheet: [] } : y.nyt), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+  } }) })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'agentit', args: '' })
   let nro = 0
@@ -144,6 +146,31 @@ test('kun tilaa ei saada luettua, lista kertoo olevansa vanhentunut', async ($, 
   expect(await y.teksti()).not.toContain('Tilaa ei saada luettua')
   await y.kello.advance(15_000); expect(await y.teksti()).toContain('Tilaa ei saada luettua')
   y.aseta({ koodi: 0 }); await y.kello.advance(10_000); expect(await y.teksti()).not.toContain('Tilaa ei saada luettua')
+})
+
+test('kun tilaa ei saada kertaakaan luettua, komento kertoo syyn eikä neuvo käynnistämään tiimiä', async ($, on) => {
+  const y = await johtaja($, on, tiimi([agentti('a')]), 1)
+  const { text } = await $.command.run({ command: 'agentit', args: '' } as never) as unknown as { text: string }
+  expect(text).toContain('Tiimin tilaa ei voitu lukea: tiimi agentit: paluuarvo 1'); expect(y.toastit).toEqual([])
+})
+
+test('avoin raportti seuraa vaihtunutta tunnistetta ja kertoo lukuvirheestä', async ($, on) => {
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const y = await johtaja($, on, tiimi([agentti('a')]))
+  y.aseta({ paneelit: [{ id: 'tiimi-agentti' }] })
+  const lista = await $.ui.mount({ ...BAND, requestId: 'band' } as never)
+  const painallus = lista.press({ key: 'a' }); await y.kello.advance(100); await painallus
+  const paneeli = async () => {
+    const l = await $.ui.mount({ plugin: 'tiimi-agentit', component: 'Pane', surface: 'terminal', requestId: 'tiimi-agentti',
+      props: { title: 'a', isFocused: true, bodyColumns: 100, placement: 'full', scroll: { offset: 0, bodyRows: 20 }, view: {} } } as never)
+    const teksti = (await l.findAll({ type: 'Text' })).map((x: any) => x.text).join(' | ')
+    await l.unmount(); return teksti
+  }
+  expect(y.luetut.at(-1)).toBe('sid-a')
+  y.aseta({ nyt: tiimi([agentti('a', { sid: 'uusi' })]) }); await y.kello.advance(10_000); expect(y.luetut.at(-1)).toBe('uusi')
+  expect(await paneeli()).not.toContain('Lokia ei voitu lukea')
+  y.aseta({ lukukoodi: 1 }); await y.kello.advance(10_000); expect(await paneeli()).toContain('Lokia ei voitu lukea')
+  y.aseta({ lukukoodi: 0 }); await y.kello.advance(10_000); expect(await paneeli()).not.toContain('Lokia ei voitu lukea')
 })
 
 test('agentin rivi mahtuu kapeaan ikkunaan', async ($, on) => {

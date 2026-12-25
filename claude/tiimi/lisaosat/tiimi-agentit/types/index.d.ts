@@ -16,7 +16,7 @@ export type Vaihe = { aika: number; laji: string; teksti: string }
 /** Komennon "agentit.mjs lue" vastaus. */
 export type Loki = { raportit: Raportti[]; vaiheet: Vaihe[] }
 export type Valinta = { nimi: string; sid: string; ali: string | null; kuvaus: string }
-export type Nakyma = { valinta: Valinta | null; valilehti: 'raportit' | 'vaiheet'; raportti: string | null; loki: Loki | null }
+export type Nakyma = { valinta: Valinta | null; valilehti: 'raportit' | 'vaiheet'; raportti: string | null; loki: Loki | null; virhe: string | null }
 
 declare module 'claude-code' {
   interface PluginState {
