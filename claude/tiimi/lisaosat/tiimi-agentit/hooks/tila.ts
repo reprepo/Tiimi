@@ -9,7 +9,7 @@ export const VARI: Partial<Record<AgentinTila, 'success' | 'warning' | 'error'>>
   toissa: 'success', tarvitsee: 'warning', kaatunut: 'error', keskeytynyt: 'error',
 }
 /** Aliagentit näkyvät listassa vain lukumääränä, jotta lista mahtuu näkyviin ja nuolet valitsevat. Rivit ovat agentin näkymässä. */
-export const aliagentteja = ({ alit }: Agentti): string => alit.length ? `${alit.length} aliagentti${alit.length > 1 ? 'a' : ''} · ` : ''
+export const aliagentteja = ({ alit }: Agentti): string => alit.length ? `${esitys.aliagentteja(alit.length)} · ` : ''
 export const toiminta = (a: Agentti): string => esitys.toiminta(a, '/tiimi jatka')
 
 type Osa = { teksti: string; huomio: boolean }

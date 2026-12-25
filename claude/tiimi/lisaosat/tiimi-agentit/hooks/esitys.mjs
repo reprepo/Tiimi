@@ -72,6 +72,7 @@ export function yhteenveto(t, leveys = Infinity, uusia = 0) {
   while (ulos.length > 1 && !ulos.at(-1)[1] && !mahtuu(ulos)) ulos.pop() // huomiota vaativat jäävät aina
   return ulos
 }
+export const aliagentteja = n => n === 1 ? '1 aliagentti' : `${n} aliagenttia`
 function osat(t, nimia, uusia) {
   const joukko = tila => t.agentit.filter(a => a.tila === tila), ulos = []
   const maara = (tila, yksi, monta = yksi, huomio = false) => {
@@ -83,7 +84,7 @@ function osat(t, nimia, uusia) {
   if (!t.lopetettu) ulos.push([`${joukko('toissa').length} töissä`, false])
   maara('tausta', 'taustatyö', 'taustatyötä'); maara('odottaa', 'odottaa'); maara('kaynnistyy', 'käynnistyy'); maara('suljettu', 'suljettu', 'suljettua')
   const alit = t.agentit.flatMap(a => a.alit).filter(a => a.tila === 'toissa').length
-  if (alit) ulos.push([alit === 1 ? '1 aliagentti' : `${alit} aliagenttia`, false])
+  if (alit) ulos.push([aliagentteja(alit), false])
   if (uusia) ulos.push([uusia === 1 ? '1 uusi raportti' : `${uusia} uutta raporttia`, false])
   return ulos
 }
