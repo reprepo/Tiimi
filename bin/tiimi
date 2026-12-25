@@ -1190,7 +1190,7 @@ komentorivi() {
     if keskustelu_on "$nimi" "$tunniste"; then keskustelu=--resume; kehote="$JATKOKEHOTE"; else kehote="$(jatkon_kehote "$kehote")"; fi
   fi
   agentin_ymparisto; printf '%q ' "$CLAUDE" "$keskustelu" "$tunniste" -n "$repo: $nimi" --permission-mode "$lupatila" "$kehote"
-  printf '; exec bash' # kun Claude sulkeutuu, ikkuna jää auki komentoriville
+  printf '; : > %q; exec bash' "$tilakansio/paattyi-$nimi" # päättymishetki: agentit.mjs, paattyi. Kun Claude sulkeutuu, ikkuna jää auki komentoriville
 }
 
 # gemini_komentorivi <ikkuna> <kehote> <lupatila> <jatko 0/1>
@@ -1426,6 +1426,7 @@ jatka() {
   [ "$kuiva" = 1 ] || kaynnistysvuoro
   [ -s "$kokoonpano" ] || virhe "tallennettua kokoonpanoa ei ole: käynnistä tiimi komennolla tiimi"
   local nimi tunniste lupatila kehote ajo avattu=0 tapa rivit prosessi takaraja
+  local ehka; ehka="$(taustatyot ehka)"
   takaraja=$(( $(nyt) + 10 )) # näin kauan odotetaan yhteensä sulkeutuvia agentteja
   if [ "$kuiva" = 1 ]; then rivit="$(tuore_kokoonpano)"
   else lukittuna kokoonpano paivita_kokoonpano; rivit="$(cat "$kokoonpano")"
@@ -1437,6 +1438,9 @@ jatka() {
     if agentti_kaynnissa "$nimi"; then echo "  $nimi on käynnissä."; continue; fi
     if ! agentin_ruutu "$nimi" >/dev/null && prosessi="$(elossa_ruudutta "$nimi" "$takaraja")"; then
       kerro_elossa "$nimi" "$prosessi"; continue
+    fi
+    if grep -q "^$nimi " <<<"$ehka"; then
+      kerro_ehka "$(grep "^$nimi " <<<"$ehka")" "Toista ei avata sen rinnalle. Kun olet pysäyttänyt sen, tiimi jatka avaa agentin aiemman keskustelun."; continue
     fi
     if keskustelu_on "$nimi" "$tunniste"; then tapa="jatkaa keskustelua"; else
       tapa="aloittaa roolin alusta (keskustelua ei tallessa)"
@@ -1472,12 +1476,12 @@ lopeta() {
     esac; shift
   done
   if [ -n "$nimi" ]; then lopeta_yksi "${nimi#"$repo: "}" "$kylla"; return; fi
-  local siirretyt ruutu taustalla; merkitse_vanhat; taustalla="$(taustatyot)"
+  local siirretyt ruutu taustalla ehka; merkitse_vanhat; taustalla="$(taustatyot)"; ehka="$(taustatyot ehka)"
   siirretyt="$(muualla)"
   if on_kaynnissa && tiimin_agentteja; then tmux list-windows -t "=$istunto" -F '  #{window_name}'
   elif [ -z "$siirretyt$taustalla" ]; then
     if tiimi_auki; then : > "$tilakansio/lopetettu"; fi # agenttien ruudut on suljettu yksitellen: tiimi voi nyt käynnistyä alusta
-    echo "Tiimi ei ole käynnissä ($istunto)."; return 0
+    echo "Tiimi ei ole käynnissä ($istunto)."; kerro_ehka "$ehka" "Sitä ei pysäytetty."; return 0
   fi
   nimet_selitteella "toisessa tmux-istunnossa" "  " <<<"$siirretyt"
   nimet_selitteella "taustalla" "  " <<<"$taustalla"
@@ -1494,12 +1498,20 @@ lopeta() {
   if on_kaynnissa && tiimin_agentteja; then tmux kill-session -t "=$istunto"; fi # toinen komento on voinut ehtiä ensin
   # Muualle siirretyt sekä ikkunat, jotka käyttäjä on liittänyt omaan tmux-istuntoonsa.
   muualla | while read -r nimi ruutu; do tmux kill-pane -t "$ruutu" 2>/dev/null || true; done
+  kerro_ehka "$ehka" "Sitä ei pysäytetty."
   pysayta_taustatyot "$taustalla" # viimeisenä: komento voi olla itse taustaistunnossa
   echo "Suljettu."
 }
 
 # Taustalle siirtynyt agentti (Claude Coden taustaistunto) ei sulkeudu ruutunsa mukana: "nimi tunnus" riveittäin.
-taustatyot() { [ "$(ohjelma)" != claude ] || node "$OSAT/agentit.mjs" taustalla "$tilakansio" "$repo" "$istunto" 2>/dev/null | tr '\t' ' ' || true; }
+# "ehka": agentin keskustelu on käynnissä taustalla, mutta sen on voinut siirtää käyttäjä. Sellaista ei pysäytetä, eikä sen rinnalle avata toista.
+taustatyot() { [ "$(ohjelma)" != claude ] || node "$OSAT/agentit.mjs" taustalla "$tilakansio" "$repo" "$istunto" 2>/dev/null | awk -v v="${1:-oma}" '$3 == v { print $1, $2 }' || true; }
+kerro_ehka() { # kerro_ehka <rivit> <loppu>
+  local nimi tunnus
+  while read -r nimi tunnus; do
+    [ -z "$tunnus" ] || echo "Huom: istunnon $nimi keskustelu on käynnissä Claude Coden taustaistuntona, jonka olet voinut avata itse. $2 Katso: claude agents. Pysäytä: claude stop $tunnus"
+  done <<<"$1"
+}
 pysayta_taustatyot() { # pysayta_taustatyot <rivit>; keskustelu säilyy, ja tiimi jatka avaa sen
   local nimi tunnus
   while read -r nimi tunnus; do
@@ -1518,7 +1530,7 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
-  local ruutu="" taustalla; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
+  local ruutu="" taustalla ehka; ehka="$(taustatyot ehka | awk -v n="$nimi" '$1 == n')"; read -r ruutu _ < <(agentin_ruutu "$nimi") || true
   taustalla="$(taustatyot | awk -v n="$nimi" '$1 == n')"
   # Kokoonpano ennen ruutua: muuten agenttilista ehtisi ilmoittaa suljetun istunnon kaatuneeksi.
   lukittuna kokoonpano kirjaa_kokoonpano "$nimi"
@@ -1526,6 +1538,7 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
     sulje_katselut "" "$nimi" "$ruutu" # muuten katselijan näkymä vaihtuisi toiseen agenttiin, ja hänen tekstinsä menisi sille
     tmux kill-pane -t "$ruutu" # ei koko ikkunaa: siinä voi olla käyttäjän oma ruutu tai toinen agentti
   fi
+  kerro_ehka "$ehka" "Sitä ei pysäytetty."
   pysayta_taustatyot "$taustalla"
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.
