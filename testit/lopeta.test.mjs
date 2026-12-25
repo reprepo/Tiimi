@@ -38,6 +38,12 @@ test('uusi tiimi ei käynnisty, kun edellisen agentti työskentelee taustalla: s
   assert.match(y.ok('lopeta', '--kylla'), /lisays-1 \(taustalla\)/); assert.equal(uusi().koodi, 0)
 })
 
+test('lopeta ilman vahvistusta kertoo, ettei mitään suljettu', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1')
+  for (const a of [[], ['lisays-1']]) assert.match(y.ok('lopeta', ...a), /Ei suljettu\./)
+  assert.deepEqual(y.agentit(), { 'lisays-1': 'odottaa' })
+})
+
 test('käyttäjän itse jatkama ja taustalle siirtämä keskustelu ei ole agentti', { skip: !existsSync('/proc/self/stat') }, async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const sid = y.kokoonpano()[0][1]; assert.equal(y.kokoonpano()[0][0], 'katselmus')
   y.tmux('kill-pane', '-t', `=${y.istunto}:=katselmus`); await odota(() => y.agentit().katselmus === 'kaatunut', 'ruutu sulkeutuu')

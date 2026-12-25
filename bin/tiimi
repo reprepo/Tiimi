@@ -1424,7 +1424,7 @@ lopeta() {
   nimet_selitteella "toisessa tmux-istunnossa" "  " <<<"$siirretyt"
   nimet_selitteella "taustalla" "  " <<<"$taustalla"
   if [ "$kylla" = 0 ]; then
-    read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus
+    read -r -p "Suljetaanko nämä istunnot? Keskeneräinen työ jää työpuihin, ja tiimi jatka palauttaa ne. [k/E] " vastaus || true # ilman terminaalia vastausta ei tule
     case "$vastaus" in k|K) ;; *) echo "Ei suljettu."; return 0 ;; esac
   fi
   kaynnistysvuoro
