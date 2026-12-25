@@ -40,14 +40,16 @@ test('taustalle jäänyt sisempi ajo vie paikan ja pysähtyy hiljaisen hetken aj
 
 test('kolmannen tason ajo vie paikan, vuorottelee ja pysähtyy hiljaisen hetken ajaksi', async t => {
   const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''; y.ok('ajo', 'raja', '1')
-  const skripti = (nimi, sisalto) => { const p = join(y.juuri, nimi); writeFileSync(p, `#!/bin/bash\n${sisalto}\n`); chmodSync(p, 0o755); return p }, tyo = skripti('tyo', `printf + >> '${loki}'; '${SLEEP}' 0.4; printf - >> '${loki}'`)
+  const skripti = (nimi, sisalto) => { const p = join(y.juuri, nimi); writeFileSync(p, `#!/bin/bash\n${sisalto}\n`); chmodSync(p, 0o755); return p }, portti = join(y.juuri, 'portti')
+  const tyo = skripti('tyo', `printf + >> '${loki}'; while [ -d '${y.juuri}' ] && [ ! -e '${portti}' ]; do printf . >> '${loki}'; '${SLEEP}' 0.1; done; printf - >> '${loki}'`)
   const keski = skripti('keski', `for i in 1 2 3; do '${KOMENTO}' ajo "k$i" -- '${tyo}' >/dev/null 2>&1 & done; '${SLEEP}' 0.5`)
   // Keskimmäinen ja ulompi päättyvät ennen sisimpiä: ne vuorottelevat silti, ja uusi ajo odottaa niitä.
   assert.equal((await y.taustalle('ajo', 'u', '--', KOMENTO, 'ajo', 's', '--', keski).loppu).koodi, 0)
-  // Vuorojen välissä paikka on hetken tyhjä.
+  // Ensimmäinen sisin ajo on käynnissä, kunnes portti avautuu.
   await odota(() => /käynnissä 1\/1[^]*käynnissä: k/.test(y.ok('ajo', 'tila')), 'sisin ajo vie paikan')
   assert.match(y.ok('hiljaa', 'h', '--', 'sh', '-c', `'${SLEEP}' 0.2; wc -c < '${loki}'; '${SLEEP}' 0.8; wc -c < '${loki}'`), /^(\d+)\n\1$/m)
-  await odota(() => lue().length === 6 && /käynnissä 0\/1, jonossa 0/.test(y.ok('ajo', 'tila')), 'sisimmät valmiit'); assert.equal(lue(), '+-+-+-')
+  assert.match(lue(), /^\+\.+$/); writeFileSync(portti, '')
+  await odota(() => lue().split('-').length === 4 && /käynnissä 0\/1, jonossa 0/.test(y.ok('ajo', 'tila')), 'sisimmät valmiit'); assert.match(lue(), /^\+\.+-\+-\+-$/)
 })
 
 test('irrotettu sisempi ajo ei jää odottamaan ajoa, joka odottaa sitä', async t => {
