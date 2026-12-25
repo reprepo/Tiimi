@@ -196,6 +196,16 @@ function claudeLahde(tilakansio, repo, muisti, nyt) {
   }
 }
 
+// Istunto ei ole käynnissä, mutta tiimiä ei ole suljettu: avautuuko se vielä vai onko se kaatunut?
+function sammuneenTila(prosessi, nyt, edellinenKerta, avautuu, jumissa) {
+  if (!prosessi || prosessi.sulkeutunut) return ['kaatunut', '']
+  const { ika } = prosessi // 0 = ei tiedossa
+  // Jatkettu istunto on nähty ennenkin, mutta ei tässä ikkunan prosessissa.
+  const uudestaan = ika > 0 && nyt - ika > (edellinenKerta ?? Infinity), tuore = ika > 0 && ika < KAYNNISTYS_KESTAA_MS
+  if (!avautuu && !uudestaan && !tuore) return ['kaatunut', '']
+  return jumissa || ika > KAYNNISTYS_KESTAA_MS ? ['tarvitsee', 'käynnistys ei etene'] : ['kaynnistyy', '']
+}
+
 const TYHJA = { toiminta: '', toimintaAika: 0, raportti: null }
 
 export function tila(tilakansio, repo, tmuxIstunto) {
@@ -233,13 +243,9 @@ export function tila(tilakansio, repo, tmuxIstunto) {
     const st = loki && tiedot(loki), { pysaytetyt: _, ...tiedoista } = st ? muisti(loki, st, false) : TYHJA
     const a = { nimi, sid, ikkuna, tila: nykyinen, syy, alkoi, ...tiedoista, alit }
     if (!kaynnissa) {
-      const prosessi = ikkunanProsessi(ikkunat.get(nimi))
-      a.syy = ''
       a.alkoi ||= uusi.kerrat[nimi] ?? 0 // jatkettu istunto säilyttää tunnisteensa: käynnistyshetki erottaa kaatumiset
-      // Jatkettu istunto on nähty ennenkin, mutta ei tässä ikkunan prosessissa.
-      const uudestaan = prosessi.ika > 0 && nyt - prosessi.ika > (uusi.kerrat[nimi] ?? Infinity)
-      a.tila = lopetettu ? 'suljettu' : ikkuna && !prosessi.sulkeutunut && (kaynnistyy || uudestaan || vanha.nahty?.[nimi] !== tunniste || (prosessi.ika > 0 && prosessi.ika < KAYNNISTYS_KESTAA_MS)) ? 'kaynnistyy' : 'kaatunut'
-      if (a.tila === 'kaynnistyy' && (jumissa || prosessi.ika > KAYNNISTYS_KESTAA_MS)) { a.tila = 'tarvitsee'; a.syy = 'käynnistys ei etene' }
+      const avautuu = kaynnistyy || vanha.nahty?.[nimi] !== tunniste
+      ;[a.tila, a.syy] = lopetettu ? ['suljettu', ''] : sammuneenTila(ikkuna && ikkunanProsessi(ikkunat.get(nimi)), nyt, uusi.kerrat[nimi], avautuu, jumissa)
     }
     agentit.push(a)
   }
