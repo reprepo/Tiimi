@@ -135,7 +135,7 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
   testejä ei ole tai niitä ei saa ajettua, hyväksyt jokaisen erän itse. Tallentamattomia muutoksiasi ei korvata: agentti kysyy
   ensin, mitä niille tehdään.
 - Jos käytät paljasta repoa työpuineen (`git clone --bare` ja `git worktree add`), agentit käynnistyvät työpuuhun, jossa on päähaara.
-  Jos sellaista ei ole, `tiimi` kertoo sen eikä käynnistä mitään.
+  Jos sellaista ei ole, `tiimi` kertoo sen eikä käynnistä mitään. Jos paljas repo on kansiossa `Peli/.bare`, tiimin nimi on `Peli`.
 
 ### Tiimi ja oma tmuxisi
 

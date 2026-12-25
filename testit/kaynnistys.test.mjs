@@ -105,11 +105,12 @@ function paljas(y, polku = 'paljas.git') {
   const git = join(y.juuri, polku), lisaa = (nimi, ...a) => { const tp = join(y.juuri, nimi); y.git('-C', git, 'worktree', 'add', '-q', tp, ...a); return tp }
   y.git('clone', '-q', '--bare', y.repo, git); return { git, lisaa, tila: join(git, 'tiimi') }
 }
-for (const [polku, runko] of [['paljas.git', 'paljas.git'], ['projekti/.git', 'projekti']]) {
-  test(`paljas repo (${polku}): agentit käynnistyvät päähaaran työpuuhun, ajettiinpa komento missä tahansa`, t => {
+for (const [polku, runko] of [['paljas.git', 'paljas.git'], ['projekti/.git', 'projekti'], ['Peli/.bare', 'Peli']]) {
+  test(`paljas repo (${polku}): agentit käynnistyvät päähaaran työpuuhun, ajettiinpa komento missä tahansa`, async t => {
     const y = ymparisto(t), p = paljas(y, polku), x = p.lisaa('x', '-b', 'x'), paa = p.lisaa('pää haara', 'main'); y.git('-C', x, 'sparse-checkout', 'set', 'src')
     for (const cwd of [x, paa, p.git]) assert.ok(y.ok('--kuiva', { cwd }).includes(`(cd ${paa} `), cwd)
     y.ok(...YKSI, { cwd: x }); assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{pane_current_path}')), [`tiimi-${runko.replace('.', '-')}|${paa}`])
+    await y.kaikkiElossa(); assert.equal(valinta(y.kutsut()[0], '-n'), `${runko}: lisays-1`)
     // Päähaara siirtyy toiseen työpuuhun: tiimi löytyy yhä samalla nimellä, ja uudet istunnot avautuvat uuteen paikkaan.
     y.git('-C', paa, 'checkout', '-q', '-b', 'muu'); assert.match(y.ok('tila', { cwd: x }), /^0: lisays-1/)
     for (const komento of [['--ei-liity', '--lisays', 'b'], ['jatka', '--ei-liity']]) { const r = y.aja(...komento, { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /paljas repo [^]*päähaaraa main\.[^]*git worktree add <kansio> main/) }
