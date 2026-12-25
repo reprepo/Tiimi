@@ -75,6 +75,7 @@ merge-vuorossa, päätösjonossa ja viesteissä muille istunnoille.
   jonotus voi kestää: `tiimi ajo "<istuntosi nimi>" [--tarkeys <N>] [--muisti <Mt>] -- <komento>`. Pienempi tärkeys pääsee
   ensin (oletus 5). Komento odottaa vuoroaan (enintään 2 ajoa kerrallaan), tarkistaa muistin,
   ajaa matalalla prioriteetilla (nice 19) ja palauttaa ajon oman paluuarvon. Tilanne: `tiimi ajo tila`.
+  Ajon sisällä voi ajaa rinnakkain toisia ajoja, esimerkiksi palvelimen ja sitä käyttävät testit. Kumpikin vie paikan.
 - **Nopeustesti** ajetaan komennolla `tiimi hiljaa "<istuntosi nimi>" -- <komento>`. Se pysäyttää jonon ajot, odottaa
   selaimen sulkeutumista enintään 3 minuuttia ja jatkaa ajot lopuksi. Se ei pysäytä ajoja, jotka on käynnistetty jonon ohi.
 
