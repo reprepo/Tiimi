@@ -98,6 +98,25 @@ test('avaa neuvoo paluunäppäimen myös, kun johtaja on itse tmuxissa', async t
   assert.match(await neuvo({}), /" Ctrl-b d: takaisin/); assert.match(await neuvo({ TMUX: `${palvelin},1,0` }), /" Ctrl-b Ctrl-b d: takaisin/)
 })
 
+test('avaa --valilehti: polun ja nimen erikoismerkit eivät päädy Windowsin komentoriville eikä niitä suoriteta', async t => {
+  const y = ymparisto(t, { nimi: "Kää;pö $(touch ajettu) & 'x' \"y\" `touch ajettu2`" }); await y.kaynnista('--ei-jahtia', '1')
+  const loki = join(y.juuri, 'wt.loki'), wt = { WT_SESSION: 'x', WSL_DISTRO_NAME: 'Ubuntu' }
+  const katselut = () => rivit(y.tmux('list-sessions', '-F', '#{session_name}|#{session_attached}|#{window_name}')).filter(r => r.includes('-katselu-'))
+  assert.match(y.aja('avaa', '--valilehti', 'katselmus').virhe, /vain Windows Terminalissa/) // ei Windows Terminalia
+  // wt.exe-jäljitelmä: välilehti saa tyhjän ympäristön kuten oikeakin.
+  y.kaare('wt.exe', `#!/bin/bash\nprintf '%s\\n' "$@" > '${loki}'\n[ -e '${y.juuri}/ei-avaudu' ] && exit 0\nsetsid env -i HOME="$HOME" TERM=xterm-256color PATH=/usr/bin:/bin script -qec "stty cols 80 rows 14; /bin/bash \${@: -1}" /dev/null < <('${SLEEP}' 20) > /dev/null 2>&1 &\n`)
+  y.ok('avaa', '--valilehti', 'katselmus', { env: wt })
+  await odota(() => katselut().some(r => r.endsWith('|1|katselmus')), 'välilehti näyttää agentin')
+  assert.match(y.tmux('show-options', '-t', `=${katselut()[0].split('|')[0]}:`, 'status-right'), /sulje välilehti/)
+  const arvot = rivit(readFileSync(loki, 'utf8')); assert.deepEqual(arvot.slice(0, -1), ['-w', '0', 'new-tab', 'wsl.exe', '-d', 'Ubuntu', '--exec', '/bin/bash'])
+  assert.match(arvot.at(-1), /^\/tmp\/tiimi-valilehti\.\w+$/); assert.ok(!existsSync(arvot.at(-1)))
+  for (const d of [y.repo, y.juuri]) for (const f of ['ajettu', 'ajettu2']) assert.ok(!existsSync(join(d, f)))
+  y.tmux('kill-session', '-t', `=${katselut()[0].split('|')[0]}`)
+  writeFileSync(join(y.juuri, 'ei-avaudu'), '')
+  const r = y.aja('avaa', '--valilehti', 'katselmus', { env: wt }); assert.equal(r.koodi, 1); assert.match(r.virhe, /ei avautunut/)
+  assert.ok(!existsSync(rivit(readFileSync(loki, 'utf8')).at(-1))) // käynnistystiedosto ei jää jäljelle
+})
+
 test('käyttäjän oma ruutu ei näy agenttina, kun agentin ruutu on suljettu', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-katselmusta', '--ei-jahtia', '1')
   const ikkuna = `=${y.istunto}:=lisays-1`, ruudut = () => rivit(y.tmux('list-panes', '-t', ikkuna, '-F', '#{pane_id} #{pane_pid}')), [agentti] = ruudut()

@@ -93,7 +93,7 @@ Tiimi lisays-2 odottaa sinua · 1 päätös sinulle · 2 töissä · 1 odottaa �
 | `Tab`, `Enter` | agentin näkymässä: valitsee ja avaa sen aliagentin. `p` palaa agenttiin |
 | `r` / `t` | agentin raportit / työvaiheet |
 | `v` / `u` | vanhempi / uudempi raportti |
-| `a` | avaa agentin oman istunnon, jossa voit lukea ja kirjoittaa |
+| `a` | avaa agentin oman istunnon, jossa voit lukea ja kirjoittaa. Jos Claude Code ei voi juuri silloin luovuttaa terminaalia, istunto avautuu Windows Terminalissa uuteen välilehteen, ja muualla näkymä neuvoo toisen tavan |
 | `Ctrl-b d` | palaa agentin istunnosta johtajan luo. Jos johtaja on itse tmuxissa: `Ctrl-b Ctrl-b d` |
 | `Esc` | sulkee lukunäkymän |
 
