@@ -191,10 +191,10 @@ function reponGit(hakemisto) {
 function claudeLahde(tilakansio, repo, muisti, nyt) {
   const elavat = elavatIstunnot(), oma = dirname(tilakansio)
   const omaRepo = s => { const g = reponGit(s.cwd); return !g || !existsSync(oma) || g === realpathSync(oma) }
-  return (nimi, tunniste) => {
-    // /clear vaihtaa istunnon tunnisteen, mutta nimi pysyy.
+  return (nimi, tunniste, viimeisin) => {
+    // /clear vaihtaa istunnon tunnisteen, mutta nimi pysyy. Sulkeutuneesta istunnosta näytetään viimeisin keskustelu.
     const istunto = elavat.find(s => s.sessionId === tunniste) ?? elavat.find(s => s.name === `${repo}: ${nimi}` && omaRepo(s))
-    const sid = istunto?.sessionId ?? tunniste
+    const sid = istunto?.sessionId ?? viimeisin ?? tunniste
     const kansio = keskustelukansio(sid)
     const alit = kansio ? aliagentit(kansio, sid, istunto, muisti, nyt) : []
     let tila = ['odottaa', '']
@@ -220,7 +220,7 @@ const TYHJA = { toiminta: '', toimintaAika: 0, raportti: null }
 export function tila(tilakansio, repo, tmuxIstunto) {
   const nyt = Date.now()
   const muistiPolku = join(tilakansio, 'agentit.json')
-  const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {}, kerrat: {} }
+  const vanha = lueJson(muistiPolku) ?? {}, uusi = { lokit: {}, nahty: {}, kerrat: {}, vaihtuneet: {} }
   // Lokia ei lueta uudestaan, jos se ei ole muuttunut: joutilas istunto ei maksa mitään.
   const onGemini = lueTeksti(join(tilakansio, 'ohjelma')).trim() === 'gemini'
   const muisti = (loki, st, paattynyt) => {
@@ -247,7 +247,8 @@ export function tila(tilakansio, repo, tmuxIstunto) {
   for (const rivi of lueTeksti(join(tilakansio, 'kokoonpano.tsv')).split('\n')) {
     const [nimi, tunniste] = rivi.split('\t')
     if (!nimi || !tunniste) continue
-    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy } = lahde(nimi, tunniste)
+    const { sid, elossa: kaynnissa, alkoi, kerta, loki, alit, tila: [nykyinen, syy], jumissa, kaynnistyy } = lahde(nimi, tunniste, vanha.vaihtuneet?.[nimi]?.[tunniste])
+    if (!onGemini && sid !== tunniste) uusi.vaihtuneet[nimi] = { [tunniste]: sid }
     const ikkuna = ikkunat.has(nimi)
     if (kaynnissa || (vanha.nahty?.[nimi] === tunniste && ikkuna)) uusi.nahty[nimi] = tunniste
     if (kerta || vanha.kerrat?.[nimi]) uusi.kerrat[nimi] = kerta || vanha.kerrat[nimi]

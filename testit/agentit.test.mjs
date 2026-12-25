@@ -68,6 +68,13 @@ test('istunto löytyy nimellä, kun /clear on vaihtanut tunnisteen', t => {
   assert.deepEqual([y.tila().agentit[0].tila, y.tila().agentit[0].sid], ['odottaa', 'uusi-sid'])
 })
 
+test('sulkeutunut istunto näyttää viimeisimmän keskustelunsa, vaikka /clear on vaihtanut tunnisteen', t => {
+  const y = ymparisto(t, ['a']), sid = () => y.tila().agentit[0].sid, sulje = () => rmSync(join(y.juuri, 'sessions', `${process.pid}.json`)); y.kokoonpano(['a'])
+  y.istunto('a', {}, 'uusi-sid'); assert.equal(sid(), 'uusi-sid'); sulje(); assert.deepEqual([sid(), sid()], ['uusi-sid', 'uusi-sid'])
+  y.istunto('a'); assert.equal(sid(), 'sid-a'); sulje(); assert.equal(sid(), 'sid-a') // tiimi jatka avaa alkuperäisen keskustelun
+  y.istunto('a', {}, 'uusi-sid'); sid(); sulje(); writeFileSync(join(y.juuri, 'tila/kokoonpano.tsv'), 'a\ttoinen\tauto\t/a\n'); assert.equal(sid(), 'toinen') // uusi samanniminen
+})
+
 test('aliagentit: käynnissä, valmis raportteineen, vanhentunut pois', t => {
   const y = ymparisto(t, ['bugijahti']); y.kokoonpano(['bugijahti']); y.istunto('bugijahti'); y.loki('bugijahti', puhe('m1', 'Aloitin.') + loppu)
   y.ali('bugijahti', 'k', { description: 'Etsii', spawnDepth: 1 }, teko('m1', 'Bash', { command: 'cd /x && npm test' }))
