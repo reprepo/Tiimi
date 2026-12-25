@@ -297,10 +297,10 @@ function claudeLahde(tilakansio, repo, muisti, nyt, ikkunat, lopetettu) {
     // omistajaa: kaikkien taustaistunnot ovat sen agentin alla, joka siirtyi taustalle ensimmäisenä.
     const ruudunTyo = istunto ? istunto.parkedJobId : kaatunut?.procStart === prosessi?.hetki && kaatunut?.parkedJobId
     // Komento /background <tehtävä> päättää ruudun Clauden, eikä viittausta jää. Siirto on silloin agentin, jos agentti päättyi juuri siihen:
-    // ruudun komento kirjaa hetken (bin/tiimi, komentorivi). Myöhemmän siirron teki käyttäjä.
+    // ruudun komento kirjaa hetken (bin/tiimi, komentorivi). Myöhemmän siirron, myös saman ketjun, teki käyttäjä.
     const paattyi = istunto ? 0 : tiedot(join(tilakansio, `paattyi-${nimi}`))?.mtimeMs ?? 0, siirretty = paattyi ? siirto(viimeksi) : null
-    const paattyiSiirtoon = siirretty && siirretty.aika > paattyi - 3000 && siirretty.aika < paattyi + 1000
-    const jatko = ruudunTyo || paattyiSiirtoon ? jatkunut(viimeksi) : viimeksi, tyonumero = ruudunTyo || (!istunto && !lopetettu && muistettuTyo)
+    const paattyiSiirtoon = siirretty && siirretty.aika > paattyi - 3000 && siirretty.aika < paattyi + 1000 // siirto tehdään ennen päättymistä, mutta aikaleimat ovat kuormassa olleet 0,3 s väärässä järjestyksessä
+    const jatko = ruudunTyo ? jatkunut(viimeksi) : paattyiSiirtoon ? siirretty.uusi : viimeksi, tyonumero = ruudunTyo || (!istunto && !lopetettu && muistettuTyo)
     // Ruutu voi myös vain näyttää käynnissä olevaa taustaistuntoa: claude --resume avaa sen itsensä.
     const tyo = tyonumero ? taustalla.find(s => s.jobId === tyonumero) : paattyiSiirtoon ? !lopetettu && taustalla.find(s => s.sessionId === jatko) : istunto && taustalla.find(s => s.jobId === muistettuTyo && s.sessionId === jatko)
     // Keskustelu on käynnissä taustalla, mutta siirtäjä voi olla käyttäjä: siitä vain kerrotaan.
