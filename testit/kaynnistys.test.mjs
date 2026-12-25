@@ -113,7 +113,7 @@ for (const [polku, runko] of [['paljas.git', 'paljas.git'], ['projekti/.git', 'p
     await y.kaikkiElossa(); assert.equal(valinta(y.kutsut()[0], '-n'), `${runko}: lisays-1`)
     // Päähaara siirtyy toiseen työpuuhun: tiimi löytyy yhä samalla nimellä, ja uudet istunnot avautuvat uuteen paikkaan.
     y.git('-C', paa, 'checkout', '-q', '-b', 'muu'); assert.match(y.ok('tila', { cwd: x }), /^0: lisays-1/)
-    for (const komento of [['--ei-liity', '--lisays', 'b'], ['jatka', '--ei-liity']]) { const r = y.aja(...komento, { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /paljas repo [^]*päähaaraa main\.[^]*git worktree add <kansio> main/) }
+    for (const komento of [['--ei-liity', '--lisays', 'b'], ['jatka', '--ei-liity']]) { const r = y.aja(...komento, { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /paljas repo,[^]*päähaaraa main\.[^]*\n  git worktree add <kansio> main\n/) }
     const uusi = p.lisaa('uusi', 'main'); y.ok('--ei-liity', '--lisays', 'b', { cwd: x }); assert.deepEqual(rivit(y.tmux('list-panes', '-a', '-F', '#{window_name}|#{pane_current_path}')), [`lisays-1|${paa}`, `lisays-2|${uusi}`])
     y.ok('lopeta', '--kylla', { cwd: p.git }); assert.equal(y.tmux('list-panes', '-a'), '')
   })
@@ -121,9 +121,9 @@ for (const [polku, runko] of [['paljas.git', 'paljas.git'], ['projekti/.git', 'p
 
 test('paljas repo ilman päähaaran työpuuta: käynnistys pysähtyy, muut komennot toimivat, eikä päähaaran työpuuta siivota', t => {
   const y = ymparisto(t), p = paljas(y), x = p.lisaa('x', '-b', 'x')
-  for (const a of [YKSI, ['--kuiva']]) { const r = y.aja(...a, { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /eikä missään työpuussa ole päähaaraa main/) }
+  for (const a of [YKSI, ['--kuiva']]) { const r = y.aja(...a, { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /eikä missään työpuussa ole päähaaraa main[^]*\n  git worktree add <kansio> main\n/) }
   y.ok('tila', { cwd: x }); assert.equal(y.ok('polku', { cwd: x }), `${p.tila}\n`); y.ok('siivoa', { cwd: x }); assert.equal(y.tmux('list-panes', '-a'), '')
-  const pois = p.lisaa('pois', 'main'); rmSync(pois, { recursive: true }); const r = y.aja('--kuiva', { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työpuu on poistettu: [^]*git worktree prune/); y.git('-C', p.git, 'worktree', 'prune')
+  const pois = p.lisaa('pois', 'main'); rmSync(pois, { recursive: true }); const r = y.aja('--kuiva', { cwd: x }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työpuu on poistettu: [^]*\n  git worktree prune && git worktree add <kansio> main\n/); y.git('-C', p.git, 'worktree', 'prune')
   const paa = p.lisaa('paa', 'main'); assert.doesNotMatch(y.ok('siivoa', '--ika', '0', { cwd: p.git }), new RegExp(`Siivottava: ${paa} `)); assert.match(y.ok('siivoa', '--ika', '0', { cwd: p.git }), new RegExp(`Siivottava: ${x} `))
 })
 
