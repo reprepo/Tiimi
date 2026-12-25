@@ -231,6 +231,9 @@ test('hiljaa ajon sisällä mittaa eikä pysäytä itseään, ja ajo hiljaisen h
   const y = ymparisto(t)
   const a = y.taustalle('ajo', 'a', '--', KOMENTO, 'hiljaa', 'm', '--', 'echo', 'mitattu')
   const r = await Promise.race([a.loppu, nuku(10e3)]); assert.ok(r, 'mittaus jäi jumiin'); assert.equal(r.koodi, 0); assert.match(r.ulos, /mitattu/)
+  // Kutsuja on ehtinyt päättyä: mittaus kuuluu ajoon enää istuntonsa kautta.
+  const o = y.taustalle('ajo', 'a', '--', 'bash', '-c', `( '${KOMENTO}' hiljaa m -- touch '${y.juuri}/orpo' & ); until [ -e '${y.juuri}/orpo' ]; do '${SLEEP}' 0.1; done`)
+  const s = await Promise.race([o.loppu, nuku(10e3)]); if (!s) spawnSync('pkill', ['-KILL', '-f', `hiljaa m -- touch ${y.juuri}/orpo`]); assert.ok(s, 'orvoksi jäänyt mittaus jäi jumiin'); assert.equal(s.koodi, 0)
   const b = y.taustalle('hiljaa', 'm', '--', KOMENTO, 'ajo', 'a', '--', 'true')
   const q = await Promise.race([b.loppu, nuku(10e3)]); assert.ok(q, 'ajo jäi odottamaan'); assert.equal(q.koodi, 1); assert.match(q.ulos, /hiljaisen hetken sisällä/)
 })
@@ -438,6 +441,12 @@ test('virheellinen käynnistys kerrotaan heti', t => {
   assert.deepEqual([y.lue('kokoonpano.tsv'), y.lue('paatokset.tsv'), existsSync(join(y.tila, 'vuoro'))], ['', '', false])
 })
 
+test('paljas repo: tiimi käynnistyy työpuusta, vaikka työpuilla on omia asetuksia', t => {
+  const y = ymparisto(t), paljas = join(y.juuri, 'paljas.git'), tp = join(y.juuri, 'tp'); y.git('clone', '-q', '--bare', y.repo, paljas)
+  y.git('-C', paljas, 'worktree', 'add', '-q', tp, '-b', 'x'); y.git('-C', tp, 'sparse-checkout', 'set', 'src')
+  assert.ok(y.ok('--kuiva', { cwd: tp }).includes(`(cd ${paljas} `))
+})
+
 test('--kuiva numeroi lisäykset niin kuin käynnistys, ja päähaaran nimi on vapaa', t => {
   const y = ymparisto(t); y.git('branch', '-m', 'runko'); y.ok(...YKSI)
   assert.deepEqual(y.ok('--kuiva', '--lisays', 'a', '--lisays', 'b').match(/^\[.*?\]/gm), ['[lisays-2]', '[lisays-3]'])
@@ -449,7 +458,8 @@ test('kirjoitussuojatussa repossa tilan voi lukea, ja muutoksesta tulee selvä v
   const y = ymparisto(t); y.ok('paatos', 'lisaa', 'a', 'Kumpi?'); y.ok('vuoro', 'ota', 'a'); chmodSync(y.tila, 0o555); t.after(() => { if (existsSync(y.tila)) chmodSync(y.tila, 0o755) })
   try {
     assert.match(y.ok('paatos', 'lista'), /Kumpi/); assert.match(y.ok('vuoro', 'tila'), /Vuoro: a/); assert.match(y.ok('selain', 'tila'), /vapaa/)
-    const r = y.aja('paatos', 'lisaa', 'a', 'b'); assert.equal(r.koodi, 1); assert.match(r.virhe, /^tiimi: tiimin tietoihin ei voi kirjoittaa/)
+    assert.match(y.ok('ajo', 'tila'), /Ajoja käynnissä 0/)
+    for (const k of [['paatos', 'lisaa', 'a', 'b'], ['ajo', 'a', '--', 'true'], ['hiljaa', 'a', '--', 'true']]) { const r = y.aja(...k); assert.equal(r.koodi, 1, k[0]); assert.match(r.virhe, /^tiimi: tiimin tietoihin ei voi kirjoittaa/) }
   } finally { chmodSync(y.tila, 0o755) }
 })
 
