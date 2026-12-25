@@ -230,6 +230,19 @@ test('suljetun tiimin agentin keskustelu ei vaihdu, vaikka käyttäjä jatkaa si
   y.istunto('a', {}, 'oma'); assert.equal(y.tila().agentit[0].sid, 'sid-a')
 })
 
+test('päättyneen agentin keskustelun avannut käyttäjä ei ole agentti, vaikka tmuxiin ei pääse', t => {
+  const y = ymparisto(t, []); y.kokoonpano(['a']); writeFileSync(join(y.juuri, 'bin/tmux'), '#!/bin/sh\nexit 1\n'); y.istunto('a')
+  assert.equal(y.tila().agentit[0].tila, 'odottaa') // prosessia ei ole nähty: tunniste ratkaisee
+  writeFileSync(join(y.juuri, 'tila/agentit.json'), JSON.stringify({ prosessit: { a: { 'sid-a': { pid: 999999999, hetki: '1' } } } }))
+  y.istunto('a', {}, 'kayttajan'); const [a] = y.tila().agentit; assert.equal(a.tila, 'kaatunut'); assert.equal(a.sid, 'sid-a')
+})
+
+test('siivoamatta jäänyt prosessi ei ole elossa', { skip: !existsSync('/proc/self/stat') }, async t => {
+  const { elossa, kaynnistyshetki } = await import('../yhteinen/perus.mjs')
+  const p = spawn('sh', ['-c', 'true & echo $!; exec sleep 30']); t.after(() => p.kill()); const pid = Number(await new Promise(r => p.stdout.once('data', d => r(String(d))))); await new Promise(r => setTimeout(r, 200))
+  assert.match(readFileSync(`/proc/${pid}/stat`, 'utf8'), /\) Z /); assert.equal(elossa(pid, kaynnistyshetki(pid)), false); assert.equal(elossa(p.pid, kaynnistyshetki(p.pid)), true)
+})
+
 test('peräkkäiset jumiin jääneet käynnistykset ovat eri tapahtumia', { skip: !existsSync('/proc/self/stat') }, async t => {
   const { tapahtumat } = await import('../yhteinen/esitys.mjs')
   const y = ymparisto(t, ['a'], { TIIMI_KAYNNISTYS_KESTAA_MS: '100' }); y.kokoonpano(['a'])

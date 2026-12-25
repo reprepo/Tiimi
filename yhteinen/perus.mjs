@@ -81,5 +81,6 @@ export const komentorivilla = pid => { const valinta = lueTeksti(`/proc/${pid}/c
 export const vanhempi = pid => Number(prosessinTieto(pid, 1))
 export function elossa(pid, hetki) {
   try { process.kill(pid, 0) } catch { return false }
+  if (/[ZX]/.test(prosessinTieto(pid, 0))) return false // päättynyt, mutta kukaan ei ole siivonnut sitä (säiliö)
   return !hetki || !existsSync('/proc/self/stat') || kaynnistyshetki(pid) === String(hetki)
 }
