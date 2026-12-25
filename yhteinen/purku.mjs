@@ -97,7 +97,11 @@ export function pura(kansio, tunnus) {
   const t = tilanne(kansio)
   if (t.tunnus !== tunnus) este('tilanne on muuttunut listan näyttämisen jälkeen, mitään ei purettu.\nAja tiimi repo pura uudestaan ja näytä uusi lista käyttäjälle.')
   // Sisäkkäisistä työpuista sisempi ensin.
-  for (const p of [...t.puut].sort((a, b) => b.polku.length - a.polku.length)) git(['-C', kansio, 'worktree', 'remove', '--force', p.polku])
+  let poistettu = 0
+  for (const p of [...t.puut].sort((a, b) => b.polku.length - a.polku.length)) {
+    try { git(['-C', kansio, 'worktree', 'remove', '--force', p.polku]); poistettu++ }
+    catch (e) { este(`työpuun ${nayta(tavuina(p.polku))} poisto ei onnistunut, ja purku jäi kesken. Työpuita poistettiin ${poistettu}. Repo ja historia ovat ennallaan.\n${e.message}`) }
+  }
   // Ensin uusi nimi: keskeytys ei jätä kansioon puoliksi poistettua repoa.
   const pois = mkdtempSync(join(kansio, '.tiimi-purku-'))
   renameSync(join(kansio, '.git'), join(pois, 'git'))

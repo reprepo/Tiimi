@@ -1,6 +1,6 @@
 // Git-repon tarkistus ja luominen käyttäjän kansioon. Kaikki kansiot ja koti ovat väliaikaisia. Aja: node --test testit/repo.test.mjs
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -52,9 +52,9 @@ test('luominen tallentaa täsmälleen näytetyn listan ja jättää tiedostot en
   for (const n of ['a.txt', 'src/b.js', 'node_modules/x/i.js', '.env', '.env.example', 'outo [1]*.env', 'loppu .env ']) y.kirjoita(n)
   y.kirjoita('#avain!.txt', AVAIN); y.kirjoita('.gitignore', 'oma/'); y.kirjoita('oma/x')
   writeFileSync(Buffer.concat([Buffer.from(`${y.k}/`), Buffer.from('\xe4\xe4.txt', 'latin1')]), 'latin1-nimi'); writeFileSync(join(y.k, 'ri\nvi.env'), 'salaisuus')
-  assert.match(y.luo(), /^Repo on luotu tähän kansioon: 6 tiedostoa\. Mitään ei lähetetty verkkoon\.\n$/)
-  assert.equal(y.git('ls-files', '-z').split('\0').filter(Boolean).length, 6)
-  for (const n of ['.env', 'outo [1]*.env', 'node_modules/x/i.js', '#avain!.txt', 'oma/x', 'ri\nvi.env']) { assert.equal(y.git('ls-files', '--', `:(literal)${n}`), '', n); assert.ok(existsSync(join(y.k, n))) }
+  assert.match(y.luo(), /^Repo on luotu tähän kansioon: 5 tiedostoa\. Mitään ei lähetetty verkkoon\.\n$/)
+  assert.equal(y.git('ls-files', '-z').split('\0').filter(Boolean).length, 5)
+  for (const n of ['.env', 'outo [1]*.env', 'node_modules/x/i.js', '#avain!.txt', 'oma/x', 'ri\nvi.env', 'loppu .env ']) { assert.equal(y.git('ls-files', '--', `:(literal)${n}`), '', n); assert.ok(existsSync(join(y.k, n))) }
   assert.equal(y.git('status', '--porcelain'), ''); assert.equal(y.git('log', '--format=%an %s'), 'Testi Ensimmäinen versio')
   assert.equal(y.git('branch', '--show-current'), 'main'); assert.equal(y.git('remote'), ''); assert.match(y.git('config', '--local', 'tiimi.luotu'), /^20/)
   assert.match(readFileSync(join(y.k, '.gitignore'), 'utf8'), /^oma\/\n\n# Näitä ei tallenneta versioihin\n/)
@@ -143,6 +143,62 @@ test('riippuvuuskansiot: jo ohitettua ei lisätä uudestaan, ja yhden voi ottaa 
   y.kirjoita('.gitignore', '.venv/\n'); execFileSync('git', ['init', '-q', join(y.k, 'a/node_modules/repo')], { env: y.env })
   assert.deepEqual(osa(y.ok('tarkista'), 'Jätetään pois 3').split('\n').slice(1), ['a', 'b', 'd/e/f'].map(k => `  ${k}/node_modules/  (asentuu tai syntyy uudelleen)`))
   y.luo('--ota', 'b/node_modules'); assert.deepEqual(y.tallessa(), ['.gitignore', 'b/node_modules/x.js', 'src/a.js'])
+})
+
+test('salaisuuksien nimet ja sisällöt: löydetään muunnelmat, mutta ei tavallisia tiedostoja', t => {
+  const y = koe(t)
+  const nimet = ['.env-prod', '.env_backup', '.env~', '.env kopio', 'env.local', 'prod.env.bak', '.aws/credentials', '.pypirc', '.htpasswd', 'id_rsa', 'id_ed25519.bak', 'terraform.tfstate', 'service-account-1.json']
+  const sisallot = [`-----BEGIN ${'PGP'} PRIVATE KEY BLOCK-----`, `sk_${'live'}_${'a1'.repeat(12)}`, `sk-${'svcacct'}-${'a'.repeat(24)}`, `sk-${'aB3'.repeat(16)}`, `glpat-${'a'.repeat(20)}`, 'postgres://nimi:Oikea1@tietokanta.example.com/x']
+  const tavalliset = ['id_rsa.pub', 'src/env.d.ts', 'src/config.env.js', '.env.example', 'credentials.md', 'environment.js']
+  for (const n of [...nimet, ...tavalliset]) y.kirjoita(n)
+  sisallot.forEach((r, i) => y.kirjoita(`s${i}.txt`, `eka\n${r}\n`)); y.kirjoita('utf16.ps1', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`x\r\n$t = '${GITHUB}'`, 'utf16le')]))
+  y.kirjoita('compose.yml', 'postgres://postgres:postgres@localhost/x\npostgres://u:password@tietokanta/x\npostgres://u:${SALA}@tietokanta/x\n')
+  y.luo(); assert.deepEqual(y.tallessa(), ['.gitignore', 'compose.yml', ...tavalliset].sort())
+  const ulos = koe(t); ulos.kirjoita('utf16.ps1', readFileSync(join(y.k, 'utf16.ps1'))); assert.match(ulos.ok('tarkista'), /utf16\.ps1 {2}\(sisältää: GitHub-tunnus, rivi 2\)/)
+})
+
+test('.gitignore, joka ohittaa itsensä, kansio nimeltä oma.env ja virtuaaliympäristö eivät estä luomista', t => {
+  for (const sisalto of ['.*\n', '*\n!*.txt\n']) { const y = koe(t); y.kirjoita('.gitignore', sisalto); y.kirjoita('a.txt'); y.kirjoita('id_rsa.txt'); y.luo('--jata', 'id_rsa.txt'); assert.deepEqual(y.tallessa(), ['.gitignore', 'a.txt']) }
+  const y = koe(t); for (const n of ['.env', 'oma.env/a.txt', '.env.d/b.txt', 'env/pyvenv.cfg', 'env/lib/x.py', 'ali/.env/pyvenv.cfg', 'ali/.env/x.py', 'ali/c.txt']) y.kirjoita(n)
+  assert.match(y.ok('tarkista'), / {2}ali\/\.env\/ {2}\(asentuu/); y.luo(); assert.deepEqual(y.tallessa(), ['.env.d/b.txt', '.gitignore', 'ali/c.txt', 'oma.env/a.txt']); assert.equal(y.git('status', '--porcelain'), '')
+})
+
+test('alikansion .gitignore, joka tallentaisi salaisuuden, kerrotaan jo tarkistuksessa', t => {
+  const y = koe(t); y.kirjoita('ali/.gitignore', '!.env\n'); y.kirjoita('ali/syva/.env'); y.kirjoita('.env'); y.kirjoita('muu/.gitignore', '!x\n'); y.kirjoita('muu/.env')
+  y.este(['tarkista'], /tiedoston ali\/\.gitignore rivi, joka alkaa huutomerkillä, tallentaisi .* ali\/syva\/\.env\.\nPoista rivi/)
+  y.luo('--ota', 'ali/syva/.env'); assert.deepEqual(y.tallessa(), ['.gitignore', 'ali/.gitignore', 'ali/syva/.env', 'muu/.gitignore'])
+})
+
+test('repo, jonka auki oleva haara on tyhjä mutta jossa on historiaa, jää ennalleen', t => {
+  const y = koe(t); y.kirjoita('a.txt'); y.git('init', '-q', '-b', 'main'); y.git('add', '.'); y.git('commit', '-qm', 'vanha'); y.git('checkout', '-q', '--orphan', 'uusi')
+  y.este(['tarkista'], /on tallennettuja versioita, mutta auki olevassa haarassa ei ole yhtään/); y.este(['luo', 'a'.repeat(12)], /auki olevassa haarassa/); assert.equal(y.git('rev-list', '--all', '--count'), '1')
+})
+
+test('vain luettava .gitignore ja keskeytys signaalilla eivät jätä jälkiä', async t => {
+  const y = koe(t); y.kirjoita('a.txt'); y.kirjoita('.env'); y.kirjoita('.gitignore', 'x\n')
+  if (process.getuid() !== 0) { chmodSync(join(y.k, '.gitignore'), 0o444); y.este(['luo', y.tunnus()], /ei voi kirjoittaa\. Anna siihen/); chmodSync(join(y.k, '.gitignore'), 0o644) }
+  const bin = join(y.juuri, 'bin'), oikea = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), merkki = join(y.juuri, 'nyt'); mkdirSync(bin)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor a; do [ "$a" = commit ] && { : > '${merkki}'; exec sleep 60; }; done\nexec '${oikea}' "$@"\n`); chmodSync(join(bin, 'git'), 0o755)
+  for (const signaali of ['SIGHUP', 'SIGINT', 'SIGTERM']) {
+    rmSync(merkki, { force: true }); const l = spawn(process.execPath, [REPO, 'luo', y.tunnus()], { cwd: y.k, env: { ...y.env, PATH: `${bin}:${y.env.PATH}` }, detached: true, stdio: 'ignore' }), loppu = new Promise(r => l.once('close', r))
+    for (let i = 0; i < 600 && !existsSync(merkki); i++) await new Promise(r => setTimeout(r, 50))
+    process.kill(-l.pid, signaali); assert.equal(await loppu, 1, signaali)
+    assert.deepEqual(readdirSync(y.k).sort(), ['.env', '.gitignore', 'a.txt'], signaali); assert.equal(readFileSync(join(y.k, '.gitignore'), 'utf8'), 'x\n')
+  }
+  mkdirSync(join(y.k, '.tiimi-repo-vanha')); assert.match(y.ok('tarkista'), /Huom: Kansio \.tiimi-repo-vanha jäi keskeytyneestä/)
+})
+
+test('käyttäjän git-asetukset: rivinvaihtojen muunnos, koukut ja pelkkä ympäristön nimi', t => {
+  const y = koe(t); y.kirjoita('a.txt', 'a\r\nb\r\n'); const koukut = join(y.koti, 'koukut'); mkdirSync(koukut)
+  for (const k of ['post-index-change', 'pre-commit', 'post-commit']) { writeFileSync(join(koukut, k), `#!/bin/sh\n: > '${y.juuri}/koukku'\n`); chmodSync(join(koukut, k), 0o755) }
+  writeFileSync(join(y.koti, '.gitconfig'), `[user]\n\tname = T\n\temail = t@example.invalid\n[core]\n\thooksPath = ${koukut}\n\tautocrlf = true\n\tsafecrlf = true\n`)
+  y.luo(); assert.equal(existsSync(join(y.juuri, 'koukku')), false); assert.equal(readFileSync(join(y.k, 'a.txt'), 'utf8'), 'a\r\nb\r\n'); assert.equal(y.git('status', '--porcelain'), '')
+  const z = koe(t, { nimi: '' }); z.kirjoita('a.txt'); z.este(['luo', z.tunnus()], /git ei tiedä nimeäsi/, { env: { GIT_AUTHOR_NAME: 'Vain tekijä' } })
+})
+
+test('suuri määrä tiedostoja: luominen vertaa listat nopeasti', t => {
+  const y = koe(t); mkdirSync(join(y.k, 'd')); for (let i = 0; i < 20000; i++) writeFileSync(join(y.k, 'd', `tiedosto-${i}`), '')
+  const alku = Date.now(); y.luo(); assert.ok(Date.now() - alku < 60e3)
 })
 
 test('puuttuva git kerrotaan', t => {
