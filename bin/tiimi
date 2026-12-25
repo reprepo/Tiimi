@@ -1401,7 +1401,7 @@ Käynnistä siinä claude tai agy ja kirjoita /tiimi-alusta: se neuvoo eteenpäi
   if [ "$kuiva" = 0 ] && [ "$lisataan" = 0 ]; then
     # Taustalla työskentelevän agentin tuntee vain vanha kokoonpano: sen jälkeen mikään ei enää sulkisi agenttia.
     local taustalla; taustalla="$(ohjelma() { echo claude; }; taustatyot | cut -d' ' -f1 | paste -sd' ')" # uuden tiimin ohjelma voi olla toinen
-    [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
+    [ -z "$taustalla" ] || virhe "edellisen tiimin agentteja työskentelee yhä taustalla: $taustalla. Katso ne: claude agents. Sulje ne: tiimi lopeta"
 
     local siirretyt; siirretyt="$(muualla | cut -d' ' -f1 | paste -sd' ')"
     [ -z "$siirretyt" ] || virhe "edellisen tiimin agentteja on yhä toisessa tmux-istunnossa: $siirretyt. Palauta tiimi: tiimi jatka. Sulje ne: tiimi lopeta"
@@ -1532,6 +1532,7 @@ jatka() {
   done <<<"$rivit"
   [ "$kuiva" = 1 ] && return 0
   echo "Käynnistetty uudelleen $(maara "$avattu" istunto istuntoa) ($istunto)."
+  if ! on_kaynnissa; then echo "Yhtään ruutua ei ole auki, joten tiimiin ei voi liittyä."; return 0; fi # kaikki agentit ovat taustalla
   if [ "$liity" = 1 ]; then liity_istuntoon; else echo "Liity: tiimi liity"; fi
 }
 
