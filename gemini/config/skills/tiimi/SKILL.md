@@ -212,9 +212,12 @@ Kokoa yksi raportti koko tiimin työstä käynnistyksestä (tai edellisestä rap
 ## `siivoa`
 
 1. `tiimi siivoa` listaa työpuut, jotka ovat päähaarassa, puhtaita ja vähintään 6 tuntia koskemattomia.
-   Mergeämättömiin, likaisiin ja tuoreisiin se ei koske.
+   Mergeämättömiin, likaisiin ja tuoreisiin se ei koske. Työpuun alla ovat tiedostot, jotka git ohittaa (`.gitignore`):
+   ne katoavat poistossa, eikä niistä ole kopiota gitissä.
 2. Tarkista komennolla `tiimi agentit`, onko jonkin listatun työpuun omistaja yhä käynnissä. Jos on, kysy siltä.
-3. Näytä lista käyttäjälle ja kysy lupa ask_question-työkalulla. Luvan jälkeen `tiimi siivoa --poista`.
+3. Näytä lista käyttäjälle, myös ohitetut tiedostot, ja kysy vasta sitten lupa ask_question-työkalulla. Nosta esiin ne, joita ei
+   saa takaisin asentamalla tai kääntämällä, kuten `.env` ja omat muistiinpanot; `node_modules` ja käännöstulokset syntyvät
+   uudestaan. Jos käyttäjä haluaa säilyttää jotain, kopioi se talteen ennen poistoa. Luvan jälkeen `tiimi siivoa --poista`.
 4. Kerro, mitä poistettiin ja mitä jäi (ja miksi: mergeämätön, likainen, omistaja käynnissä).
 
 ## `lopeta`

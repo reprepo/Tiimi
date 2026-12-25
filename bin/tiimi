@@ -940,6 +940,17 @@ siivoa() {
   fi
 }
 
+# Gitin ohittamat tiedostot (.gitignore) eivät estä poistoa, mutta ne katoavat työpuun mukana eikä niistä ole muuta kopiota.
+# Kokonaan ohitettu kansio, kuten node_modules, on yksi rivi.
+siivoa_ohitetut() {
+  local -a ohitetut=(); local f
+  mapfile -t ohitetut < <(git --no-optional-locks -c core.quotePath=false -C "$1" status --porcelain --ignored --untracked-files=normal 2>/dev/null | sed -n 's/^!! //p')
+  [ "${#ohitetut[@]}" -gt 0 ] || return 0
+  echo "  Poistuu samalla, ei ole gitissä:"
+  for f in "${ohitetut[@]:0:20}"; do echo "    $f"; done
+  if [ "${#ohitetut[@]}" -gt 20 ]; then echo "    ja $((${#ohitetut[@]} - 20)) muuta (git status --ignored työpuussa)"; fi
+}
+
 # Paluuarvo 0, jos työpuu on siivottava (ja poistettu, jos poista=1).
 siivoa_yksi() {
   local polku="$1" haara="$2" paa="$3" ika="$4" poista="$5" lahto="$6"
@@ -973,6 +984,7 @@ siivoa_yksi() {
     echo "$tulos: $polku${haara:+ ($haara)}"
   else
     echo "Siivottava: $polku  ${haara:-irrallinen}  koskematon $tunteja h"
+    siivoa_ohitetut "$polku"
   fi
   return 0
 }

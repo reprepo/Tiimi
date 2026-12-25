@@ -101,7 +101,7 @@ test('muussa istunnossa lista ei näy eikä mitään seurata', async ($, on) => 
 
 // Johtajan istunto, jonka tila ja kello ovat testin hallinnassa.
 const johtaja = async ($: any, on: any, alku: Tiimi, koodi = 0) => {
-  const y = { nyt: alku, koodi, lukukoodi: 0, luetut: [] as string[], paneelit: [] as { id: string }[], toastit: [] as string[], loki: [] as string[], kello: mock.clock(on) }
+  const y = { nyt: alku, koodi, lukukoodi: 0, avaus: 0, luetut: [] as string[], paneelit: [] as { id: string }[], toastit: [] as string[], loki: [] as string[], kello: mock.clock(on) }
   on('command.register', () => ({ value: { command: 'agentit' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 's1' }))
@@ -110,8 +110,9 @@ const johtaja = async ($: any, on: any, alku: Tiimi, koodi = 0) => {
   on('ui.toast', (_: any, e: any) => { y.toastit.push(e.text ?? JSON.stringify(e)); return { value: undefined } })
   on('process.run', (_: any, e: any) => {
     if (e.argv[1] === 'lue') y.luetut.push(e.argv[2])
+    if (e.argv[1] === 'avaa' && y.avaus < 0) throw new Error('kielto')
     return ({ value: {
-    exitCode: e.argv[1] === 'agentit' ? y.koodi : e.argv[1] === 'lue' ? y.lukukoodi : 0, stdout: e.argv[1] === 'johtaja' ? '/repo\n' : JSON.stringify(e.argv[1] === 'lue' ? { raportit: [], vaiheet: [] } : y.nyt), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
+    exitCode: e.argv[1] === 'agentit' ? y.koodi : e.argv[1] === 'avaa' ? y.avaus : e.argv[1] === 'lue' ? y.lukukoodi : 0, stdout: e.argv[1] === 'johtaja' ? '/repo\n' : JSON.stringify(e.argv[1] === 'lue' ? { raportit: [], vaiheet: [] } : y.nyt), stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
   } }) })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'agentit', args: '' })
@@ -185,7 +186,8 @@ test('agentin rivi mahtuu kapeaan ikkunaan', async ($, on) => {
   expect([...rivi.text].length).toBeLessThanOrEqual(40)
 })
 
-test('kun katsottu agentti suljetaan, siitä kerrotaan', async ($, on) => {
+// Agentin näkymä on auki koko ruudulla: toast jäisi sen alle.
+const avattuNakyma = async ($: any, on: any) => {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   const y = await johtaja($, on, tiimi([agentti('a'), agentti('b')]))
   const lista = await $.ui.mount({ ...BAND, requestId: 'band' } as never)
@@ -194,9 +196,23 @@ test('kun katsottu agentti suljetaan, siitä kerrotaan', async ($, on) => {
     plugin: 'tiimi-agentit', component: 'Pane', surface: 'terminal', requestId: 'tiimi-agentti',
     props: { title: 'a', isFocused: true, bodyColumns: 100, placement: 'full', scroll: { offset: 0, bodyRows: 20 }, view: {} },
   } as never)
-  await paneeli.press({ key: 'istunto' }); expect(y.toastit).toEqual([])
-  y.aseta({ nyt: tiimi([agentti('b')]) }); await paneeli.press({ key: 'istunto' })
-  expect(y.toastit).toEqual(['a suljettiin'])
+  const teksti = async () => (await paneeli.findAll({ type: 'Text' })).map((x: any) => x.text).join(' | ')
+  return { ...y, paneeli, teksti }
+}
+
+test('kun katsottu agentti suljetaan, siitä kerrotaan näkymässä', async ($, on) => {
+  const { aseta, paneeli, teksti } = await avattuNakyma($, on)
+  await paneeli.press({ key: 'istunto' }); expect(await teksti()).not.toContain('suljettiin')
+  aseta({ nyt: tiimi([agentti('b')]) }); await paneeli.press({ key: 'istunto' })
+  expect(await teksti()).toContain('a suljettiin')
+})
+
+test('kun istuntoa ei voi avata, näkymä kertoo sen ja neuvoo toisen tavan', async ($, on) => {
+  const { aseta, paneeli, teksti } = await avattuNakyma($, on)
+  aseta({ avaus: -1 }); await paneeli.press({ key: 'istunto' })
+  expect(await teksti()).toContain('ei anna avata istuntoa juuri nyt'); expect(await teksti()).toContain('tiimi avaa a (')
+  aseta({ avaus: 1 }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).toContain('Istuntoa a ei voitu avata')
+  aseta({ avaus: 0 }); await paneeli.press({ key: 'istunto' }); expect(await teksti()).not.toContain('avata') // onnistunut avaus poistaa ilmoituksen
 })
 
 test('sama virhe kirjataan keskusteluun vain kerran', async ($, on) => {
