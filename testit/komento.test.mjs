@@ -775,7 +775,7 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
   const ruudut = () => rivit(y.tmux('list-panes', '-a', '-F', '#{session_name}|#{@tiimi}|#{pane_id}|#{pane_pid}')).map(x => x.split('|'))
   const etsi = (istunto, nimi) => { const [, , id, pid] = ruudut().find(x => x[0] === istunto && x[1] === nimi); return { id, pid } }
   const kats = etsi(y.istunto, 'katselmus'), lis = etsi(y.istunto, 'lisays-1'), vieras = etsi('tiimi-Muu', 'lisays-1')
-  const bash = `istunto='${y.istunto}'; tilakansio='${y.tila}'; eval "$(sed -n '/^agentin_ruutu() {/,/^}/p; /^tilan_tunnus() {/p' '${KOMENTO}')"; for n in katselmus lisays-1; do agentin_ruutu $n | awk -v n=$n '{ print n, $2 }'; done; true`
+  const bash = `istunto='${y.istunto}'; tilakansio='${y.tila}'; kokoonpano='${y.tila}/kokoonpano.tsv'; eval "$(sed -n '/^agentin_ruutu() {/,/^}/p; /^tilan_tunnus() {/p; /^kokoonpanossa_on() {/p' '${KOMENTO}')"; for n in katselmus lisays-1; do agentin_ruutu $n | awk -v n=$n '{ print n, $2 }'; done; true`
   const node = `import { tiiminIkkunat } from '${OSAT}/agentit.mjs'; for (const [n, p] of [...tiiminIkkunat('${y.istunto}', '${y.tila}')].sort()) if (['katselmus', 'lisays-1'].includes(n)) console.log(n, p)`
   const sama = (kuvaus, ...odotettu) => {
     const o = odotettu.join('\n'), aja = (...a) => execFileSync(...a, { cwd: y.repo, env: y.env, encoding: 'utf8' }).trim()
@@ -789,7 +789,8 @@ test('komento ja agenttilista tunnistavat samat ruudut', async t => {
   y.tmux('new-session', '-d', '-s', 'oma', '-n', 'lisays-1', `'${SLEEP}' 60`); y.tmux('join-pane', '-d', '-s', lis.id, '-t', '=oma:'); sama('siirretty toiseen tmux-istuntoon', K, L)
   poista('@tiimi_tila'); sama('vanha merkintä toisessa tmux-istunnossa', K)
   y.tmux('kill-window', '-t', `=${y.istunto}:=lisays-1`); y.tmux('break-pane', '-d', '-s', lis.id, '-t', `=${y.istunto}:`, '-n', 'lisays-1'); sama('vanha merkintä', K, L)
-  poista('@tiimi'); for (const { id } of [kats, lis]) y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna'); y.tmux('split-window', '-d', '-b', '-t', lis.id, `'${SLEEP}' 60`); sama('merkitsemätön ja jaettu', K, L)
+  poista('@tiimi'); for (const { id } of [kats, lis]) y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna'); y.tmux('split-window', '-d', '-b', '-t', lis.id, `'${SLEEP}' 60`); sama('merkitsemättömät, kun tiimi käyttää merkintöjä')
+  rmSync(join(y.tila, 'merkinnat')); sama('vanhan version merkitsemätön ja jaettu', K, L)
   y.tmux('set-option', '-p', '-t', kats.id, '@tiimi', 'katselmus'); sama('käyttäjän ikkuna merkityn agentin rinnalla', K)
 })
 
@@ -807,6 +808,16 @@ test('tiimi, jonka ruudut on suljettu yksitellen, käynnistyy alusta lopeta-kome
   for (const n of ['katselmus', 'lisays-1']) y.tmux('kill-window', '-t', `=${y.istunto}:=${n}`)
   assert.match(y.ok('lopeta', '--kylla'), /ei ole käynnissä/); assert.deepEqual(y.ikkunat(), ['oma'])
   assert.match(await y.kaynnista('--ei-jahtia', '--ei-katselmusta', '1'), /Käynnistetty 1 istunto/); assert.deepEqual(y.ikkunat().sort(), ['lisays-1', 'oma'])
+})
+
+test('käyttäjän samanniminen ikkuna säilyy, vaikka agenttien ruudut on suljettu', async t => {
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('new-window', '-d', '-t', `=${y.istunto}:`, '-n', 'oma', 'bash --norc')
+  for (const n of ['katselmus', 'lisays-1']) y.tmux('kill-window', '-t', `=${y.istunto}:=${n}`)
+  y.tmux('rename-window', '-t', `=${y.istunto}:=oma`, 'lisays-1'); const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}:`, '-F', '#{@tiimi}|#{pane_pid}')), oma = ruudut(); assert.equal(oma.length, 1)
+  y.ok('lopeta', '--kylla'); assert.deepEqual(ruudut(), oma)
+  assert.match(y.ok('jatka', '--ei-liity'), /uudelleen 2 istuntoa/); await y.kaikkiElossa(); assert.ok(ruudut().includes(oma[0])); assert.equal(ruudut().length, 3)
+  y.ok('lopeta', 'lisays-1', '--kylla'); assert.ok(ruudut().includes(oma[0]))
+  const r = y.aja('lopeta', 'lisays-1', '--kylla'); assert.equal(r.koodi, 1); assert.match(r.virhe, /lisays-1 on oma ikkunasi/); assert.ok(ruudut().includes(oma[0]))
 })
 
 test('jatka ja lopeta eivät koske käyttäjän ikkunaan, jolla on agentin nimi', async t => {
@@ -914,7 +925,7 @@ test('liian matala käyttäjän ruutu ei estä agenttien palauttamista', async t
 
 test('lopeta <nimi> jättää käyttäjän oman ruudun, ja vanhan version ruudut merkitään ennen siirtoja', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const ruudut = () => rivit(y.tmux('list-panes', '-s', '-t', `=${y.istunto}`, '-F', '#{@tiimi} #{pane_id}'))
-  for (const r of ruudut()) { const id = r.split(' ')[1]; for (const m of ['@tiimi', '@tiimi_tila']) y.tmux('set-option', '-pu', '-t', id, m); y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna') }
+  rmSync(join(y.tila, 'merkinnat')); for (const r of ruudut()) { const id = r.split(' ')[1]; for (const m of ['@tiimi', '@tiimi_tila']) y.tmux('set-option', '-pu', '-t', id, m); y.tmux('set-option', '-wu', '-t', id, '@tiimi_ikkuna') }
   y.ok('jatka', '--ei-liity'); assert.deepEqual(ruudut().map(r => r.split(' ')[0]), ['katselmus', 'lisays-1'])
   y.tmux('split-window', '-d', '-t', `=${y.istunto}:=lisays-1`, `'${SLEEP}' 60`); const oma = ruudut().find(r => r.startsWith(' ')); assert.ok(oma)
   y.ok('lopeta', 'lisays-1', '--kylla'); assert.deepEqual(ruudut().map(r => r.split(' ')[0]), ['katselmus', '']); assert.ok(ruudut().includes(oma))

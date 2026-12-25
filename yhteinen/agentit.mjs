@@ -227,7 +227,7 @@ export function tiiminIkkunat(istunto, tilakansio) {
   let tassa = lue('-s', '-t', `=${istunto}:`)
   if (tassa[0]?.polku && !omassaRepossa(tassa[0].polku, dirname(tilakansio))) tassa = [] // toisen kansion samannimisen repon tiimi
   const omat = new Set(tassa.map(r => r.id))
-  let merkitty = false
+  let merkitty = existsSync(join(tilakansio, 'merkinnat'))
   for (const { merkki, ikkuna, tila, id, pid, nimi } of lue('-a')) {
     if (merkki && (tila ? tila === tunnus : omat.has(id))) { merkitty = true; if (!ikkunat.has(merkki)) ikkunat.set(merkki, pid) }
     else if (!merkki && !ikkuna && omat.has(id) && !vanhimmat.has(nimi)) vanhimmat.set(nimi, pid)
