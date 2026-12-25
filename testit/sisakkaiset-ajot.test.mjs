@@ -59,8 +59,8 @@ test('irrotettu sisempi ajo ei jää odottamaan ajoa, joka odottaa sitä', async
   assert.match(y.aja('hiljaa', 'h', '--', 'sh', '-c', `('${KOMENTO}' ajo x -- true &) 2>&1 | cat`).kaikki, /ajo ei ala hiljaisen hetken sisällä/)
 })
 
-test('sisempi ajo ei ala hiljaisen hetken aikana eikä edellisen sisemmän rinnalla, vaikka sen komento on tapettu', async t => {
-  const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
+test('sisempi ajo ei ala hiljaisen hetken aikana eikä rajalla 1 edellisen sisemmän rinnalla, vaikka sen komento on tapettu', async t => {
+  const y = ymparisto(t); y.ok('ajo', 'raja', '1'); const loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
   const portti = n => `while [ -d '${y.juuri}' ] && [ ! -e '${y.juuri}/${n}' ]; do '${SLEEP}' 0.05; done`, avaa = n => writeFileSync(join(y.juuri, n), ''), alkoi = `until [ -s '${loki}' ]; do '${SLEEP}' 0.05; done`
   const u = y.taustalle('ajo', 'u', '--', 'sh', '-c', `'${KOMENTO}' hiljaa m -- sh -c "printf '(' >> '${loki}'; '${SLEEP}' 1; printf ')' >> '${loki}'" & ${alkoi}; '${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'"; wait`)
   assert.equal((await u.loppu).koodi, 0); assert.equal(lue(), '()+'); writeFileSync(loki, '')
@@ -68,12 +68,10 @@ test('sisempi ajo ei ala hiljaisen hetken aikana eikä edellisen sisemmän rinna
   await odota(() => lue() === '+', 's alkaa'); await nuku(300); process.kill(Number(readFileSync(join(y.juuri, 'pid'), 'utf8')), 'SIGKILL')
   await nuku(600); assert.equal(lue(), '+'); avaa('s')
   assert.equal((await v.loppu).koodi, 0); assert.equal(lue(), '+-2')
-  const ulos = join(y.juuri, 'ulos'), w = y.taustalle('ajo', 'w', '--', 'sh', '-c', `'${KOMENTO}' ajo palvelin -- sh -c "touch '${y.juuri}/palvelin'; ${portti('w')}" & ${portti('palvelin')}; '${KOMENTO}' ajo testit -- true > '${ulos}' 2>&1`)
-  await odota(() => existsSync(ulos) && /odottaa, että ajo "palvelin" päättyy/.test(readFileSync(ulos, 'utf8')), 'odotuksen syy'); avaa('w'); assert.equal((await w.loppu).koodi, 0)
 })
 
-test('sisemmät ajot kulkevat ulomman paikalla yksi kerrallaan ja odottavat muistia', async t => {
-  const y = ymparisto(t), loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
+test('rajalla 1 sisemmät ajot kulkevat ulomman paikalla yksi kerrallaan ja odottavat muistia', async t => {
+  const y = ymparisto(t); y.ok('ajo', 'raja', '1'); const loki = join(y.juuri, 'loki'), lue = () => existsSync(loki) ? readFileSync(loki, 'utf8') : ''
   const sisempi = `'${KOMENTO}' ajo s -- sh -c "printf + >> '${loki}'; '${SLEEP}' 0.3; printf - >> '${loki}'"`
   // Taustalle jäävä ohjelma ei pidä paikkaa.
   const r = await enintaan(60e3, y.taustalle('ajo', 'u', '--', 'sh', '-c', `'${KOMENTO}' ajo t -- sh -c "'${SLEEP}' 20 >/dev/null 2>&1 &"; ${sisempi} & ${sisempi} & ${sisempi} & wait`).loppu)

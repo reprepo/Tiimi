@@ -126,6 +126,9 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
 - Claude-istunnot käynnistyvät `auto`-lupatilassa, eli ne ajavat komentoja kysymättä joka kerta. Käytä tiimiä
   projekteissa, joissa se sopii sinulle.
 - Agentit pushaavat vain projektin ohjetiedostoon kirjatun pushsäännön mukaan.
+- Raskaita ajoja (`tiimi ajo`) on käynnissä enintään kaksi kerrallaan (`tiimi ajo raja <N>`). Jos raja on 1, saman ajon sisällä rinnakkain
+  käynnistetyt pitkät ajot voivat silti mennä päällekkäin: minuutin jälkeen raja ylittyy, etteivät esimerkiksi palvelin ja sitä käyttävät
+  testit jää odottamaan toisiaan.
 - Jos projektilla ei ole etärepoa, mitään ei lähetetä verkkoon. Valmis työ siirtyy omaan kansioosi, kun testit ovat vihreät. Jos
   testejä ei ole tai niitä ei saa ajettua, hyväksyt jokaisen erän itse. Tallentamattomia muutoksiasi ei korvata: agentti kysyy
   ensin, mitä niille tehdään.
