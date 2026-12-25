@@ -934,8 +934,8 @@ lopeta_yksi() { # lopeta_yksi <ikkuna> <kylla 0/1>; toimii myös, kun tiimi on s
   if on_kaynnissa && ikkuna_on "$nimi"; then tmux kill-window -t "=$istunto:=$nimi"; fi
   echo "Suljettu ja poistettu kokoonpanosta: $nimi."
   # Lukkoja ei vapauteta puolesta: merge voi olla kesken.
-  if [ "$(cat "$vuorolukko/kuka" 2>/dev/null)" = "$repo: $nimi" ]; then echo "Huom: merge-vuoro jäi istunnolle. Tarkista, jäikö merge kesken, ja vapauta: tiimi vuoro vapauta \"$repo: $nimi\""; fi
-  if [ "$(cat "$selainlukko/kuka" 2>/dev/null)" = "$repo: $nimi" ]; then echo "Huom: selaimen lukko jäi istunnolle. Vapauta: tiimi selain vapauta \"$repo: $nimi\""; fi
+  if [ "$(haltija "$vuorolukko")" = "$repo: $nimi" ]; then echo "Huom: merge-vuoro jäi istunnolle. Tarkista, jäikö merge kesken, ja vapauta: tiimi vuoro vapauta \"$repo: $nimi\""; fi
+  if [ "$(haltija "$selainlukko")" = "$repo: $nimi" ]; then echo "Huom: selaimen lukko jäi istunnolle. Vapauta: tiimi selain vapauta \"$repo: $nimi\""; fi
 }
 
 # --- Komennot -----------------------------------------------------------------------------------
