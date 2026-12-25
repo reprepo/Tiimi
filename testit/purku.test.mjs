@@ -92,6 +92,15 @@ test('muutos ohitetun kansion sisällä tai tiedostossa, jota git ei seuraa, muu
   assert.match(p.ok('repo', 'pura'), /tallentamatonta työtä:\n {6}\.gitignore\n {6}a\.txt\n/); p.este(['--kaikki', p.tunnus()], /käyttö/)
 })
 
+test('purun jälkeen kerrotaan, mitä jäi, eikä .gitignorea neuvota poistamaan', t => {
+  const p = projekti(t), x = p.tyopuu('x'); p.kirjoita('.env', 'x', x)
+  p.kirjoita('AGENTS.md', '# Oma\n\n## Tiimityö\n'); p.kirjoita('CLAUDE.md', 'oma ohje\n'); p.kirjoita('docs/AVOIMET.md')
+  const ulos = p.ok('repo', 'pura', p.tunnus())
+  assert.match(ulos, /\nKansion oma \.env säilyi\. Poistetut \.env-tiedostot olivat työpuissa\.\nSäilytä \.gitignore: .*\nTiimin ohjeet jäivät: .*enää \(AGENTS\.md\)\.\nAvointen asioiden lista jäi: docs\/AVOIMET\.md\.\n$/)
+  const q = projekti(t); rmSync(join(q.k, '.env')); rmSync(join(q.k, '.gitignore'))
+  assert.equal(q.ok('repo', 'pura', q.tunnus()), 'Repo on purettu, ja kansion tiedostot ovat ennallaan.\n')
+})
+
 test('purku kieltäytyy, kun tiimi on käynnissä tai jokin ohjelma käyttää työpuuta', async t => {
   const p = projekti(t), x = p.tyopuu('x'), tunnus = p.tunnus()
   const l = spawn('/bin/sleep', ['60'], { cwd: x, stdio: 'ignore' }); await new Promise(r => l.once('spawn', r))

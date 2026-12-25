@@ -140,10 +140,22 @@ export function pura(kansio, tunnus) {
   return t
 }
 
+/** Kertoo, mitä kansioon jäi. Mitään tiedostoa ei neuvota poistamaan: se voi olla käyttäjän oma. */
+function jaljella(kansio, puut) {
+  const on = n => existsSync(join(kansio, n)), ulos = []
+  if (on('.env')) ulos.push(`Kansion oma .env säilyi.${puut.some(p => p.ohitetut.some(o => basename(o.nimi) === '.env')) ? ' Poistetut .env-tiedostot olivat työpuissa.' : ''}`)
+  if (on('.gitignore')) ulos.push('Säilytä .gitignore: se pitää salaisuudet poissa versioista, jos kansioon luodaan repo uudestaan.')
+  const ohjeet = ['CLAUDE.md', 'AGENTS.md', 'GEMINI.md'].filter(n => { try { return /^## Tiimityö/m.test(readFileSync(join(kansio, n), 'utf8')) } catch { return false } })
+  if (ohjeet.length) ulos.push(`Tiimin ohjeet jäivät: osion "Tiimityö" voi poistaa, jos et käytä tiimiä enää (${ohjeet.join(', ')}).`)
+  const lista = ['AVOIMET.md', 'docs/AVOIMET.md'].filter(on)
+  if (lista.length) ulos.push(`Avointen asioiden lista jäi: ${lista.join(', ')}.`)
+  return ulos.map(r => `${r}\n`).join('')
+}
+
 if (process.argv[1] && basename(process.argv[1]) === 'purku.mjs') aja(kansio => {
   const kaikki = process.argv[2] === '--kaikki', [tunnus, ...loput] = process.argv.slice(kaikki ? 3 : 2)
   if (loput.length || (kaikki && tunnus) || (tunnus !== undefined && !/^[0-9a-f]{12}$/.test(tunnus))) este('käyttö: tiimi repo pura [--kaikki | <tunnus>] (ilman tunnusta komento vain näyttää, mitä katoaisi)')
   if (tunnus === undefined) return kerro(tilanne(kansio), kaikki)
   const t = pura(kansio, tunnus)
-  return `Repo on purettu, ja kansion tiedostot ovat ennallaan.${t.puut.length ? ` Työpuita poistettiin ${t.puut.length}.` : ''}\nTiedostot .gitignore ja CLAUDE.md (tai AGENTS.md) jäivät: voit poistaa ne, jos et tarvitse niitä.\n`
+  return `Repo on purettu, ja kansion tiedostot ovat ennallaan.${t.puut.length ? ` Työpuita poistettiin ${t.puut.length}.` : ''}\n${jaljella(kansio, t.puut)}`
 })

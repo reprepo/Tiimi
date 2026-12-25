@@ -249,7 +249,9 @@ Tee tämä vain, kun käyttäjä pyytää sitä itse, älä ehdota sitä.
 1. Jos tiimi on käynnissä, kerro, että se suljetaan ensin, ja toimi kohdan `lopeta` mukaan.
 2. Aja `tiimi repo pura --kaikki`. Ilman tunnusta komento vain näyttää, mitä katoaisi. Jos se kieltäytyy, kerro syy ja lopeta. Älä kierrä kieltoa
    äläkä poista mitään itse: tiimi ei pura repoa, jota se ei ole luonut tai jolla on etärepo.
-3. Näytä käyttäjälle koko tuloste. Sano selkokielellä, että aiempiin versioihin ei voi enää palata. Jos listalla on työtä, joka ei
+3. Näytä käyttäjälle koko tuloste joka kerta, myös kun hän on jo nähnyt saman listan. Sano selkokielellä, että aiempiin versioihin ei voi enää palata. Jos listalla on työtä, joka ei
    ole käyttäjän kansiossa, tai tallentamatonta työtä, kerro se ensimmäisenä ja tarjoa sen yhdistämistä ennen purkamista.
 4. Kysy lupa: "Ei pureta" / "Puretaan, listan asiat katoavat lopullisesti". Aiempi yleinen lupa ei riitä.
 5. Vasta luvan jälkeen: `tiimi repo pura <tunnus>`. Tunnus on viimeisen näytetyn listan. Jos tilanne on muuttunut, palaa kohtaan 2.
+6. Kerro lopuksi, mitä kansioon jäi, niin kuin tulosteessa lukee, myös se, että kansion oma `.env` säilyi. Älä neuvo poistamaan
+   tiedostoa `.gitignore`: se voi olla käyttäjän oma, ja se suojaa salaisuudet.
