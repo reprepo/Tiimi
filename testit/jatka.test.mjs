@@ -1,7 +1,7 @@
 // tiimi jatka: keskustelut ja kokoonpano. Aja: node --test testit/jatka.test.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { mista, SLEEP, vaihda, nuku, rivit, odota, ymparisto, valinta, levyTaynna } from './ymparisto.mjs'
