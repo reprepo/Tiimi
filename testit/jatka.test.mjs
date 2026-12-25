@@ -119,7 +119,7 @@ test('ilman tmuxia luettu /clear säilyy, kun agentti kaatuu', async t => {
 
 test('käyttäjän komennolla avaama Claude ei vie agentin keskustelua, vaikka tmuxiin ei pääse', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const alussa = y.kokoonpano(); for (const n of ['katselmus', 'lisays-1']) await y.sulje(n)
-  y.tmux('kill-server'); rmSync(join(y.juuri, 'tiimi.sock'), { force: true }); rmSync(join(y.tila, 'agentit.json'))
+  y.tmux('kill-server'); rmSync(y.pistoke, { force: true }); rmSync(join(y.tila, 'agentit.json'))
   const oma = spawn('bash', ['-c', `'${join(y.juuri, 'bin/claude')}' --resume ${alussa[1][1]} -n muu; exec bash`], { cwd: y.repo, env: y.env, stdio: ['pipe', 'ignore', 'ignore'] }); t.after(() => oma.kill())
   const sid = () => JSON.parse(y.ok('agentit', '--json')).agentit.find(a => a.nimi === 'lisays-1')
   await odota(() => sid().arvattu, 'oma Claude näkyy'); oma.stdin.write('/clear oma-sid\n'); await odota(() => existsSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl')), 'oma keskustelu'); appendFileSync(join(y.koti, '.claude/projects/p/oma-sid.jsonl'), '{"type":"assistant"}\n'); y.agentit(); y.agentit()

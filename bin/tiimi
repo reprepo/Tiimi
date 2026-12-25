@@ -257,7 +257,9 @@ kello() { date -d "@$1" '+%d.%m. %H:%M' 2>/dev/null || date -r "$1" '+%d.%m. %H:
 # oma tmux pysyy erillään. Kaikki kutsut kulkevat tämän funktion kautta. Tyhjä PALVELIN on se palvelin, jota tmux muutenkin käyttäisi:
 # vanhalla versiolla käynnistetty tiimi jatkaa siellä, kunnes se suljetaan.
 PALVELIN=()
-tmux() { command tmux ${PALVELIN[@]+"${PALVELIN[@]}"} "$@"; }
+# Agentilla on oma TMUX_TMPDIR (agentin_ymparisto). Sen ajama tiimi-komento käyttää silti samoja palvelimia kuin käyttäjän ajama.
+TMUX_KANSIO="${TMUX_TMPDIR:-}"; case "$TMUX_KANSIO" in */tmux-*/agentit) TMUX_KANSIO="${TMUX_KANSIO%/tmux-*}" ;; esac
+tmux() { TMUX_TMPDIR="$TMUX_KANSIO" command tmux ${PALVELIN[@]+"${PALVELIN[@]}"} "$@"; }
 tmux_on() { type -P tmux >/dev/null; }
 pistoke() { tmux display-message -p '#{socket_path}' 2>/dev/null || true; }
 
@@ -317,7 +319,7 @@ liity_istuntoon() {
   if [ -n "${TMUX:-}" ] && [ "${TMUX%%,*}" -ef "$(pistoke)" ]; then command tmux switch-client -t "=$istunto"; return; fi
   terminaalissa
   local -a vihje=(); if [ -n "${TMUX:-}" ]; then vihje=(\; display-message -d 8000 "Tiimi avautui oman tmuxisi sisään. Irrota: $(irrotus)"); fi
-  env -u TMUX tmux ${PALVELIN[@]+"${PALVELIN[@]}"} attach-session -t "=$istunto" ${vihje[@]+"${vihje[@]}"}
+  env -u TMUX TMUX_TMPDIR="$TMUX_KANSIO" tmux ${PALVELIN[@]+"${PALVELIN[@]}"} attach-session -t "=$istunto" ${vihje[@]+"${vihje[@]}"}
 }
 
 TYOKANSIO="${juuri//#/##}" # tmux tulkitsee kansion muotoiluna
@@ -471,7 +473,7 @@ avaa() {
   # TMUX pois ympäristöstä, koska johtaja voi itsekin olla tmuxissa. Palvelin pysyy samana.
   local paluu; paluu="$(irrotus): takaisin johtajan luo"; [ -z "${TIIMI_VALILEHTI:-}" ] || paluu="$(irrotus): sulje välilehti"
   local -a palvelin=(${PALVELIN[@]+"${PALVELIN[@]}"}); if [ "${#palvelin[@]}" = 0 ] && [ -n "${TMUX:-}" ]; then palvelin=(-S "${TMUX%%,*}"); fi
-  env -u TMUX tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
+  env -u TMUX TMUX_TMPDIR="$TMUX_KANSIO" tmux ${palvelin[@]+"${palvelin[@]}"} new-session -s "$katselu" -t "=$istunto" \; \
     set-option detach-on-destroy on \; set-option status-right-length 60 \; \
     set-option status-right " $paluu " \; "${nayta[@]}" || tulos=$?
   if [ "$kokoonpanossa" = 1 ] && ! kokoonpanossa_on "$nimi"; then echo "$nimi suljettiin."; fi # tiimi lopeta <ikkuna>

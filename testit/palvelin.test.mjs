@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { KOMENTO, TMUX, YKSI, odota, rivit, toinenRepo, ymparisto } from './ymparisto.mjs'
 
@@ -24,12 +24,12 @@ test('agentin oma tmux-komento ei osu tiimin eikä käyttäjän palvelimeen, mut
 '${KOMENTO}' tila > '${y.juuri}/tila'; "$REAL_TMUX" kill-session -t vahinko; touch '${y.juuri}/valmis'; exec cat\n`)
   y.ok(...YKSI, { env: { REAL_TMUX: TMUX } }); await odota(() => existsSync(join(y.juuri, 'valmis')), 'agentti ehtii ajaa komennot')
   assert.deepEqual(rivit(readFileSync(join(y.juuri, 'nakyy'), 'utf8')).map(r => r.split(' ')[0]), ['vahinko'])
-  assert.ok(readFileSync(join(y.juuri, 'nakyy'), 'utf8').includes(join(y.juuri, 'agentit/')))
+  assert.ok(readFileSync(join(y.juuri, 'nakyy'), 'utf8').includes(join(dirname(y.pistoke), 'agentit/')))
   assert.doesNotMatch(readFileSync(join(y.juuri, 'agentin.env'), 'utf8'), /^TMUX(_PANE)?=/m); assert.match(readFileSync(join(y.juuri, 'tila'), 'utf8'), /^0: lisays-1/)
   assert.deepEqual(y.ikkunat(), ['lisays-1']); assert.equal(y.kayttajanTmux('list-sessions', '-F', '#{session_name}'), 'oma')
   // Agentin sulkeuduttua ikkunassa on tavallinen komentorivi.
   y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, 'C-d'); y.tmux('send-keys', '-t', `=${y.istunto}:=lisays-1`, `echo "$TMUX" > '${y.juuri}/jalkeen'`, 'Enter')
-  await odota(() => existsSync(join(y.juuri, 'jalkeen')) && readFileSync(join(y.juuri, 'jalkeen'), 'utf8').startsWith(join(y.juuri, 'tiimi.sock,')), 'TMUX on komentorivillä ennallaan')
+  await odota(() => existsSync(join(y.juuri, 'jalkeen')) && readFileSync(join(y.juuri, 'jalkeen'), 'utf8').startsWith(`${y.pistoke},`), 'TMUX on komentorivillä ennallaan')
 })
 
 test('tiimi löytyy käyttäjän oman tmuxin sisältä, ja liity avautuu sinne sisäkkäin', async t => {
@@ -49,8 +49,8 @@ test('liity vaihtaa ikkunaa, kun terminaali on jo tiimin palvelimella', async t 
 
 test('kadonnut pistoke palautuu, eikä tiimi käynnisty toiseen kertaan', async t => {
   const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); const kutsuja = y.kutsut().length
-  rmSync(join(y.juuri, 'tiimi.sock')); assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä[^]*lisays-1 on käynnissä/)
-  assert.ok(existsSync(join(y.juuri, 'tiimi.sock'))); assert.equal(y.kutsut().length, kutsuja)
+  rmSync(y.pistoke); assert.match(y.ok('jatka', '--ei-liity'), /katselmus on käynnissä[^]*lisays-1 on käynnissä/)
+  assert.ok(existsSync(y.pistoke)); assert.equal(y.kutsut().length, kutsuja)
 })
 
 test('uutta tiimiä ei käynnistetä elossa olevan rinnalle, kun tmuxiin ei pääse', async t => {
@@ -60,7 +60,7 @@ test('uutta tiimiä ei käynnistetä elossa olevan rinnalle, kun tmuxiin ei pä�
 })
 
 test('koneen uudelleenkäynnistyksen jälkeen jatka avaa uuden palvelimen, vaikka kirjattu pistoke ja sen kansio puuttuvat', async t => {
-  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('kill-server'); rmSync(join(y.juuri, 'tiimi.sock'), { force: true })
+  const y = ymparisto(t); await y.kaynnista('--ei-jahtia', '1'); y.tmux('kill-server'); rmSync(y.pistoke, { force: true })
   writeFileSync(join(y.tila, 'palvelin'), `999999999 ${y.juuri}/poissa/tiimi\n`)
   y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.equal(y.lue('palvelin').trim(), y.tmux('display-message', '-p', '#{pid} #{socket_path}'))
 })
@@ -88,4 +88,9 @@ test('uutta tiimiä ei käynnistetä, kun edellisen tiimin agentti työskentelee
   const r = y.aja(...YKSI, { env }); assert.equal(r.koodi, 1); assert.match(r.virhe, /työskentelee yhä taustalla: lisays-1\./); assert.deepEqual(y.kokoonpano(), alussa); process.kill(pid, 0)
   y.kaare('agy', '#!/bin/sh\nexec cat\n'); assert.match(y.aja(...YKSI, '--gemini', { env: { TIIMI_AGY: join(y.juuri, 'bin/agy') } }).virhe, /taustalla: lisays-1\./); assert.deepEqual(y.kokoonpano(), alussa) // myös, kun ohjelma vaihtuu
   assert.doesNotMatch(y.ok('lopeta', '--kylla', { env }), /Huom/); await odota(() => { try { process.kill(pid, 0); return false } catch { return true } }, 'taustaistunto pysähtyy')
+})
+
+test('agentin toiseen repoon käynnistämä tiimi avautuu samalle palvelimelle kuin muut tiimit', async t => {
+  const y = ymparisto(t); y.ok(...YKSI, { env: y.agentinTmux }); assert.deepEqual(y.ikkunat(), ['lisays-1']); assert.equal(y.lue('palvelin').trim().split(' ')[1], y.pistoke)
+  assert.match(y.ok('tila', { env: y.agentinTmux }), /lisays-1/); await y.kaikkiElossa()
 })

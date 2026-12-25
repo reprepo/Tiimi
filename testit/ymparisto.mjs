@@ -52,13 +52,14 @@ done
 
 export function ymparisto(t, { origin = false, nimi = 'Koe repo.v1' } = {}) {
   const juuri = realpathSync(mkdtempSync(join(tmpdir(), 'tiimi-komento-')))
-  const koti = join(juuri, 'koti'), repo = join(juuri, nimi), kaareet = join(juuri, 'bin'), pistoke = join(juuri, 'tiimi.sock'), oletus = join(juuri, 'default.sock')
-  for (const d of [koti, repo, kaareet]) mkdirSync(d)
+  const koti = join(juuri, 'koti'), repo = join(juuri, nimi), kaareet = join(juuri, 'bin'), sokat = join(juuri, `tmux-${process.getuid()}`), pistoke = join(sokat, 'tiimi'), oletus = join(sokat, 'default')
+  for (const d of [koti, repo, kaareet, sokat]) mkdirSync(d)
   const kaare = (nimi, sisalto) => { writeFileSync(join(kaareet, nimi), sisalto); chmodSync(join(kaareet, nimi), 0o755) }
   // Tiedosto katkaise: komento, jonka jälkeen sen ajanut tiimi-komento tapetaan.
   // Palvelin on aina testin omassa kansiossa: muu polku on virhe, joten testi ei voi osua oikeaan tiimiin eikä käyttäjän tmuxiin.
   kaare('tmux', `#!/bin/sh
-case "$1" in -S) p="$2"; shift 2 ;; -L) p='${juuri}'/"$2.sock"; shift 2 ;; *) p="\${TMUX%%,*}"; p="\${p:-${oletus}}" ;; esac
+d="\${TMUX_TMPDIR:-${juuri}}/tmux-$(id -u)"
+case "$1" in -S) p="$2"; shift 2 ;; -L) p="$d/$2"; shift 2 ;; *) p="\${TMUX%%,*}"; p="\${p:-$d/default}" ;; esac
 case "$p" in '${juuri}'/*) ;; *) echo "tmux-kääre: vieras palvelin $p" | tee -a '${juuri}/vieras' >&2; exit 97 ;; esac
 [ ! -e '${juuri}/ei-yhteytta' ] || { echo "error connecting to $p (Operation not permitted)" >&2; exit 1; }
 k="$(cat '${juuri}/katkaise' 2>/dev/null)"; case " $* " in *" \${k:-ei mitään} "*) ;; *) exec '${TMUX}' -f /dev/null -S "$p" "$@" ;; esac\nrm '${juuri}/katkaise'; '${TMUX}' -S "$p" "$@"
@@ -102,6 +103,7 @@ yla=$(ps -o ppid= -p $PPID | tr -d ' '); grep -q bin/tiimi "/proc/$yla/cmdline" 
       l.loppu = new Promise(r => l.on('close', (koodi, signaali) => r({ koodi, signaali, ulos })))
       return l
     },
+    pistoke, agentinTmux: { TMUX_TMPDIR: join(sokat, 'agentit') }, // jälkimmäinen on agentin ympäristö
     tmux: (...a) => spawnSync(TMUX, ['-S', pistoke, ...a], { env, encoding: 'utf8' }).stdout.trimEnd(),
     kayttajanTmux: (...a) => spawnSync(TMUX, ['-f', '/dev/null', '-S', oletus, ...a], { env, encoding: 'utf8' }).stdout.trimEnd(),
     ikkunat: () => rivit(y.tmux('list-windows', '-t', `=${y.istunto}`, '-F', '#{window_name}')),

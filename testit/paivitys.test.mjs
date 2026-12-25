@@ -3,7 +3,7 @@
 // Se kestää minuutteja, joten sen voi ajaa rinnakkaisina osina: TIIMI_KAIKKI_JULKAISUT=1/4, 2/4, 3/4 ja 4/4.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { odota, rivit, ymparisto } from './ymparisto.mjs'
@@ -38,6 +38,8 @@ for (const [v, kuvaus] of julkaisut()) test(`päivitys julkaisusta ${v} (${kuvau
   const muualta = JSON.parse(y.ok('agentit', '--json', { env: { TMUX: `${y.juuri}/muu.sock,1,0` } })); assert.ok(muualta.agentit.every(a => a.tila === 'odottaa'), 'myös komento muulla tmux-palvelimella löytää tiimin')
   tmux('kill-window', '-t', `=${y.istunto}:=lisays-2`); await odota(() => y.agentit()['lisays-2'] === 'kaatunut', 'agentti sulkeutuu')
   y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.equal(ruudut().length, 3); assert.equal(y.kutsut().length, 4); if (!omalla) assert.deepEqual(y.ikkunat(), [])
-  y.ok('lopeta', 'lisays-1', '--kylla'); assert.equal(ruudut().length, 2); y.ok('lopeta', '--kylla'); assert.deepEqual(ruudut(), [])
+  // Toisen, omalla palvelimella olevan tiimin agentti voi ajaa komennon tässä repossa. Sen TMUX_TMPDIR on eri. Tilaa ei ole ehditty lukea.
+  const env = y.agentinTmux; rmSync(join(y.tila, 'agentit.json')); y.ok('jatka', '--ei-liity', { env }); assert.equal(ruudut().length, 3); assert.equal(y.kutsut().length, 4)
+  y.ok('lopeta', 'lisays-1', '--kylla', { env }); assert.equal(ruudut().length, 2); y.ok('lopeta', '--kylla', { env }); assert.deepEqual(ruudut(), [])
   y.ok('jatka', '--ei-liity'); await y.kaikkiElossa(); assert.deepEqual(y.ikkunat(), ['katselmus', 'lisays-2']); if (!omalla) assert.deepEqual(ruudut(), []) // suljettu tiimi jatkaa omalla palvelimellaan
 })
