@@ -126,7 +126,9 @@ valitsevat agentin ja Enter avaa sen, `r`, `t`, `v`, `u` ja `a` toimivat kuten y
 - Jokainen istunto kuluttaa Claude- tai Google-tilauksesi käyttörajaa. Iso tiimi kuluttaa sen nopeasti: aloita kahdella tai kolmella roolilla.
 - Claude-istunnot käynnistyvät `auto`-lupatilassa, eli ne ajavat komentoja kysymättä joka kerta. Käytä tiimiä
   projekteissa, joissa se sopii sinulle.
-- Agentit pushaavat vain projektin ohjetiedostoon kirjatun pushsäännön mukaan.
+- Istunto, johon kirjoitit `/tiimi`, kokoaa muiden agenttien valmiit työt ja pushaa ne kerralla, kun koko testisarja on vihreä. Muut
+  agentit eivät pushaa. Jos projektissa ei ole testejä, hyväksyt jokaisen erän itse. Projektin ohjetiedostoon kirjattu tiukempi
+  sääntö, esimerkiksi "aina kysytään", voittaa tämän oletuksen.
 - Jos projektilla ei ole etärepoa, mitään ei lähetetä verkkoon. Valmis työ siirtyy omaan kansioosi, kun testit ovat vihreät. Jos
   testejä ei ole tai niitä ei saa ajettua, hyväksyt jokaisen erän itse. Tallentamattomia muutoksiasi ei korvata: agentti kysyy
   ensin, mitä niille tehdään.

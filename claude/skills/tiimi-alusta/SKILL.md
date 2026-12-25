@@ -103,9 +103,17 @@ Selvitä itse, älä kysy käyttäjältä sitä, minkä näet reposta:
 
 Yksi AskUserQuestion-kierros. Kerro kysymyksessä, mitä löysit, ja ehdota sitä oletukseksi.
 
-- **Pushsääntö**: kaikki roolit saavat pushata, kun testit ovat vihreät / vain korjaukset (bugijahti ja
-  katselmus) / aina kysytään. Jos push laukaisee julkaisun, sano se kysymyksessä. Jos etärepoa ei ole, älä kysy
-  tätä: kirjaa osioon, että etärepoa ei ole eikä mitään pushata.
+- **Pushsääntö**, vaihtoehdot tässä järjestyksessä. Jos push laukaisee julkaisun, sano se kysymyksessä.
+  - **Johtaja kokoaa ja pushaa** (suositus): "Istunto, johon kirjoitit /tiimi, yhdistää muiden valmiit työt ja pushaa ne kerralla,
+    kun kaikki testit ovat vihreät. Yksin käynnistetty rooli kysyy luvan."
+  - **Myös yksin käynnistetty rooli saa pushata**: "Tiimissä pushaa johtaja. Rooli, jonka käynnistät yksin, pushaa itse, kun testit
+    ovat vihreät."
+  - **Vain korjaukset ilman lupaa**: "Bugijahdin ja katselmuksen korjaukset pushataan, muihin kysytään lupa."
+  - **Aina kysytään**: "Mitään ei pushata ilman lupaasi."
+
+  Jos osiossa on jo pushsääntö, ehdota sitä äläkä muuta sitä kysymättä. Jos testejä ei ole, kerro, että käyttäjä hyväksyy jokaisen
+  erän ennen pushia valinnasta riippumatta. Jos etärepoa ei ole, älä kysy tätä: kirjaa osioon, että etärepoa ei ole eikä mitään
+  pushata.
 - **Agenttien enimmäismäärä**: ehdota koneen muistin perusteella.
 - **Avointen asioiden lista**: olemassa oleva tiedosto, uusi `docs/AVOIMET.md` tai ei listaa.
 - **Vienti repoon**: commit ja push päähaaraan / commit omaan haaraan / jätä commitoimatta. Jos etärepoa ei ole, ensimmäinen

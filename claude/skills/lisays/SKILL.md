@@ -34,6 +34,9 @@ Toimeksianto: $ARGUMENTS
 
 ## Lopetus
 
+Jos tiimillä on johtaja, kohtien 1 ja 2 merge ja push kuuluvat hänelle: luovuta haara (sääntöjen kohta 5) ja poista työpuu ja haara
+vasta, kun hän kertoo niiden olevan päähaarassa.
+
 1. Ota merge-vuoro, yhdistä tuore päähaara, aja koko testisarja ja tyyppitarkistus.
 2. Tee merge-commit ja pushaa projektin pushsäännön mukaan. Vapauta vuoro. Ilmoita istunnoille, joiden
    haaroihin muutos osuu.
