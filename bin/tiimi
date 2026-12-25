@@ -939,10 +939,10 @@ siivoa() {
 }
 
 # Gitin ohittamat tiedostot (.gitignore) eivät estä poistoa, mutta ne katoavat työpuun mukana eikä niistä ole muuta kopiota.
-# Kokonaan ohitettu kansio, kuten node_modules, on yksi rivi.
+# Ohitettu kansio, kuten node_modules, on yksi rivi. matching: muiden kansioiden ohitetut tiedostot luetellaan, jotta esimerkiksi .env näkyy.
 siivoa_ohitetut() {
   local -a ohitetut=(); local f
-  mapfile -t ohitetut < <(git --no-optional-locks -c core.quotePath=false -C "$1" status --porcelain --ignored --untracked-files=normal 2>/dev/null | sed -n 's/^!! //p')
+  mapfile -t ohitetut < <(git --no-optional-locks -c core.quotePath=false -C "$1" status --porcelain --ignored=matching --untracked-files=normal 2>/dev/null | sed -n 's/^!! //p')
   [ "${#ohitetut[@]}" -gt 0 ] || return 0
   echo "  Poistuu samalla, ei ole gitissä:"
   for f in "${ohitetut[@]:0:20}"; do echo "    $f"; done

@@ -426,6 +426,9 @@ test('siivoa listaa ennen poistoa gitin ohittamat tiedostot, isot kansiot yhten�
   assert.ok(existsSync(join(polku('a'), 'oma ä.env')))
   for (let i = 0; i < 30; i++) writeFileSync(join(polku('a'), `${i}.o`), '')
   const pitka = y.ok('siivoa', '--ika', '0'); assert.equal(rivit(pitka).filter(r => r.startsWith('    ')).length, 21); assert.match(pitka, /\n {4}ja 12 muuta/)
+  // Kansio, jota ei ole itseään ohitettu, ei saa peittää tiedostoa: .env ei löytyisi listalta.
+  mkdirSync(join(polku('puhdas'), 'asetukset/syva'), { recursive: true }); writeFileSync(join(polku('puhdas'), 'asetukset/syva/tuotanto.env'), 'x')
+  assert.match(y.ok('siivoa', '--ika', '0'), /Koe-puhdas .*\n {2}Poistuu samalla, ei ole gitissä:\n {4}asetukset\/syva\/tuotanto\.env\n/)
   assert.match(y.ok('siivoa', '--poista', '--ika', '0'), /^Poistettu: .*Koe-a \(feat\/a\)\nPoistettu: .*Koe-puhdas \(feat\/puhdas\)\n$/)
   assert.ok(!existsSync(polku('a')))
 })
