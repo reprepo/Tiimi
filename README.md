@@ -15,7 +15,7 @@ curl -fsSL https://raw.githubusercontent.com/reprepo/Tiimi/main/installer.sh | b
 ```
 
 Komento lataa uusimman version ja asentaa sen jokaiseen ohjelmaan, joka koneelta löytyy: Claude Codeen, Geminiin tai
-molempiin. Jos jokin tarvittava ohjelma puuttuu, asennin näyttää asennuskomennon ja kysyy luvan. Haluatko lukea asentimen ensin?
+molempiin. Jos jokin tarvittava ohjelma puuttuu, asennin näyttää asennuskomennon ja kysyy luvan.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/reprepo/Tiimi/main/installer.sh -o installer.sh
